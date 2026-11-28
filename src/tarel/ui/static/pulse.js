@@ -11,7 +11,7 @@
   const CATEGORY_CLASSES = 7;
   const state = {
     days: "90", filter: "all", query: "", sort: "anomalies",
-    overview: null, detail: null, charts: [],
+    overview: null, overviewDays: null, detail: null, charts: [],
   };
   const $ = selector => document.querySelector(selector);
 
@@ -60,16 +60,27 @@
 
   // ---------- shared time axis and crosshair ----------
 
+  // A loop, not Math.min(...values): spreading 250k observations exceeds the argument limit.
+  function extent(values) {
+    let low = Infinity;
+    let high = -Infinity;
+    for (const value of values) {
+      if (!Number.isFinite(value)) continue;
+      if (value < low) low = value;
+      if (value > high) high = value;
+    }
+    return low <= high ? [low, high] : null;
+  }
+
   function domainOf(window, seriesList) {
     if (window?.from && window?.to) return [dayIndex(window.from), dayIndex(window.to)];
-    const days = seriesList.flat().map(point => dayIndex(point[0])).filter(Number.isFinite);
-    return days.length ? [Math.min(...days), Math.max(...days)] : [0, 1];
+    const days = [];
+    for (const series of seriesList) for (const point of series) days.push(dayIndex(point[0]));
+    return extent(days) || [0, 1];
   }
 
   function chart({width, height, domain, values, padTop = 6, padBottom = 6, padX = 4, axis = false}) {
-    const finite = values.filter(value => Number.isFinite(value));
-    let low = finite.length ? Math.min(...finite) : 0;
-    let high = finite.length ? Math.max(...finite) : 1;
+    let [low, high] = extent(values) || [0, 1];
     const dataLow = low;
     const dataHigh = high;
     if (low === high) { low -= Math.abs(low) * 0.1 || 1; high += Math.abs(high) * 0.1 || 1; }
@@ -167,7 +178,9 @@
   async function loadOverview() {
     $("#pl-status").textContent = "Loading time series…";
     try {
-      state.overview = await api(`/api/anomaly/pulse?days=${encodeURIComponent(state.days)}`);
+      const days = state.days;
+      state.overview = await api(`/api/anomaly/pulse?days=${encodeURIComponent(days)}`);
+      state.overviewDays = days;
     } catch (error) {
       $("#pl-status").textContent = `Could not load time series: ${error.message}`;
       return;
@@ -321,6 +334,8 @@
       detail.origins?.length ? `origin: ${detail.origins.join(", ")}` : null,
       detail.window?.from ? `${detail.window.from} – ${detail.window.to}` : null,
     ].filter(Boolean).join(" · ");
+    $("#pl-detail-notice").replaceChildren(...(detail.stale ? [el("p", {class: "pl-notice",
+      text: "Stale signals: the physical schema changed after the last observe run. State, expected band and findings describe the old schema."})] : []));
     const fieldSeries = detail.fields.flatMap(field => Object.values(field.metrics));
     const domain = domainOf(detail.window, [detail.rows, detail.snapshots, ...detail.lineage.map(item => item.points), ...fieldSeries, ...detail.categories.map(item => item.points)]);
     const bands = [];
@@ -447,7 +462,9 @@
       finding.evidence_sql ? el("code", {text: finding.evidence_sql}) : null,
       el("div", {class: "pl-actions"},
         copyButton("Copy for agent", [
-          `Anomaly on ${detail.graph}:${detail.object_id}`, `Finding: ${finding.finding_id} (${finding.category}/${finding.rule})`,
+          `Anomaly on ${detail.graph}:${detail.object_id}`,
+          detail.stale ? "WARNING: stale signals; the physical schema changed after this observe run." : "",
+          `Finding: ${finding.finding_id} (${finding.category}/${finding.rule})`,
           finding.summary, finding.evidence_sql ? `Evidence SQL: ${finding.evidence_sql}` : "",
           "Investigate the cause; this finding is a reason to look, not a proven root cause.",
         ].filter(Boolean).join("\n")),
@@ -471,7 +488,8 @@
     if (push) history.pushState({}, "", `/pulse?days=${encodeURIComponent(state.days)}`);
     $("#pl-detail").hidden = true;
     $("#pl-overview").hidden = false;
-    if (state.overview) renderOverview(); else loadOverview();
+    // The cache belongs to one window; Back/Forward can change the window without a click.
+    if (state.overview && state.overviewDays === state.days) renderOverview(); else loadOverview();
   }
 
   // ---------- controls ----------

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
@@ -85,7 +85,9 @@ def pulse_overview(
             for graph, object_id, _, _, _, bucket, value, _, _, _ in rows:
                 if (graph, object_id) in objects:
                     series.setdefault((graph, object_id), []).append([bucket, value])
-            for graph, object_id, observed_at, value, estimate in _snapshots(connection):
+            snapshot_rows, snapshots_truncated = _snapshots(connection, cutoff)
+            truncated = truncated or snapshots_truncated
+            for graph, object_id, observed_at, value, estimate in snapshot_rows:
                 if (graph, object_id) in objects:
                     snapshots.setdefault((graph, object_id), []).append(
                         [observed_at, value, bool(estimate)]
@@ -193,10 +195,11 @@ def pulse_object(
         payload["categories"] = [
             {"field": field, "points": points} for field, points in sorted(categories.items())
         ]
+        snapshot_rows, snapshots_truncated = _snapshots(connection, cutoff, key)
+        payload["truncated"] = truncated or snapshots_truncated
         payload["snapshots"] = [
             [observed_at, value, bool(estimate)]
-            for g, o, observed_at, value, estimate in _snapshots(connection)
-            if (g, o) == key
+            for _, _, observed_at, value, estimate in snapshot_rows
         ]
         payload["ignored"] = [
             {"bucket_date": bucket, "metric": metric, "reason": reason}
@@ -238,7 +241,10 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 
 def _window(connection: sqlite3.Connection, days: int | None) -> tuple[str | None, str | None]:
-    latest = connection.execute("SELECT MAX(bucket_date) FROM observations").fetchone()[0]
+    # Dated buckets define the window; a store with only snapshots falls back to run dates.
+    latest = connection.execute(
+        "SELECT COALESCE(MAX(bucket_date), MAX(substr(observed_at, 1, 10))) FROM observations"
+    ).fetchone()[0]
     if latest is None or days is None:
         return None, latest
     cutoff = date.fromisoformat(latest) - timedelta(days=days - 1)
@@ -269,18 +275,33 @@ def _latest_buckets(
         "value, distribution_json, origin, is_estimate FROM observations WHERE id IN ("
         "SELECT MAX(id) FROM observations WHERE " + " AND ".join(filters) + " GROUP BY "
         "graph_name, object_id, field_name, upstream_object_id, metric, bucket_date) "
-        "ORDER BY bucket_date LIMIT ?",
+        "ORDER BY bucket_date DESC, id DESC LIMIT ?",
         (*params, MAX_PULSE_ROWS + 1),
     ).fetchall()
-    return rows[:MAX_PULSE_ROWS], len(rows) > MAX_PULSE_ROWS
+    # Keep the newest buckets when truncating, then plot them in chronological order.
+    return rows[:MAX_PULSE_ROWS][::-1], len(rows) > MAX_PULSE_ROWS
 
 
-def _snapshots(connection: sqlite3.Connection) -> Iterable[tuple[str, str, str, float, int]]:
-    return connection.execute(
+def _snapshots(
+    connection: sqlite3.Connection,
+    cutoff: str | None,
+    key: ObjectKey | None = None,
+) -> tuple[list[tuple[str, str, str, float, int]], bool]:
+    """Table-level row totals per run, bounded by the same window and response cap."""
+    filters = [
+        "bucket_date IS NULL", "metric = 'rows'", "field_name IS NULL",
+        "upstream_object_id IS NULL", "(? IS NULL OR substr(observed_at, 1, 10) >= ?)",
+    ]
+    params: list[object] = [cutoff, cutoff]
+    if key is not None:
+        filters.append("graph_name = ? AND object_id = ?")
+        params += list(key)
+    rows: list[tuple[str, str, str, float, int]] = connection.execute(
         "SELECT graph_name, object_id, observed_at, value, is_estimate FROM observations "
-        "WHERE bucket_date IS NULL AND metric = 'rows' AND field_name IS NULL "
-        "AND upstream_object_id IS NULL ORDER BY observed_at"
+        "WHERE " + " AND ".join(filters) + " ORDER BY observed_at DESC, id DESC LIMIT ?",
+        (*params, MAX_PULSE_ROWS + 1),
     ).fetchall()
+    return rows[:MAX_PULSE_ROWS][::-1], len(rows) > MAX_PULSE_ROWS
 
 
 def _schema_changes(
@@ -288,8 +309,9 @@ def _schema_changes(
 ) -> list[dict[str, object]]:
     changes = []
     previous: str | None = None
+    # Physical revision only: annotation edits change graph_revision but not the schema.
     for observed_at, revision in connection.execute(
-        "SELECT observed_at, graph_revision FROM runs WHERE graph_name = ? "
+        "SELECT observed_at, physical_revision FROM runs WHERE graph_name = ? "
         "ORDER BY observed_at, run_id",
         (graph,),
     ):

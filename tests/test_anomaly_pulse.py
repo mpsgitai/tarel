@@ -169,11 +169,51 @@ class PulseReaderTests(unittest.TestCase):
         self.assertEqual(orders["categories"][0]["points"][0][1], {"OK": 0.9, "FAILED": 0.1})
         self.assertEqual(orders["ignored"], [{"bucket_date": "2026-11-19", "metric": None,
                                               "reason": "campaign"}])
-        self.assertEqual(orders["schema_changes"][0]["before"], "g1")
+        self.assertEqual(orders["schema_changes"][0]["before"], "p1")
         self.assertEqual(orders["findings"][0]["finding_id"], "f1")
         lines = pulse_object(self.anomaly_dir, ("retail", LINES), _scope(), self.signals,
                              days=None)
         self.assertEqual(lines["lineage"][0]["upstream_object_id"], ORDERS)
+
+    def test_annotation_only_revision_change_is_not_a_schema_change(self) -> None:
+        store = self.anomaly_dir / "sketches.sqlite"
+        _write_store(store)
+        with closing(sqlite3.connect(store)) as db, db:
+            # graph_revision moves (annotation edit), physical_revision stays p2.
+            db.execute("INSERT INTO runs VALUES ('r3', '2026-11-22T23:00:00+00:00', 'retail', "
+                       "'g3', 'p2')")
+        orders = pulse_object(self.anomaly_dir, ("retail", ORDERS), _scope(), self.signals,
+                              days=None)
+        self.assertEqual([(c["before"], c["after"]) for c in orders["schema_changes"]],
+                         [("p1", "p2")])
+
+    def test_snapshots_follow_the_window(self) -> None:
+        store = self.anomaly_dir / "sketches.sqlite"
+        _write_store(store)
+        with closing(sqlite3.connect(store)) as db, db:
+            db.execute(
+                "INSERT INTO observations (run_id, observed_at, bucket_date, graph_name, "
+                "object_id, metric, value, origin, is_estimate) VALUES ('r1', "
+                "'2026-10-01T23:00:00+00:00', NULL, 'retail', ?, 'rows', 300, 'window_query', 0)",
+                (ORDERS,),
+            )
+        recent = pulse_object(self.anomaly_dir, ("retail", ORDERS), _scope(), self.signals,
+                              days=7)
+        self.assertEqual([row[1] for row in recent["snapshots"]], [362.0])
+        everything = pulse_object(self.anomaly_dir, ("retail", ORDERS), _scope(), self.signals,
+                                  days=None)
+        self.assertEqual([row[1] for row in everything["snapshots"]], [300.0, 362.0])
+
+    def test_truncation_keeps_the_newest_buckets(self) -> None:
+        from unittest.mock import patch
+
+        _write_store(self.anomaly_dir / "sketches.sqlite")
+        with patch("tarel.anomaly_history.MAX_PULSE_ROWS", 2):
+            payload = pulse_overview(self.anomaly_dir, _scope(), self.signals, days=None)
+        self.assertTrue(payload["truncated"])
+        orders = next(item for item in payload["objects"] if item["object_id"] == ORDERS)
+        # The two newest stored buckets survive; the oldest days are dropped.
+        self.assertEqual([point[0] for point in orders["points"]], ["2026-11-20", "2026-11-21"])
 
     def test_falls_back_to_sidecar_sparkline_without_store(self) -> None:
         payload = pulse_overview(self.anomaly_dir, _scope(), self.signals, days=90)
