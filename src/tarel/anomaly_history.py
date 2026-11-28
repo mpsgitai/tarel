@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
@@ -79,13 +79,17 @@ def pulse_overview(
         with closing(_connect(store)) as connection:
             cutoff, latest = _window(connection, days)
             window = (cutoff, latest)
+            # Scope is applied in SQL before the cap, so out-of-scope objects in a shared store
+            # can neither crowd out in-scope history nor mark it truncated.
             rows, truncated = _latest_buckets(
-                connection, cutoff, metric="rows", table_level=True
+                connection, cutoff, metric="rows", table_level=True, scope=objects.keys()
             )
             for graph, object_id, _, _, _, bucket, value, _, _, _ in rows:
                 if (graph, object_id) in objects:
                     series.setdefault((graph, object_id), []).append([bucket, value])
-            snapshot_rows, snapshots_truncated = _snapshots(connection, cutoff)
+            snapshot_rows, snapshots_truncated = _snapshots(
+                connection, cutoff, scope=objects.keys()
+            )
             truncated = truncated or snapshots_truncated
             for graph, object_id, observed_at, value, estimate in snapshot_rows:
                 if (graph, object_id) in objects:
@@ -259,9 +263,13 @@ def _latest_buckets(
     object_id: str | None = None,
     metric: str | None = None,
     table_level: bool = False,
+    scope: Collection[ObjectKey] | None = None,
 ) -> tuple[list[_Row], bool]:
     filters = ["bucket_date IS NOT NULL", "(? IS NULL OR bucket_date >= ?)"]
     params: list[object] = [cutoff, cutoff]
+    if scope is not None:
+        filters.append(_SCOPE_FILTER)
+        params.append(_scope_param(scope))
     if graph is not None:
         filters.append("graph_name = ? AND object_id = ?")
         params += [graph, object_id]
@@ -286,6 +294,7 @@ def _snapshots(
     connection: sqlite3.Connection,
     cutoff: str | None,
     key: ObjectKey | None = None,
+    scope: Collection[ObjectKey] | None = None,
 ) -> tuple[list[tuple[str, str, str, float, int]], bool]:
     """Table-level row totals per run, bounded by the same window and response cap."""
     filters = [
@@ -293,6 +302,9 @@ def _snapshots(
         "upstream_object_id IS NULL", "(? IS NULL OR substr(observed_at, 1, 10) >= ?)",
     ]
     params: list[object] = [cutoff, cutoff]
+    if scope is not None:
+        filters.append(_SCOPE_FILTER)
+        params.append(_scope_param(scope))
     if key is not None:
         filters.append("graph_name = ? AND object_id = ?")
         params += list(key)
@@ -302,6 +314,14 @@ def _snapshots(
         (*params, MAX_PULSE_ROWS + 1),
     ).fetchall()
     return rows[:MAX_PULSE_ROWS][::-1], len(rows) > MAX_PULSE_ROWS
+
+
+# One JSON array parameter instead of thousands of bound variables; query_only forbids temp tables.
+_SCOPE_FILTER = "graph_name || char(31) || object_id IN (SELECT value FROM json_each(?))"
+
+
+def _scope_param(scope: Collection[ObjectKey]) -> str:
+    return json.dumps([f"{graph}\x1f{object_id}" for graph, object_id in scope])
 
 
 def _schema_changes(

@@ -215,6 +215,25 @@ class PulseReaderTests(unittest.TestCase):
         # The two newest stored buckets survive; the oldest days are dropped.
         self.assertEqual([point[0] for point in orders["points"]], ["2026-11-20", "2026-11-21"])
 
+    def test_scope_applies_before_the_cap(self) -> None:
+        from unittest.mock import patch
+
+        store = self.anomaly_dir / "sketches.sqlite"
+        _write_store(store)
+        with closing(sqlite3.connect(store)) as db, db:
+            # Many newer buckets for an out-of-scope object must not crowd out in-scope ones.
+            db.executemany(
+                "INSERT INTO observations (run_id, observed_at, bucket_date, graph_name, "
+                "object_id, metric, value, origin, is_estimate) VALUES ('r2', "
+                "'2026-11-21T23:00:00+00:00', ?, 'retail', ?, 'rows', 1, 'window_query', 0)",
+                [(f"2026-11-{day:02d}", SECRET) for day in range(22, 30)],
+            )
+        with patch("tarel.anomaly_history.MAX_PULSE_ROWS", 4):
+            payload = pulse_overview(self.anomaly_dir, _scope(), self.signals, days=None)
+        self.assertFalse(payload["truncated"])
+        orders = next(item for item in payload["objects"] if item["object_id"] == ORDERS)
+        self.assertEqual(len(orders["points"]), 4)
+
     def test_falls_back_to_sidecar_sparkline_without_store(self) -> None:
         payload = pulse_overview(self.anomaly_dir, _scope(), self.signals, days=90)
         self.assertEqual(payload["source"], "signals")

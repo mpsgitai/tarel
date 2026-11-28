@@ -11,7 +11,7 @@
   const CATEGORY_CLASSES = 7;
   const state = {
     days: "90", filter: "all", query: "", sort: "anomalies",
-    overview: null, overviewDays: null, detail: null, charts: [],
+    overview: null, overviewDays: null, detail: null, charts: [], request: 0,
   };
   const $ = selector => document.querySelector(selector);
 
@@ -102,6 +102,11 @@
       .filter(point => Number.isFinite(point[1]))
       .map(point => `${frame.x(dayIndex(point[0])).toFixed(1)},${frame.y(point[1]).toFixed(1)}`);
     if (coords.length > 1) frame.root.append(svg("polyline", {class: cls, points: coords.join(" ")}));
+    if (coords.length === 1) {
+      // A single bucket has no line; draw it as a point so the band is not silently empty.
+      const [cx, cy] = coords[0].split(",");
+      frame.root.append(svg("circle", {class: "pl-dot", cx, cy, r: 3}));
+    }
     return coords.length;
   }
 
@@ -177,14 +182,18 @@
 
   async function loadOverview() {
     $("#pl-status").textContent = "Loading time series…";
+    const request = ++state.request;
+    const days = state.days;
+    let overview;
     try {
-      const days = state.days;
-      state.overview = await api(`/api/anomaly/pulse?days=${encodeURIComponent(days)}`);
-      state.overviewDays = days;
+      overview = await api(`/api/anomaly/pulse?days=${encodeURIComponent(days)}`);
     } catch (error) {
-      $("#pl-status").textContent = `Could not load time series: ${error.message}`;
+      if (request === state.request) $("#pl-status").textContent = `Could not load time series: ${error.message}`;
       return;
     }
+    if (request !== state.request) return;  // a newer navigation superseded this response
+    state.overview = overview;
+    state.overviewDays = days;
     renderOverview();
   }
 
@@ -294,13 +303,18 @@
     $("#pl-detail-meta").textContent = "Loading…";
     $("#pl-bands").replaceChildren();
     $("#pl-side").replaceChildren();
+    $("#pl-detail-notice").replaceChildren();
+    const request = ++state.request;
+    let detail;
     try {
       const query = new URLSearchParams({graph, object_id: objectId, days: state.days});
-      state.detail = await api(`/api/anomaly/pulse/object?${query}`);
+      detail = await api(`/api/anomaly/pulse/object?${query}`);
     } catch (error) {
-      $("#pl-detail-meta").textContent = `Could not load this table: ${error.message}`;
+      if (request === state.request) $("#pl-detail-meta").textContent = `Could not load this table: ${error.message}`;
       return;
     }
+    if (request !== state.request) return;  // a newer navigation superseded this response
+    state.detail = detail;
     renderDetail();
   }
 
@@ -489,7 +503,12 @@
     $("#pl-detail").hidden = true;
     $("#pl-overview").hidden = false;
     // The cache belongs to one window; Back/Forward can change the window without a click.
-    if (state.overview && state.overviewDays === state.days) renderOverview(); else loadOverview();
+    if (state.overview && state.overviewDays === state.days) {
+      state.request += 1;  // drop any detail response still in flight
+      renderOverview();
+    } else {
+      loadOverview();
+    }
   }
 
   // ---------- controls ----------
