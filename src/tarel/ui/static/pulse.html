@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="tarel-token" content="__TAREL_TOKEN__" />
+    <title>TAREL · Pulse</title>
+    <link rel="stylesheet" href="/pulse.css" />
+  </head>
+  <body>
+    <header class="pl-top">
+      <div class="pl-brand"><strong>TAREL</strong><span>Pulse</span></div>
+      <a class="pl-link" href="/">← Explore</a>
+      <div class="pl-window" role="group" aria-label="Time window">
+        <button type="button" data-days="14">14d</button>
+        <button type="button" data-days="30">30d</button>
+        <button type="button" data-days="90">90d</button>
+        <button type="button" data-days="365">365d</button>
+        <button type="button" data-days="all">All</button>
+      </div>
+      <button type="button" id="pl-theme" class="pl-quiet" aria-label="Toggle dark mode">Dark</button>
+    </header>
+    <main id="pl-main">
+      <section id="pl-overview" aria-label="All time series">
+        <div class="pl-toolbar">
+          <input id="pl-search" type="search" placeholder="Filter tables…" aria-label="Filter tables" />
+          <div class="pl-chips" role="group" aria-label="State filter">
+            <button type="button" data-state="all">All</button>
+            <button type="button" data-state="anomalous">Anomalous</button>
+            <button type="button" data-state="empty">Empty</button>
+            <button type="button" data-state="active">Active</button>
+            <button type="button" data-state="static">Static</button>
+          </div>
+          <label class="pl-sort">Sort
+            <select id="pl-sort">
+              <option value="anomalies">Anomalies first</option>
+              <option value="delta">Biggest 7d change</option>
+              <option value="volume">Row volume</option>
+              <option value="name">A–Z</option>
+            </select>
+          </label>
+        </div>
+        <p id="pl-status" class="pl-status" role="status"></p>
+        <div id="pl-notices" class="pl-notices"></div>
+        <div id="pl-grid" class="pl-grid"></div>
+      </section>
+      <section id="pl-detail" aria-label="Table time series" hidden>
+        <div class="pl-detail-head">
+          <button type="button" id="pl-back" class="pl-quiet">← All tables</button>
+          <div>
+            <h1 id="pl-detail-title"></h1>
+            <p id="pl-detail-meta" class="pl-status"></p>
+          </div>
+        </div>
+        <div id="pl-detail-notice" class="pl-notices"></div>
+        <div class="pl-detail-body">
+          <div id="pl-bands" class="pl-bands"></div>
+          <aside id="pl-side" class="pl-side" aria-label="Findings"></aside>
+        </div>
+      </section>
+    </main>
+    <div id="pl-tooltip" class="pl-tooltip" hidden></div>
+    <script src="/pulse.js"></script>
+  </body>
+</html>

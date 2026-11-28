@@ -10,6 +10,7 @@ from typing import Any
 
 from tarel.annotations.application import decide_annotation_use_case, edit_annotation_use_case
 from tarel.annotations.contracts import AnnotationFailure
+from tarel.anomaly_history import parse_pulse_days, pulse_object, pulse_overview
 from tarel.anomaly_signals import load_anomaly_signals_for_graphs, resolve_anomaly_dir
 from tarel.discovery.coverage_application import list_query_linked_coverages_use_case
 from tarel.entity_resolution.application import find_entity_resolution_candidates_for_graph_use_case
@@ -116,6 +117,9 @@ class TarelUIBackend:
         self._flow_objects: list[dict[str, Any]] | None = None
         self._flow_cache: tuple[object, LineageFlowModel] | None = None
         self._flow_lock = threading.Lock()
+        self._pulse_scope: tuple[dict[tuple[str, str], dict[str, object]], tuple[str, ...]] | None
+        self._pulse_scope = None
+        self._pulse_lock = threading.Lock()
         self.architecture = None
         if config.architecture_edit and not config.architecture_file:
             raise UIFailure("architecture_required", "--architecture-edit requires a sidecar.")
@@ -995,7 +999,57 @@ class TarelUIBackend:
             return self.bootstrap()
         if route == "/api/index/status":
             return self._index_status()
+        if route in {"/api/anomaly/pulse", "/api/anomaly/pulse/object"}:
+            return self._pulse(route, query or {})
         raise UIFailure("route_not_found", "Unknown UI API route.", status=404)
+
+    @property
+    def anomaly_enabled(self) -> bool:
+        return self._anomaly_enabled
+
+    def _pulse(self, route: str, query: Mapping[str, list[str]]) -> Mapping[str, object]:
+        """Time series for the opt-in pulse page; absent without ``--anomaly``."""
+        if not self._anomaly_enabled:
+            raise UIFailure("route_not_found", "Unknown UI API route.", status=404)
+
+        def first(name: str) -> str | None:
+            values = query.get(name) or []
+            return values[0] if values else None
+
+        days = parse_pulse_days(first("days"))
+        objects, graph_names = self._pulse_objects()
+        anomaly_dir = resolve_anomaly_dir(self.runtime, self.config.anomaly_dir)
+        signals = load_anomaly_signals_for_graphs(
+            tuple(load_graph_use_case(name, runtime=self.runtime) for name in graph_names),
+            anomaly_dir=anomaly_dir,
+        )
+        if route == "/api/anomaly/pulse":
+            return pulse_overview(anomaly_dir, objects, signals, days=days)
+        key = (first("graph") or "", first("object_id") or "")
+        if key not in objects:
+            raise UIFailure(
+                "object_outside_scope", "Object is not in this browser scope.", status=404,
+            )
+        return pulse_object(anomaly_dir, key, objects, signals, days=days)
+
+    def _pulse_objects(
+        self,
+    ) -> tuple[dict[tuple[str, str], dict[str, object]], tuple[str, ...]]:
+        """The session's physical object scope, the same one the Explore view shows."""
+        with self._pulse_lock:
+            if self._pulse_scope is None:
+                payload = self._bootstrap(None)
+                objects = {
+                    (str(item["graph"]), str(item["object_id"])): {
+                        "id": item.get("id"), "label": item.get("label"),
+                        "type": item.get("type"),
+                    }
+                    for item in payload["objects"]
+                    if item.get("graph") and item.get("object_id")
+                    and item.get("type") in {"table", "view"}
+                }
+                self._pulse_scope = (objects, tuple(sorted({key[0] for key in objects})))
+            return self._pulse_scope
 
     def _index_status(self) -> IndexStatus | WorkspaceIndexStatus:
         if self.config.workspace:
