@@ -657,4 +657,6 @@ footer #footer-status { margin-left: auto; }
 .anomaly-dist-key i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 .anomaly-downstream-note { margin: 0; font-size: 11px; color: #fcd34d; }
 .anomaly-finding-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.anomaly-pulse-link { justify-self: start; min-height: 24px; padding: 2px 8px; font-size: 11px; text-decoration: none; color: inherit; }
+.pulse-page-link { display: inline-grid; place-items: center; text-decoration: none; }
 .anomaly-finding-actions button { min-height: 24px; padding: 2px 8px; font-size: 11px; }

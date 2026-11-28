@@ -1447,7 +1447,7 @@ async function createZone(event) {
 }
 
 function switchView(view) {
-  $$(".tab").forEach(button => button.classList.toggle("is-active", button.dataset.view === view));
+  $$(".tab[data-view]").forEach(button => button.classList.toggle("is-active", button.dataset.view === view));
   $$(".view").forEach(section => section.classList.toggle("is-active", section.id === `${view}-view`));
   if (view === "graph" && state.cy) setTimeout(() => {
     state.cy.resize();
@@ -1629,7 +1629,7 @@ $("#apply-focuses").addEventListener("click", applyFocuses);
 $("#clear-focuses").addEventListener("click", clearFocuses);
 for (const id of ["#search-settings-toggle", "#filters-toggle"]) $(id).addEventListener("click", () => toggleSidebarPanel($(id)));
 $$('[data-kind]').forEach(button => button.addEventListener("click", () => { state.objectKind = button.dataset.kind; $$('[data-kind]').forEach(item => item.classList.toggle("is-active", item === button)); renderObjectList(); }));
-$$('.tab').forEach(button => button.addEventListener("click", () => switchView(button.dataset.view)));
+$$(".tab[data-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view)));
 $$('.review-filter').forEach(button => button.addEventListener("click", () => { state.reviewFilter = button.dataset.reviewFilter; $$('.review-filter').forEach(item => item.classList.toggle("is-active", item === button)); renderReview(); }));
 $("#fit-graph").addEventListener("click", focusSelected);
 $("#show-all").addEventListener("click", () => {

@@ -221,6 +221,19 @@ Create deterministic annotation tasks from technical graph objects.
 
 ## `tarel`
 
+### `src/tarel/anomaly_history.py`
+
+Read-only access to TAREL Anomaly's ``sketches.sqlite`` time memory for the pulse page.
+
+- **Input:** parameters `anomaly_dir: Path`, `days: int | None`, `key: ObjectKey`, `objects: Mapping[ObjectKey, Mapping[str, object]]`, `raw: str | None`, `signals: LoadedAnomalySignals`; opens database connections
+- **Processing:**
+    - `parse_pulse_days`: ``None`` means all history; otherwise a bounded day count. Raises `AnomalySignalsError`.
+    - `pulse_overview`: Row-volume series for every in-scope object that has anomaly data.
+    - `pulse_object`: Every stored metric of one in-scope object, aligned on one time axis.
+- **Output:** returns `dict[str, object]`, `int | None`; runs database queries
+- **Uses:** `tarel.anomaly_signals`
+- **Used by:** `tarel.ui.backend`
+
 ### `src/tarel/anomaly_signals.py`
 
 Read-only, fail-closed reader for opt-in ``tarel.anomaly.signals.v0.1`` sidecars.
@@ -245,7 +258,7 @@ Read-only, fail-closed reader for opt-in ``tarel.anomaly.signals.v0.1`` sidecars
     - `index_objects_by_graph`: Map object ids to the graphs that contain them, from ``(graph, object_id)`` pairs.
 - **Output:** returns `AnomalySignalFile`, `LoadedAnomalySignals`, `Path`, `dict[str, frozenset[str]]`, `dict[str, object]`, `str | None`
 - **Uses:** `tarel.errors`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.runtime`
-- **Used by:** `tarel.context.application`, `tarel.ui.backend`, `tarel.ui.payloads.graph`, `tarel.ui.server`
+- **Used by:** `tarel.anomaly_history`, `tarel.context.application`, `tarel.ui.backend`, `tarel.ui.payloads.graph`, `tarel.ui.server`
 
 ### `src/tarel/atomic.py`
 
@@ -5518,8 +5531,9 @@ The browser backend: one session's scope, its bootstrap payload and its API rout
     - `TarelUIBackend._post_manual_hop`: manual hop; returns `dict[str, Any]`. Calls `require_string`, `add_manual_hop_use_case`, `lineage_revision`, `require_integer`.
     - `TarelUIBackend._post_zone_save`: zone save; returns `dict[str, Any]`.
     - `TarelUIBackend.read`: read; returns `Mapping[str, object]`. Raises `UIFailure`.
-- **Output:** returns `Mapping[str, object]`, `dict[str, Any]`
-- **Uses:** `tarel.annotations.application`, `tarel.annotations.contracts`, `tarel.anomaly_signals`, `tarel.discovery.coverage_application`, `tarel.entity_resolution.application`, `tarel.focus.application`, `tarel.focus.contracts`, `tarel.focus.core`, `tarel.graph.application`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.knowledge.application`, `tarel.knowledge.contracts`, `tarel.knowledge.core`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.revision`, `tarel.object_families.application`, `tarel.providers.config`, `tarel.reference_mapping.application`, `tarel.retrieval.application`, `tarel.retrieval.catalog`, `tarel.retrieval.contracts`, `tarel.retrieval.settings`, `tarel.runtime`, `tarel.semantics.application`, `tarel.topology.application`, `tarel.ui._parse`, `tarel.ui.architecture_store`, `tarel.ui.contracts`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.focus`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.lineage`, `tarel.ui.payloads.lineage_flows`, `tarel.ui.query_tools`, `tarel.workspaces.application`, `tarel.workspaces.contracts`
+    - `TarelUIBackend.anomaly_enabled`: anomaly enabled; returns `bool`.
+- **Output:** returns `Mapping[str, object]`, `bool`, `dict[str, Any]`
+- **Uses:** `tarel.annotations.application`, `tarel.annotations.contracts`, `tarel.anomaly_history`, `tarel.anomaly_signals`, `tarel.discovery.coverage_application`, `tarel.entity_resolution.application`, `tarel.focus.application`, `tarel.focus.contracts`, `tarel.focus.core`, `tarel.graph.application`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.knowledge.application`, `tarel.knowledge.contracts`, `tarel.knowledge.core`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.revision`, `tarel.object_families.application`, `tarel.providers.config`, `tarel.reference_mapping.application`, `tarel.retrieval.application`, `tarel.retrieval.catalog`, `tarel.retrieval.contracts`, `tarel.retrieval.settings`, `tarel.runtime`, `tarel.semantics.application`, `tarel.topology.application`, `tarel.ui._parse`, `tarel.ui.architecture_store`, `tarel.ui.contracts`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.focus`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.lineage`, `tarel.ui.payloads.lineage_flows`, `tarel.ui.query_tools`, `tarel.workspaces.application`, `tarel.workspaces.contracts`
 - **Used by:** `tarel.ui.server`
 
 ### `src/tarel/ui/contracts.py`

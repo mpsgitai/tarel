@@ -14,6 +14,7 @@ Use the [CLI reference](cli-reference.md) for syntax and defaults and [Architect
 | Runtime lineage input | Harness execution observations → immutable runtime document | [Runtime input and records](../src/tarel/lineage/runtime.py) |
 | Context / grounding | Compiler → harness | [Context packet serialization](../src/tarel/context/output.py), [grounding](../src/tarel/context/grounding.py) |
 | Discovery | Harness proposals and observations ↔ revisioned state machine | [Discovery records and validation](../src/tarel/discovery/contracts.py) |
+| Anomaly signals and pulse history | TAREL Anomaly sidecars and `sketches.sqlite` → opt-in browser and context reader | [Sidecar reader](../src/tarel/anomaly_signals.py), [pulse history reader](../src/tarel/anomaly_history.py) |
 
 The linked Python definitions are authoritative for exact field types and validation. The CLI can wrap a record with operation metadata such as a path or count; use its result documentation and examples rather than assuming every command emits a bare stored document.
 
@@ -41,6 +42,7 @@ The linked Python definitions are authoritative for exact field types and valida
 - [Logical joins](#logical-joins)
 - [Semantic concepts](#semantic-concepts)
 - [Browser scope and review](#browser-scope-and-review)
+- [Anomaly signals and the pulse page](#anomaly-signals-and-the-pulse-page)
 
 ## Connector login
 
@@ -4471,3 +4473,39 @@ their evidence limits; neither executes derivations, unions or joins.
 This is lazy GUI loading, not a new storage engine. An individual requested category can still scan
 existing sidecar files, and the explicit family view retains its existing selective-load/full-view
 fallback behavior. CLI/SDK contracts, persisted formats and the dependency set are unchanged.
+
+## Anomaly signals and the pulse page
+
+TAREL reads what TAREL Anomaly writes, only on explicit opt-in, and never imports or writes it.
+Without `--anomaly` (browser) or `--include-anomaly` (context) nothing under
+`<state_root>/anomaly/` is read.
+
+| Input | Contract | Used by |
+| --- | --- | --- |
+| `<graph>.signals.json` | `tarel.anomaly.signals.v0.1`, fail closed, at most 2 MiB, stale when the graph's physical revision changed | inspector, Pulse lens, lineage edge badges, context `dynamic.anomaly_signals`, pulse page fallback |
+| `sketches.sqlite` | tables `runs`, `observations`, `ignored_windows` with the columns listed in `anomaly_history._REQUIRED_COLUMNS`; missing columns fail with `unsupported_anomaly_sketches` | pulse page history |
+
+Sidecars are written per graph, but edge shifts and downstream symptoms can reference objects
+in other graphs. Each reference is resolved against the full graph documents, preferring the
+sidecar's own graph, and only then filtered by the session scope. Ambiguous references are
+skipped.
+
+The pulse page (`/pulse`, linked as `Pulse ↗` in the top bar and as `Open time series ↗` in the
+inspector) exists only in an `--anomaly` session; otherwise `/pulse`, `/pulse.js` and
+`/pulse.css` answer 404. Its read routes return `tarel.anomaly.pulse.v0.1` payloads for the
+objects of the current browser scope only:
+
+- `GET /api/anomaly/pulse?days=N|all`: row-volume series of every in-scope object with anomaly
+  data, plus state, 7-day change, expected range and active finding count from the sidecar.
+- `GET /api/anomaly/pulse/object?graph=G&object_id=O&days=N|all`: rows, lineage ratios per
+  upstream edge, field metrics (`null_rate`, `distinct`, `p10`/`p50`/`p90`, `sum`), category
+  shares, ignored days, schema-change runs and active findings for one object.
+
+The store is opened with SQLite `mode=ro` and `PRAGMA query_only`. For each bucket the most
+recently inserted observation wins, so a later backfill replaces an earlier value. The window
+counts back from the newest stored bucket (default 90 days, at most 3660, or `all`), and a
+response holds at most 250,000 observations (`truncated: true` otherwise). Without
+`sketches.sqlite` the page falls back to the 14-day sidecar sparklines and says so
+(`source: "signals"`). History built from date columns (`origin: window_query`), table snapshots
+without a date column and estimated catalog counts stay distinguishable in the payload.
+

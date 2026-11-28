@@ -135,7 +135,17 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _static(self, path: str) -> None:
         name = "index.html" if path in {"", "/"} else path.removeprefix("/")
-        if name not in {
+        if path == "/pulse":
+            name = "pulse.html"
+        # The pulse page and its assets exist only in an opt-in --anomaly session.
+        pulse_assets = {"pulse.html", "pulse.js", "pulse.css"}
+        if name in pulse_assets and not self.server.backend.anomaly_enabled:
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        if path == "/pulse.html":
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        if name not in pulse_assets and name not in {
             "index.html", "app.js", "styles.css", "cytoscape.min.js", "logical_metadata.js",
             "retrieval_models.js",
             "query_tools.js",
@@ -153,7 +163,7 @@ class _Handler(BaseHTTPRequestHandler):
         except FileNotFoundError:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
-        if name == "index.html":
+        if name in {"index.html", "pulse.html"}:
             body = body.replace(b"__TAREL_TOKEN__", self.server.token.encode("ascii"))
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", _STATIC_TYPES[Path(name).suffix])

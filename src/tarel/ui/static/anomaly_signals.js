@@ -32,6 +32,8 @@ function syncAnomalyUI() {
   const enabled = anomalySignalsEnabled();
   const pulseBtn = $("#pulse-lens-btn");
   if (pulseBtn) pulseBtn.hidden = !enabled;
+  const pulsePage = $("#pulse-page-link");
+  if (pulsePage) pulsePage.hidden = !enabled;
   if (!enabled && typeof healthState !== "undefined" && healthState.lens === "pulse") {
     if (typeof setHealthLens === "function") setHealthLens("schema");
   }
@@ -259,6 +261,11 @@ function _ignoreCommandText(item, anomaly, finding) {
   return `tarel-anomaly ignore ${item.object_id} --date ${day}${metricFlag} --reason "Expected event"`;
 }
 
+function _pulseObjectUrl(item) {
+  const params = new URLSearchParams({graph: item.graph || "", object: item.object_id || ""});
+  return `/pulse?${params}`;
+}
+
 function anomalyInspectorSection(item) {
   const anomaly = objectAnomaly(item);
   if (!anomaly) return "";
@@ -301,6 +308,7 @@ function anomalyInspectorSection(item) {
       ${anomaly.stale ? '<p class="notice anomaly-stale-warning">⚠ Signals are stale: the graph physical schema changed after the last observe run.</p>' : ""}
       ${anomaly.schema_change_report ? `<p class="notice anomaly-schema-note"><strong>Schema change detected:</strong> <code>${escapeHtml(anomaly.schema_change_report)}</code></p>` : ""}
       ${_inspectorSparklineSvg(anomaly)}
+      <a class="quiet-button anomaly-pulse-link" href="${escapeAttr(_pulseObjectUrl(item))}" target="_blank" rel="noopener">Open time series ↗</a>
       ${findingsHtml || '<p class="semantic-origin">No active anomaly findings for this object.</p>'}
     </div>
   </details>`;
