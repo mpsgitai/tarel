@@ -173,9 +173,12 @@
     $("#pl-tooltip").hidden = true;
   }
 
+  // Points are chronological; the last match is the newest (several runs can share a day).
   const valueOn = (points, day) => {
-    const hit = points.find(point => dayIndex(point[0]) === day);
-    return hit ? hit[1] : null;
+    for (let index = points.length - 1; index >= 0; index -= 1) {
+      if (dayIndex(points[index][0]) === day) return points[index][1];
+    }
+    return null;
   };
 
   // ---------- overview grid ----------

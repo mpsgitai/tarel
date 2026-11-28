@@ -245,10 +245,14 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 
 def _window(connection: sqlite3.Connection, days: int | None) -> tuple[str | None, str | None]:
-    # Dated buckets define the window; a store with only snapshots falls back to run dates.
-    latest = connection.execute(
-        "SELECT COALESCE(MAX(bucket_date), MAX(substr(observed_at, 1, 10))) FROM observations"
-    ).fetchone()[0]
+    # The window ends at the newest dated bucket or snapshot run, whichever is later, so
+    # tables without a date column stay inside the shared chart domain in mixed stores.
+    newest_bucket, newest_snapshot = connection.execute(
+        "SELECT MAX(bucket_date), MAX(CASE WHEN bucket_date IS NULL "
+        "THEN substr(observed_at, 1, 10) END) FROM observations"
+    ).fetchone()
+    candidates = [value for value in (newest_bucket, newest_snapshot) if value is not None]
+    latest = max(candidates) if candidates else None
     if latest is None or days is None:
         return None, latest
     cutoff = date.fromisoformat(latest) - timedelta(days=days - 1)

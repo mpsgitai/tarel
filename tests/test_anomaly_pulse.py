@@ -204,6 +204,21 @@ class PulseReaderTests(unittest.TestCase):
                                   days=None)
         self.assertEqual([row[1] for row in everything["snapshots"]], [300.0, 362.0])
 
+    def test_window_reaches_a_newer_snapshot_than_the_last_bucket(self) -> None:
+        store = self.anomaly_dir / "sketches.sqlite"
+        _write_store(store)
+        with closing(sqlite3.connect(store)) as db, db:
+            db.execute(
+                "INSERT INTO observations (run_id, observed_at, bucket_date, graph_name, "
+                "object_id, metric, value, origin, is_estimate) VALUES ('r2', "
+                "'2026-11-28T08:00:00+00:00', NULL, 'retail', ?, 'rows', 50, 'window_query', 0)",
+                (LINES,),
+            )
+        payload = pulse_overview(self.anomaly_dir, _scope(), self.signals, days=7)
+        self.assertEqual(payload["window"]["to"], "2026-11-28")
+        lines = next(item for item in payload["objects"] if item["object_id"] == LINES)
+        self.assertEqual(lines["snapshots"][-1][1], 50.0)
+
     def test_truncation_keeps_the_newest_buckets(self) -> None:
         from unittest.mock import patch
 
