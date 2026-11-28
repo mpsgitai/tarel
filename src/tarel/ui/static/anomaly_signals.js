@@ -3,7 +3,8 @@
 // Strictly opt-in data pulse and anomaly signals UI.
 // Renders nothing and touches no DOM unless state.data.anomaly.enabled is true.
 
-const _ANOMALY_DIST_COLORS = ["#6366f1", "#f59e0b", "#10b981", "#ec4899", "#06b6d4", "#a855f7", "#94a3b8"];
+// Segment colours live in CSS (.anomaly-dist-c0..c6): the browser CSP forbids inline styles.
+const _ANOMALY_DIST_COLOR_COUNT = 7;
 const _PULSE_NODE_CLASSES = "pulse-anomalous pulse-downstream pulse-active pulse-static pulse-empty";
 let _anomalyNoticeDismissed = false;
 
@@ -77,10 +78,12 @@ function anomalyDownstreamAffectedIds() {
   const affected = new Set();
   if (!anomalySignalsEnabled()) return affected;
   const objects = state.data?.objects || [];
-  const byGraphObjectId = new Map();
+  const idsByObjectId = new Map();
   for (const item of objects) {
     if (item.graph && item.object_id) {
-      byGraphObjectId.set(`${item.graph}::${item.object_id}`, item.id);
+      const ids = idsByObjectId.get(item.object_id) || new Map();
+      ids.set(item.graph, item.id);
+      idsByObjectId.set(item.object_id, ids);
     }
   }
   for (const item of objects) {
@@ -88,8 +91,10 @@ function anomalyDownstreamAffectedIds() {
     if (!Array.isArray(findings)) continue;
     for (const finding of findings) {
       for (const rawTarget of finding.downstream_affected || []) {
-        const mapped = byGraphObjectId.get(`${item.graph}::${rawTarget}`) || rawTarget;
-        affected.add(mapped);
+        // Symptoms cross graphs (OLTP -> DWH): prefer the finding's graph, else a unique owner.
+        const owners = idsByObjectId.get(rawTarget);
+        const mapped = owners?.get(item.graph) || (owners?.size === 1 ? [...owners.values()][0] : null);
+        if (mapped) affected.add(mapped);
       }
     }
   }
@@ -221,19 +226,20 @@ function _distributionComparisonHtml(comparison) {
   if (!baseline || !current || typeof baseline !== "object" || typeof current !== "object") return "";
   const keys = [...new Set([...Object.keys(baseline), ...Object.keys(current)])];
   if (!keys.length) return "";
-  const colorOf = idx => _ANOMALY_DIST_COLORS[idx % _ANOMALY_DIST_COLORS.length];
+  const colorClass = idx => `anomaly-dist-c${idx % _ANOMALY_DIST_COLOR_COUNT}`;
   const renderBar = (label, map) => {
     const segs = keys.map((key, idx) => {
       const pct = Math.max(0, Math.min(100, (Number(map[key]) || 0) * 100));
       if (pct <= 0) return "";
-      return `<span class="anomaly-dist-seg" style="width:${pct.toFixed(1)}%;background:${colorOf(idx)}" title="${escapeAttr(`${key}: ${pct.toFixed(1)}%`)}"></span>`;
+      // Width is applied through CSSOM in bindAnomalyInspectorEvents (CSP blocks style="").
+      return `<span class="anomaly-dist-seg ${colorClass(idx)}" data-pct="${pct.toFixed(1)}" title="${escapeAttr(`${key}: ${pct.toFixed(1)}%`)}"></span>`;
     }).join("");
     return `<div class="anomaly-dist-row"><span class="anomaly-dist-label">${escapeHtml(label)}</span><div class="anomaly-dist-bar">${segs}</div></div>`;
   };
   const legend = keys.slice(0, 6).map((key, idx) => {
     const bPct = ((Number(baseline[key]) || 0) * 100).toFixed(0);
     const cPct = ((Number(current[key]) || 0) * 100).toFixed(0);
-    return `<span class="anomaly-dist-key"><i style="background:${colorOf(idx)}"></i>${escapeHtml(key)} ${bPct}%→${cPct}%</span>`;
+    return `<span class="anomaly-dist-key"><i class="${colorClass(idx)}"></i>${escapeHtml(key)} ${bPct}%→${cPct}%</span>`;
   }).join("");
   return `<div class="anomaly-dist-box">${renderBar("Baseline", baseline)}${renderBar("Current", current)}<div class="anomaly-dist-legend">${legend}</div></div>`;
 }
@@ -315,6 +321,9 @@ function anomalyInspectorSection(item) {
 function bindAnomalyInspectorEvents(item) {
   const anomaly = objectAnomaly(item);
   if (!anomaly) return;
+  $$(".anomaly-dist-seg[data-pct]").forEach(segment => {
+    segment.style.width = `${Number(segment.dataset.pct) || 0}%`;
+  });
   const findings = Array.isArray(anomaly.active_findings) ? anomaly.active_findings : [];
   $$("[data-anomaly-copy]").forEach(button => {
     button.addEventListener("click", async () => {

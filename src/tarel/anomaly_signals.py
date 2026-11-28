@@ -310,6 +310,31 @@ def load_anomaly_signals_for_graphs(
     )
 
 
+def resolve_signal_object_graph(
+    object_id: str,
+    home_graph: str,
+    graphs_by_object: dict[str, frozenset[str]],
+) -> str | None:
+    """Return the graph that owns ``object_id`` as referenced from ``home_graph``'s sidecar.
+
+    A sidecar is written per graph, but lineage edges and downstream symptoms cross graphs
+    (OLTP -> DWH). Prefer the sidecar's own graph; otherwise accept exactly one other graph in
+    scope. Ambiguous or unknown references return ``None`` instead of guessing.
+    """
+    owners = graphs_by_object.get(object_id, frozenset())
+    if home_graph in owners:
+        return home_graph
+    return next(iter(owners)) if len(owners) == 1 else None
+
+
+def index_objects_by_graph(pairs: Iterable[tuple[str, str]]) -> dict[str, frozenset[str]]:
+    """Map object ids to the graphs that contain them, from ``(graph, object_id)`` pairs."""
+    index: dict[str, set[str]] = {}
+    for graph_name, object_id in pairs:
+        index.setdefault(object_id, set()).add(graph_name)
+    return {object_id: frozenset(graphs) for object_id, graphs in index.items()}
+
+
 def _validate_graph_filename(graph_name: str) -> None:
     if not graph_name or "/" in graph_name or "\\" in graph_name or ".." in graph_name:
         raise AnomalySignalsError(
