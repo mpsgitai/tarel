@@ -539,6 +539,46 @@ class CrossGraphEdgeShiftTests(unittest.TestCase):
         self.assertEqual(shifts[0]["upstream_id"], "oltp::table:main.sales_orders")
         self.assertEqual(shifts[0]["downstream_id"], "dwh::table:main.fact_sales")
 
+    def test_scope_hiding_home_copy_does_not_reassign_edge_to_other_graph(self) -> None:
+        from dataclasses import replace
+
+        from tarel.ui.payloads.graph import browser_workspace
+        from tarel.workspaces.contracts import WorkspaceDocument
+        from tarel.workspaces.scope import ResolvedScope, ResolvedScopeObject, ScopeSelection
+
+        oltp = _two_table_graph("oltp", "sales_orders")
+        fact = _two_table_graph("dwh", "fact_sales")
+        # The DWH also holds its own copy of sales_orders; its shift is DWH-local.
+        dwh = replace(fact, nodes=(*fact.nodes, *_two_table_graph("dwh", "sales_orders").nodes))
+        payload_doc = _cross_graph_sidecar(dwh)
+        with tempfile.TemporaryDirectory() as tmp:
+            anomaly_dir = Path(tmp) / "anomaly"
+            anomaly_dir.mkdir()
+            (anomaly_dir / "dwh.signals.json").write_text(json.dumps(payload_doc), encoding="utf-8")
+            loaded = load_anomaly_signals_for_graphs((oltp, dwh), anomaly_dir=anomaly_dir)
+            visible = (("oltp", "table:main.sales_orders"), ("dwh", "table:main.fact_sales"))
+            scope = ResolvedScope(
+                workspace="ws",
+                selection=ScopeSelection(objects=tuple(f"{g}:{o}" for g, o in visible)),
+                graph_names=("dwh", "oltp"),
+                objects=tuple(
+                    ResolvedScopeObject(
+                        graph=graph_name, object_id=object_id, label=object_id, type="table",
+                        namespace="main", system="sales", area=None, zones=(),
+                    )
+                    for graph_name, object_id in visible
+                ),
+                warnings=(),
+                scope_hash="scope-y",
+            )
+            payload = browser_workspace(
+                (oltp, dwh),
+                scope,
+                workspace=WorkspaceDocument(name="ws", systems=()),
+                anomaly_signals=loaded,
+            )
+        self.assertEqual(payload["anomaly"]["edge_shifts"], [])
+
     def test_context_packet_keeps_cross_graph_edge_shift(self) -> None:
         from tarel.context.application import compile_workspace_context_use_case
         from tarel.workspaces.application import (

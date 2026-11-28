@@ -446,7 +446,12 @@ def _browser_payload(
                 state = anomaly.get("state")
                 if isinstance(state, str) and state in summary:
                     summary[state] += 1
-        graphs_by_object = index_objects_by_graph(allowed_objects)
+        # Ownership comes from the full graphs, not the scoped set: otherwise a scope that hides
+        # the home graph's copy of an id would silently reassign the edge to another graph.
+        graphs_by_object = index_objects_by_graph(
+            (graph.name, node.id) for graph in graphs for node in graph.nodes
+            if node.type in {"table", "view"}
+        )
         edge_shifts = []
         for graph_name in sorted(anomaly_signals.files):
             for shift in anomaly_signals.files[graph_name].edge_shifts:
@@ -457,7 +462,12 @@ def _browser_payload(
                 down_graph = resolve_signal_object_graph(
                     shift.downstream_object_id, graph_name, graphs_by_object
                 )
-                if up_graph is None or down_graph is None:
+                if (
+                    up_graph is None
+                    or down_graph is None
+                    or (up_graph, shift.upstream_object_id) not in allowed_objects
+                    or (down_graph, shift.downstream_object_id) not in allowed_objects
+                ):
                     continue
                 edge_shifts.append({
                     **shift.to_dict(graph=graph_name),
