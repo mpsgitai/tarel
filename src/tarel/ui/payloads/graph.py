@@ -439,6 +439,19 @@ def _browser_payload(
         lineage_edges=full_lineage_edges,
     )
     if anomaly_signals is not None:
+        # Ownership comes from the full graphs, not the scoped set: otherwise a scope that hides
+        # the home graph's copy of an id would silently reassign it to another graph.
+        graphs_by_object = index_objects_by_graph(
+            (graph.name, node.id) for graph in graphs for node in graph.nodes
+            if node.type in {"table", "view"}
+        )
+
+        def scoped_browser_id(object_id: str, home_graph: str) -> str | None:
+            owner = resolve_signal_object_graph(object_id, home_graph, graphs_by_object)
+            if owner is None or (owner, object_id) not in allowed_objects:
+                return None
+            return browser_id(owner, object_id)
+
         summary = {"active": 0, "anomalous": 0, "empty": 0, "static": 0}
         for item in object_payloads:
             anomaly = item.get("anomaly")
@@ -446,12 +459,10 @@ def _browser_payload(
                 state = anomaly.get("state")
                 if isinstance(state, str) and state in summary:
                     summary[state] += 1
-        # Ownership comes from the full graphs, not the scoped set: otherwise a scope that hides
-        # the home graph's copy of an id would silently reassign the edge to another graph.
-        graphs_by_object = index_objects_by_graph(
-            (graph.name, node.id) for graph in graphs for node in graph.nodes
-            if node.type in {"table", "view"}
-        )
+                for finding in anomaly.get("active_findings") or ():
+                    targets = (scoped_browser_id(str(target), str(item.get("graph") or ""))
+                               for target in finding.get("downstream_affected") or ())
+                    finding["downstream_affected_ids"] = [bid for bid in targets if bid]
         edge_shifts = []
         for graph_name in sorted(anomaly_signals.files):
             for shift in anomaly_signals.files[graph_name].edge_shifts:

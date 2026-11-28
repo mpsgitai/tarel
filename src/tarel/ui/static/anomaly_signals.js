@@ -77,25 +77,13 @@ function renderAnomalyStatusNotice() {
 function anomalyDownstreamAffectedIds() {
   const affected = new Set();
   if (!anomalySignalsEnabled()) return affected;
-  const objects = state.data?.objects || [];
-  const idsByObjectId = new Map();
-  for (const item of objects) {
-    if (item.graph && item.object_id) {
-      const ids = idsByObjectId.get(item.object_id) || new Map();
-      ids.set(item.graph, item.id);
-      idsByObjectId.set(item.object_id, ids);
-    }
-  }
-  for (const item of objects) {
+  // The backend resolves each symptom to its owning graph against the full graphs and keeps
+  // only targets inside the browser scope; visible objects alone cannot tell ownership.
+  for (const item of state.data?.objects || []) {
     const findings = item?.anomaly?.active_findings;
     if (!Array.isArray(findings)) continue;
     for (const finding of findings) {
-      for (const rawTarget of finding.downstream_affected || []) {
-        // Symptoms cross graphs (OLTP -> DWH): prefer the finding's graph, else a unique owner.
-        const owners = idsByObjectId.get(rawTarget);
-        const mapped = owners?.get(item.graph) || (owners?.size === 1 ? [...owners.values()][0] : null);
-        if (mapped) affected.add(mapped);
-      }
+      for (const id of finding.downstream_affected_ids || []) affected.add(id);
     }
   }
   return affected;

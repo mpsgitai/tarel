@@ -472,7 +472,18 @@ def _cross_graph_sidecar(dwh: GraphDocument) -> dict[str, object]:
                 "sparkline_14d": [120, 122, 105],
                 "expected_range": [113, 131],
                 "schema_change_report": None,
-                "active_findings": [],
+                "active_findings": [
+                    {
+                        "finding_id": "f-fact-1",
+                        "category": "volume_shift",
+                        "rule": "drop",
+                        "field": None,
+                        "summary": "fact_sales dropped",
+                        "evidence_sql": "SELECT COUNT(*) FROM main.fact_sales",
+                        "distribution_comparison": None,
+                        "downstream_affected": ["table:main.sales_orders"],
+                    }
+                ],
             },
         },
         "edge_shifts": [
@@ -534,6 +545,11 @@ class CrossGraphEdgeShiftTests(unittest.TestCase):
                 workspace=WorkspaceDocument(name="ws", systems=()),
                 anomaly_signals=loaded,
             )
+        fact = next(item for item in payload["objects"] if item["graph"] == "dwh")
+        self.assertEqual(
+            fact["anomaly"]["active_findings"][0]["downstream_affected_ids"],
+            ["oltp::table:main.sales_orders"],
+        )
         shifts = payload["anomaly"]["edge_shifts"]
         self.assertEqual(len(shifts), 1)
         self.assertEqual(shifts[0]["upstream_id"], "oltp::table:main.sales_orders")
@@ -578,6 +594,9 @@ class CrossGraphEdgeShiftTests(unittest.TestCase):
                 anomaly_signals=loaded,
             )
         self.assertEqual(payload["anomaly"]["edge_shifts"], [])
+        # The DWH finding's symptom is DWH's own (hidden) sales_orders, never OLTP's copy.
+        fact = next(item for item in payload["objects"] if item["graph"] == "dwh")
+        self.assertEqual(fact["anomaly"]["active_findings"][0]["downstream_affected_ids"], [])
 
     def test_context_packet_keeps_cross_graph_edge_shift(self) -> None:
         from tarel.context.application import compile_workspace_context_use_case
