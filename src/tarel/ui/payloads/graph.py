@@ -7,7 +7,11 @@ import json
 from collections.abc import Iterable
 from typing import Any
 
-from tarel.anomaly_signals import LoadedAnomalySignals
+from tarel.anomaly_signals import (
+    LoadedAnomalySignals,
+    index_objects_by_graph,
+    resolve_signal_object_graph,
+)
 from tarel.discovery.coverage import QueryLinkedEntityCoverage
 from tarel.entity_resolution.candidates import EntityResolutionMatch
 from tarel.entity_resolution.projection import project_entity_resolution_edges
@@ -435,6 +439,19 @@ def _browser_payload(
         lineage_edges=full_lineage_edges,
     )
     if anomaly_signals is not None:
+        # Ownership comes from the full graphs, not the scoped set: otherwise a scope that hides
+        # the home graph's copy of an id would silently reassign it to another graph.
+        graphs_by_object = index_objects_by_graph(
+            (graph.name, node.id) for graph in graphs for node in graph.nodes
+            if node.type in {"table", "view"}
+        )
+
+        def scoped_browser_id(object_id: str, home_graph: str) -> str | None:
+            owner = resolve_signal_object_graph(object_id, home_graph, graphs_by_object)
+            if owner is None or (owner, object_id) not in allowed_objects:
+                return None
+            return browser_id(owner, object_id)
+
         summary = {"active": 0, "anomalous": 0, "empty": 0, "static": 0}
         for item in object_payloads:
             anomaly = item.get("anomaly")
@@ -442,17 +459,32 @@ def _browser_payload(
                 state = anomaly.get("state")
                 if isinstance(state, str) and state in summary:
                     summary[state] += 1
-        edge_shifts = [
-            {
-                **shift.to_dict(graph=graph_name),
-                "downstream_id": browser_id(graph_name, shift.downstream_object_id),
-                "upstream_id": browser_id(graph_name, shift.upstream_object_id),
-            }
-            for graph_name in sorted(anomaly_signals.files)
-            for shift in anomaly_signals.files[graph_name].edge_shifts
-            if (graph_name, shift.upstream_object_id) in allowed_objects
-            and (graph_name, shift.downstream_object_id) in allowed_objects
-        ]
+                for finding in anomaly.get("active_findings") or ():
+                    targets = (scoped_browser_id(str(target), str(item.get("graph") or ""))
+                               for target in finding.get("downstream_affected") or ())
+                    finding["downstream_affected_ids"] = [bid for bid in targets if bid]
+        edge_shifts = []
+        for graph_name in sorted(anomaly_signals.files):
+            for shift in anomaly_signals.files[graph_name].edge_shifts:
+                # Edges cross graphs (OLTP -> DWH): resolve each end to the graph owning it.
+                up_graph = resolve_signal_object_graph(
+                    shift.upstream_object_id, graph_name, graphs_by_object
+                )
+                down_graph = resolve_signal_object_graph(
+                    shift.downstream_object_id, graph_name, graphs_by_object
+                )
+                if (
+                    up_graph is None
+                    or down_graph is None
+                    or (up_graph, shift.upstream_object_id) not in allowed_objects
+                    or (down_graph, shift.downstream_object_id) not in allowed_objects
+                ):
+                    continue
+                edge_shifts.append({
+                    **shift.to_dict(graph=graph_name),
+                    "downstream_id": browser_id(down_graph, shift.downstream_object_id),
+                    "upstream_id": browser_id(up_graph, shift.upstream_object_id),
+                })
         payload["anomaly"] = {
             "edge_shifts": edge_shifts,
             "enabled": True,

@@ -927,6 +927,25 @@
 .theme-atlas .at-card.pulse-active { border-color: var(--at-ok-line); }
 .theme-atlas .at-card.pulse-static { border-color: var(--at-ink-3); }
 .theme-atlas .at-card.pulse-empty { border-style: dashed; border-width: 2px; border-color: var(--at-ink-3); opacity: .56; }
+/* Anomaly inspector, chip and pills follow the Atlas light/dark tokens. */
+.theme-atlas .health-chip.is-anomaly:not(:disabled) { border-color: var(--at-warn-line); color: var(--at-warn); background: var(--at-warn-soft); }
+.theme-atlas .health-chip.is-anomaly.is-active { border-color: var(--at-err); color: var(--at-err); background: var(--at-err-soft); }
+.theme-atlas .anomaly-inspector-panel { border-color: var(--at-line); border-radius: var(--at-radius); background: var(--at-surface); }
+.theme-atlas .anomaly-summary-title, .theme-atlas .anomaly-finding-summary { color: var(--at-ink); }
+.theme-atlas .anomaly-summary-meta, .theme-atlas .anomaly-meta-line, .theme-atlas .anomaly-spark-caption,
+.theme-atlas .anomaly-dist-row, .theme-atlas .anomaly-dist-legend { color: var(--at-ink-3); }
+.theme-atlas .anomaly-inspector-body { border-top-color: var(--at-line); }
+.theme-atlas .anomaly-state-pill { border-color: var(--at-line); color: var(--at-ink-2); }
+.theme-atlas .anomaly-state-pill.is-anomalous { background: var(--at-err-soft); border-color: var(--at-err); color: var(--at-err); }
+.theme-atlas .anomaly-state-pill.is-active { background: var(--at-ok-soft); border-color: var(--at-ok-line); color: var(--at-ok); }
+.theme-atlas .anomaly-state-pill.is-static { background: var(--at-surface-3); color: var(--at-ink-2); }
+.theme-atlas .anomaly-state-pill.is-empty { border-color: var(--at-ink-3); color: var(--at-ink-3); }
+.theme-atlas .anomaly-stale-pill, .theme-atlas .anomaly-stale-warning { background: var(--at-warn-soft); color: var(--at-warn); }
+.theme-atlas .anomaly-spark-wrap, .theme-atlas .anomaly-dist-box { border-color: var(--at-line); background: var(--at-surface-2); }
+.theme-atlas .anomaly-dist-bar { background: var(--at-surface-3); }
+.theme-atlas .anomaly-finding-card { border-color: var(--at-err); background: var(--at-err-soft); }
+.theme-atlas .anomaly-finding-cat { color: var(--at-err); }
+.theme-atlas .anomaly-downstream-note { color: var(--at-warn); }
 .theme-atlas .at-card.search-neighbor { opacity: .82; border-color: color-mix(in srgb, var(--at-accent) 55%, var(--at-line-strong)); }
 @media (max-width: 900px) {
   .theme-atlas .shell { grid-template-rows: auto minmax(0, 1fr) 26px; }

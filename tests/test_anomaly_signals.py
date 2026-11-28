@@ -11,8 +11,10 @@ from tarel.anomaly_signals import (
     ANOMALY_SIGNALS_CONTRACT_VERSION,
     MAX_ANOMALY_SIGNAL_BYTES,
     AnomalySignalsError,
+    index_objects_by_graph,
     load_anomaly_signals_file,
     load_anomaly_signals_for_graphs,
+    resolve_signal_object_graph,
 )
 from tarel.context.application import (
     compile_context_use_case,
@@ -419,6 +421,219 @@ class UIAnomalyBackendTests(unittest.TestCase):
                 anomaly_signals=loaded,
             )
             self.assertEqual(payload["anomaly"]["edge_shifts"], [])
+
+
+def _two_table_graph(name: str, table: str) -> GraphDocument:
+    object_id = f"table:main.{table}"
+    return GraphDocument(
+        name=name,
+        source_type="sqlite",
+        connector="sqlite",
+        catalog=name,
+        dialect="sqlite",
+        nodes=(
+            GraphNode(
+                id=object_id,
+                type="table",
+                label=f"main.{table}",
+                metadata={"namespace": "main", "name": table, "primary_key": ["id"]},
+            ),
+            GraphNode(
+                id=f"field:main.{table}.id",
+                type="field",
+                label="id",
+                metadata={
+                    "object_id": object_id,
+                    "data_type": "INTEGER",
+                    "nullable": False,
+                    "is_primary_key": True,
+                    "position": 1,
+                },
+            ),
+        ),
+        edges=(),
+    )
+
+
+def _cross_graph_sidecar(dwh: GraphDocument) -> dict[str, object]:
+    """A DWH sidecar whose edge shift starts at an OLTP table in another graph."""
+    return {
+        "contract_version": ANOMALY_SIGNALS_CONTRACT_VERSION,
+        "graph": dwh.name,
+        "graph_revision": graph_revision(dwh),
+        "physical_revision": physical_graph_revision(dwh),
+        "observed_at": "2026-11-27T23:00:00+00:00",
+        "objects": {
+            "table:main.fact_sales": {
+                "observed_rows": 105,
+                "state": "anomalous",
+                "origin": "window_query",
+                "delta_7d_pct": -0.4,
+                "sparkline_14d": [120, 122, 105],
+                "expected_range": [113, 131],
+                "schema_change_report": None,
+                "active_findings": [
+                    {
+                        "finding_id": "f-fact-1",
+                        "category": "volume_shift",
+                        "rule": "drop",
+                        "field": None,
+                        "summary": "fact_sales dropped",
+                        "evidence_sql": "SELECT COUNT(*) FROM main.fact_sales",
+                        "distribution_comparison": None,
+                        "downstream_affected": ["table:main.sales_orders"],
+                    }
+                ],
+            },
+        },
+        "edge_shifts": [
+            {
+                "upstream_object_id": "table:main.sales_orders",
+                "downstream_object_id": "table:main.fact_sales",
+                "metric": "rows",
+                "ratio": 0.86,
+                "expected_range": [0.93, 1.07],
+                "delta_pct": -13.9,
+                "finding_id": "f-flow-1",
+            }
+        ],
+    }
+
+
+class CrossGraphEdgeShiftTests(unittest.TestCase):
+    def test_resolve_signal_object_graph_prefers_home_and_refuses_ambiguity(self) -> None:
+        index = index_objects_by_graph(
+            [("oltp", "t:a"), ("dwh", "t:b"), ("dwh", "t:shared"), ("mart", "t:shared")]
+        )
+        self.assertEqual(resolve_signal_object_graph("t:b", "dwh", index), "dwh")
+        self.assertEqual(resolve_signal_object_graph("t:a", "dwh", index), "oltp")
+        self.assertEqual(resolve_signal_object_graph("t:shared", "mart", index), "mart")
+        self.assertIsNone(resolve_signal_object_graph("t:shared", "oltp", index))
+        self.assertIsNone(resolve_signal_object_graph("t:missing", "dwh", index))
+
+    def test_browser_edge_shift_spans_two_graphs(self) -> None:
+        from tarel.ui.payloads.graph import browser_workspace
+        from tarel.workspaces.contracts import WorkspaceDocument
+        from tarel.workspaces.scope import ResolvedScope, ResolvedScopeObject, ScopeSelection
+
+        oltp = _two_table_graph("oltp", "sales_orders")
+        dwh = _two_table_graph("dwh", "fact_sales")
+        with tempfile.TemporaryDirectory() as tmp:
+            anomaly_dir = Path(tmp) / "anomaly"
+            anomaly_dir.mkdir()
+            (anomaly_dir / "dwh.signals.json").write_text(
+                json.dumps(_cross_graph_sidecar(dwh)), encoding="utf-8"
+            )
+            loaded = load_anomaly_signals_for_graphs((oltp, dwh), anomaly_dir=anomaly_dir)
+            scope = ResolvedScope(
+                workspace="ws",
+                selection=ScopeSelection(),
+                graph_names=("dwh", "oltp"),
+                objects=tuple(
+                    ResolvedScopeObject(
+                        graph=graph.name, object_id=graph.nodes[0].id, label=graph.nodes[0].label,
+                        type="table", namespace="main", system="sales", area=None, zones=(),
+                    )
+                    for graph in (oltp, dwh)
+                ),
+                warnings=(),
+                scope_hash="scope-x",
+            )
+            payload = browser_workspace(
+                (oltp, dwh),
+                scope,
+                workspace=WorkspaceDocument(name="ws", systems=()),
+                anomaly_signals=loaded,
+            )
+        fact = next(item for item in payload["objects"] if item["graph"] == "dwh")
+        self.assertEqual(
+            fact["anomaly"]["active_findings"][0]["downstream_affected_ids"],
+            ["oltp::table:main.sales_orders"],
+        )
+        shifts = payload["anomaly"]["edge_shifts"]
+        self.assertEqual(len(shifts), 1)
+        self.assertEqual(shifts[0]["upstream_id"], "oltp::table:main.sales_orders")
+        self.assertEqual(shifts[0]["downstream_id"], "dwh::table:main.fact_sales")
+
+    def test_scope_hiding_home_copy_does_not_reassign_edge_to_other_graph(self) -> None:
+        from dataclasses import replace
+
+        from tarel.ui.payloads.graph import browser_workspace
+        from tarel.workspaces.contracts import WorkspaceDocument
+        from tarel.workspaces.scope import ResolvedScope, ResolvedScopeObject, ScopeSelection
+
+        oltp = _two_table_graph("oltp", "sales_orders")
+        fact = _two_table_graph("dwh", "fact_sales")
+        # The DWH also holds its own copy of sales_orders; its shift is DWH-local.
+        dwh = replace(fact, nodes=(*fact.nodes, *_two_table_graph("dwh", "sales_orders").nodes))
+        payload_doc = _cross_graph_sidecar(dwh)
+        with tempfile.TemporaryDirectory() as tmp:
+            anomaly_dir = Path(tmp) / "anomaly"
+            anomaly_dir.mkdir()
+            (anomaly_dir / "dwh.signals.json").write_text(json.dumps(payload_doc), encoding="utf-8")
+            loaded = load_anomaly_signals_for_graphs((oltp, dwh), anomaly_dir=anomaly_dir)
+            visible = (("oltp", "table:main.sales_orders"), ("dwh", "table:main.fact_sales"))
+            scope = ResolvedScope(
+                workspace="ws",
+                selection=ScopeSelection(objects=tuple(f"{g}:{o}" for g, o in visible)),
+                graph_names=("dwh", "oltp"),
+                objects=tuple(
+                    ResolvedScopeObject(
+                        graph=graph_name, object_id=object_id, label=object_id, type="table",
+                        namespace="main", system="sales", area=None, zones=(),
+                    )
+                    for graph_name, object_id in visible
+                ),
+                warnings=(),
+                scope_hash="scope-y",
+            )
+            payload = browser_workspace(
+                (oltp, dwh),
+                scope,
+                workspace=WorkspaceDocument(name="ws", systems=()),
+                anomaly_signals=loaded,
+            )
+        self.assertEqual(payload["anomaly"]["edge_shifts"], [])
+        # The DWH finding's symptom is DWH's own (hidden) sales_orders, never OLTP's copy.
+        fact = next(item for item in payload["objects"] if item["graph"] == "dwh")
+        self.assertEqual(fact["anomaly"]["active_findings"][0]["downstream_affected_ids"], [])
+
+    def test_context_packet_keeps_cross_graph_edge_shift(self) -> None:
+        from tarel.context.application import compile_workspace_context_use_case
+        from tarel.workspaces.application import (
+            create_workspace_use_case,
+            define_workspace_system_use_case,
+        )
+
+        oltp = _two_table_graph("oltp", "sales_orders")
+        dwh = _two_table_graph("dwh", "fact_sales")
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = TarelRuntime.local(Path(tmp) / ".tarel")
+            runtime.graph_store().save(oltp)
+            runtime.graph_store().save(dwh)
+            create_workspace_use_case("ws", runtime=runtime)
+            define_workspace_system_use_case(
+                "ws", "sales", graph_names=("oltp", "dwh"), runtime=runtime
+            )
+            anomaly_dir = runtime.root / "anomaly"
+            anomaly_dir.mkdir(parents=True)
+            (anomaly_dir / "dwh.signals.json").write_text(
+                json.dumps(_cross_graph_sidecar(dwh)), encoding="utf-8"
+            )
+            result = compile_workspace_context_use_case(
+                "ws",
+                "sales",
+                object_ids=("oltp:table:main.sales_orders", "dwh:table:main.fact_sales"),
+                include_anomaly=True,
+                runtime=runtime,
+            )
+        signals = result.dynamic_dict()["anomaly_signals"]
+        assert isinstance(signals, dict)
+        self.assertEqual(len(signals["edge_shifts"]), 1)
+        self.assertEqual(
+            signals["edge_shifts"][0]["upstream_object_id"],
+            "scope::oltp::table:main.sales_orders",
+        )
 
 
 if __name__ == "__main__":

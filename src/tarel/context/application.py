@@ -6,7 +6,12 @@ from dataclasses import replace
 from pathlib import Path
 
 from tarel.annotations.states import selected_annotation_states
-from tarel.anomaly_signals import load_anomaly_signals_for_graphs, resolve_anomaly_dir
+from tarel.anomaly_signals import (
+    index_objects_by_graph,
+    load_anomaly_signals_for_graphs,
+    resolve_anomaly_dir,
+    resolve_signal_object_graph,
+)
 from tarel.context.compiler import (
     DEFAULT_MAX_CONTEXT_CHARACTERS,
     ContextResult,
@@ -424,6 +429,10 @@ def _attach_anomaly_signals(
         anomaly_dir=resolve_anomaly_dir(runtime, anomaly_dir),
     )
     packet_ids = {item.id for item in result.objects}
+    graphs_by_object = index_objects_by_graph(
+        (doc.name, node.id) for doc in graph_docs for node in doc.nodes
+        if node.type in {"table", "view"}
+    )
     objects: dict[str, object] = {}
     edge_shifts: list[dict[str, object]] = []
 
@@ -440,8 +449,17 @@ def _attach_anomaly_signals(
                 stale=signal_file.stale
             )
         for shift in signal_file.edge_shifts:
-            up_id = packet_id(graph_name, shift.upstream_object_id)
-            down_id = packet_id(graph_name, shift.downstream_object_id)
+            # Edges cross graphs (OLTP -> DWH): resolve each end to the graph owning it.
+            up_graph = resolve_signal_object_graph(
+                shift.upstream_object_id, graph_name, graphs_by_object
+            )
+            down_graph = resolve_signal_object_graph(
+                shift.downstream_object_id, graph_name, graphs_by_object
+            )
+            if up_graph is None or down_graph is None:
+                continue
+            up_id = packet_id(up_graph, shift.upstream_object_id)
+            down_id = packet_id(down_graph, shift.downstream_object_id)
             if up_id in packet_ids and down_id in packet_ids:
                 edge_shifts.append(
                     shift.to_dict(

@@ -225,7 +225,7 @@ Create deterministic annotation tasks from technical graph objects.
 
 Read-only, fail-closed reader for opt-in ``tarel.anomaly.signals.v0.1`` sidecars.
 
-- **Input:** parameters `anomaly_dir: Path | None`, `anomaly_dir: Path`, `current_physical_revision: str`, `downstream_id: str | None`, `expected_graph: str`, `graph: str | None`, `graphs: Iterable[GraphDocument]`, `observed_at: str | None`, `path: Path`, `runtime: TarelRuntime | None`, `schema_change_report: str | None`, `stale: bool` …; reads files
+- **Input:** parameters `anomaly_dir: Path | None`, `anomaly_dir: Path`, `current_physical_revision: str`, `downstream_id: str | None`, `expected_graph: str`, `graph: str | None`, `graphs: Iterable[GraphDocument]`, `graphs_by_object: dict[str, frozenset[str]]`, `home_graph: str`, `object_id: str`, `observed_at: str | None`, `pairs: Iterable[tuple[str, str]]` …; reads files
 - **Processing:**
     - `AnomalySignalsError`: Raised when an explicitly requested anomaly signals sidecar is invalid.
     - `AnomalyFinding`: One active anomaly finding for a physical object.
@@ -241,7 +241,9 @@ Read-only, fail-closed reader for opt-in ``tarel.anomaly.signals.v0.1`` sidecars
     - `resolve_anomaly_dir`: Return the explicit anomaly sidecar directory or ``<state_root>/anomaly``.
     - `load_anomaly_signals_file`: Read and strictly validate one ``<graph>.signals.json`` file.
     - `load_anomaly_signals_for_graphs`: Load anomaly sidecars for each graph in scope; missing files are recorded cleanly. Calls `physical_graph_revision`.
-- **Output:** returns `AnomalySignalFile`, `LoadedAnomalySignals`, `Path`, `dict[str, object]`, `str | None`
+    - `resolve_signal_object_graph`: Return the graph that owns ``object_id`` as referenced from ``home_graph``'s sidecar.
+    - `index_objects_by_graph`: Map object ids to the graphs that contain them, from ``(graph, object_id)`` pairs.
+- **Output:** returns `AnomalySignalFile`, `LoadedAnomalySignals`, `Path`, `dict[str, frozenset[str]]`, `dict[str, object]`, `str | None`
 - **Uses:** `tarel.errors`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.runtime`
 - **Used by:** `tarel.context.application`, `tarel.ui.backend`, `tarel.ui.payloads.graph`, `tarel.ui.server`
 

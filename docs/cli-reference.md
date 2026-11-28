@@ -6290,11 +6290,11 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_object_family_command` | [cli/family.py](../src/tarel/cli/family.py#L148) |
 | `invalid_object_family_filter` | [cli/family.py](../src/tarel/cli/family.py#L123), [object_families/application.py](../src/tarel/object_families/application.py#L365) |
 | `invalid_object_family_import` | [object_families/application.py](../src/tarel/object_families/application.py#L188) |
-| `invalid_object_family_mode` | [object_families/application.py](../src/tarel/object_families/application.py#L505), [ui/backend.py](../src/tarel/ui/backend.py#L632), [payloads/graph.py](../src/tarel/ui/payloads/graph.py#L157) |
+| `invalid_object_family_mode` | [object_families/application.py](../src/tarel/object_families/application.py#L505), [ui/backend.py](../src/tarel/ui/backend.py#L632), [payloads/graph.py](../src/tarel/ui/payloads/graph.py#L161) |
 | `invalid_object_family_page` | [object_families/application.py](../src/tarel/object_families/application.py#L348) |
 | `invalid_object_family_path` | [object_families/store.py](../src/tarel/object_families/store.py#L98), [object_families/store.py](../src/tarel/object_families/store.py#L102), [object_families/store.py](../src/tarel/object_families/store.py#L109) |
 | `invalid_object_family_scope` | [object_families/application.py](../src/tarel/object_families/application.py#L339), [object_families/application.py](../src/tarel/object_families/application.py#L344) |
-| `invalid_object_reference` | [cli/_args.py](../src/tarel/cli/_args.py#L189), [context/application.py](../src/tarel/context/application.py#L398), [graph/reads.py](../src/tarel/graph/reads.py#L85), [workspaces/core.py](../src/tarel/workspaces/core.py#L495), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L179) |
+| `invalid_object_reference` | [cli/_args.py](../src/tarel/cli/_args.py#L189), [context/application.py](../src/tarel/context/application.py#L403), [graph/reads.py](../src/tarel/graph/reads.py#L85), [workspaces/core.py](../src/tarel/workspaces/core.py#L495), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L179) |
 | `invalid_observation` | [graph/store.py](../src/tarel/graph/store.py#L132) |
 | `invalid_optional_edge` | [ui/optional_metadata.py](../src/tarel/ui/optional_metadata.py#L97) |
 | `invalid_optional_endpoint` | [ui/optional_metadata.py](../src/tarel/ui/optional_metadata.py#L192) |
@@ -6479,7 +6479,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `object_family_source_unreadable` | [cli/family.py](../src/tarel/cli/family.py#L141) |
 | `object_not_found` | [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L339), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L448), [workspaces/core.py](../src/tarel/workspaces/core.py#L506) |
 | `object_outside_focus` | [relationships/core.py](../src/tarel/relationships/core.py#L208) |
-| `object_outside_scope` | [context/application.py](../src/tarel/context/application.py#L403), [retrieval/search_application.py](../src/tarel/retrieval/search_application.py#L358), [retrieval/search_application.py](../src/tarel/retrieval/search_application.py#L394), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L188) |
+| `object_outside_scope` | [context/application.py](../src/tarel/context/application.py#L408), [retrieval/search_application.py](../src/tarel/retrieval/search_application.py#L358), [retrieval/search_application.py](../src/tarel/retrieval/search_application.py#L394), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L188) |
 | `observation_failed` | [sync/publish_application.py](../src/tarel/sync/publish_application.py#L232) |
 | `observation_missing` | [sync/publish_application.py](../src/tarel/sync/publish_application.py#L227) |
 | `optional_metadata_too_large` | [ui/optional_metadata.py](../src/tarel/ui/optional_metadata.py#L168) |
