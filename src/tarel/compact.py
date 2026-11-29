@@ -69,6 +69,42 @@ def collapse_cycles(
     return cycles, kept
 
 
+def rows(payload: Mapping[str, object], key: str) -> list[dict[str, object]]:
+    """The dict rows of ``payload[key]``, or none when it is missing or not a list."""
+    values = payload.get(key)
+    return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+
+def prune_to_edges(payload: dict[str, object]) -> None:
+    """After edges were cut: keep only the nodes, cycles, origins and impacts they still name.
+
+    The start always stays; a cycle stays when one of its members does, and then keeps all of
+    its members, so a folded cycle is never shown in part.
+    """
+    kept = {str(payload["start"])}
+    kept.update(str(edge[key]) for edge in rows(payload, "edges") for key in ("from", "to"))
+    cycles = []
+    for item in rows(payload, "cycles"):
+        members = item.get("members")
+        names = {str(member) for member in members} if isinstance(members, list) else set()
+        if kept & names:
+            cycles.append(item)
+            kept |= names
+    if cycles:
+        payload["cycles"] = cycles
+    else:
+        payload.pop("cycles", None)
+    nodes = payload.get("nodes")
+    if isinstance(nodes, dict):
+        payload["nodes"] = {key: value for key, value in nodes.items() if key in kept}
+    for key in ("origins", "impacts"):
+        values = payload.get(key)
+        if isinstance(values, list):
+            payload[key] = [item for item in values if item in kept]
+    if payload.get("impacts") == []:
+        payload.pop("impacts")
+
+
 def unique_keys(
     ids: Iterable[str],
     *candidates: Callable[[str], str],

@@ -17,10 +17,11 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 
+from tarel.budget import apply_budget
 from tarel.errors import TarelError
 from tarel.graph.contracts import GraphDocument
 from tarel.lineage.contracts import LineageDocument, LineageFailure
-from tarel.lineage.projection import compact_lineage_dict
+from tarel.lineage.projection import LINEAGE_BUDGET, compact_lineage_dict
 from tarel.lineage.traversal import (
     DEFAULT_LINEAGE_STATES,
     LineageHop,
@@ -70,8 +71,11 @@ class LineageTrace:
         *,
         resolution: dict[str, object] | None = None,
         freshness: dict[str, object] | None = None,
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> dict[str, object]:
-        return compact_lineage_dict(
+        """``budget_tokens`` and ``cursor`` shrink and page it; see :mod:`tarel.budget`."""
+        payload = compact_lineage_dict(
             query=self.query,
             direction=self.direction,
             start=self.start,
@@ -83,6 +87,9 @@ class LineageTrace:
             truncated=self.truncated,
             resolution=resolution,
             freshness=freshness,
+        )
+        return apply_budget(
+            payload, LINEAGE_BUDGET, budget_tokens=budget_tokens, cursor=cursor,
         )
 
 

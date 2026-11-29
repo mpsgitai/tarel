@@ -12,7 +12,13 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from tarel.cli._args import Subcommands, add_format_argument, add_view_argument
+from tarel.cli._args import (
+    Subcommands,
+    add_budget_arguments,
+    add_format_argument,
+    add_view_argument,
+    budget_options,
+)
 from tarel.cli._output import print_json, render_compact
 from tarel.cli._pretty_lineage import render_batch, render_lineage
 from tarel.graph.reads import graph_freshness_use_case
@@ -54,6 +60,7 @@ def register(commands: Subcommands) -> None:
     upstream.add_argument("reference")
     _add_trace_arguments(upstream)
     add_view_argument(upstream)
+    add_budget_arguments(upstream)
     add_format_argument(upstream, pretty=True)
 
     trace = commands.add_parser(
@@ -64,6 +71,7 @@ def register(commands: Subcommands) -> None:
     trace.add_argument("--direction", choices=DIRECTIONS, default="up")
     _add_trace_arguments(trace)
     _add_compact_view_argument(trace)
+    add_budget_arguments(trace)
     add_format_argument(trace, pretty=True)
 
     downstream = commands.add_parser(
@@ -73,6 +81,7 @@ def register(commands: Subcommands) -> None:
     downstream.add_argument("reference")
     _add_trace_arguments(downstream)
     _add_compact_view_argument(downstream)
+    add_budget_arguments(downstream)
     add_format_argument(downstream, pretty=True)
 
     batch = commands.add_parser(
@@ -173,6 +182,7 @@ def _run_find(args: argparse.Namespace) -> int:
 
 
 def _run_upstream(args: argparse.Namespace) -> int:
+    budget = budget_options(args)
     sources = _resolve(args)
     trace = trace_upstream_use_case(
         args.reference,
@@ -188,6 +198,7 @@ def _run_upstream(args: argparse.Namespace) -> int:
                 freshness=graph_freshness_use_case(
                     graph_names(trace_references(trace.start, trace.hops))
                 ),
+                **budget,
             ),
             output_format=args.format,
         )
@@ -200,6 +211,7 @@ def _run_upstream(args: argparse.Namespace) -> int:
 
 
 def _run_trace(args: argparse.Namespace, *, direction: str | None = None) -> int:
+    budget = budget_options(args)
     sources = _resolve(args)
     trace = trace_lineage_use_case(
         args.reference,
@@ -218,6 +230,7 @@ def _run_trace(args: argparse.Namespace, *, direction: str | None = None) -> int
             freshness=graph_freshness_use_case(
                 graph_names(trace_references(trace.start, (*trace.upstream, *trace.downstream)))
             ),
+            **budget,
         ),
         output_format=args.format,
     )

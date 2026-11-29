@@ -18,9 +18,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from tarel.atomic import write_atomic
+from tarel.budget import apply_budget
 from tarel.errors import unknown_name_error
 from tarel.graph.contracts import GraphDocument, GraphEdge, GraphFailure, GraphNode
-from tarel.graph.projection import compact_slice_dict
+from tarel.graph.projection import SLICE_BUDGET, compact_slice_dict
 from tarel.graph.revision import graph_revision, physical_graph_revision, physical_schema_revision
 
 if TYPE_CHECKING:
@@ -84,9 +85,21 @@ class GraphSlice:
     graph: GraphDocument
     object_ids: tuple[str, ...]
 
-    def to_compact_dict(self, *, freshness: dict[str, object] | None = None) -> dict[str, object]:
-        """Objects with nested fields, no containment; see :mod:`tarel.graph.projection`."""
-        return compact_slice_dict(self, freshness=freshness)
+    def to_compact_dict(
+        self,
+        *,
+        freshness: dict[str, object] | None = None,
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
+    ) -> dict[str, object]:
+        """Objects with nested fields, no containment; see :mod:`tarel.graph.projection`.
+
+        ``budget_tokens`` and ``cursor`` shrink and page it; see :mod:`tarel.budget`.
+        """
+        return apply_budget(
+            compact_slice_dict(self, freshness=freshness),
+            SLICE_BUDGET, budget_tokens=budget_tokens, cursor=cursor,
+        )
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -285,6 +298,27 @@ def list_objects(
             total,
             next_offset,
         )
+
+
+def object_name_candidates(
+    store: FileGraphStore, name: str, object_name: str, *, limit: int = 10,
+) -> tuple[tuple[str, str], ...]:
+    """``(id, label)`` of the tables and views named ``object_name`` in any namespace.
+
+    Used only to repair a reference that did not resolve; names compare case-insensitively.
+    """
+    wanted = object_name.casefold()
+    with _open_index(store, name) as (connection, _stats):
+        found = [
+            (str(row[0]), str(row[1]))
+            for row in connection.execute(
+                "SELECT id, json_extract(payload,'$.label'), "
+                "json_extract(payload,'$.metadata.name') "
+                "FROM nodes WHERE type IN ('table','view') ORDER BY id"
+            )
+            if isinstance(row[2], str) and row[2].casefold() == wanted
+        ]
+    return tuple(found[:limit])
 
 
 def rebuild_index(store: FileGraphStore, name: str) -> GraphHeader:

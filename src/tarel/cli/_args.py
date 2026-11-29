@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from typing import TypeAlias
+from typing import Any, TypeAlias
 
 from tarel.cli._terminal import preferred_format
 from tarel.knowledge.contracts import DEFAULT_MAX_KNOWLEDGE_CHARACTERS
@@ -77,14 +77,44 @@ def add_format_argument(
 
 
 
-def add_view_argument(parser: argparse.ArgumentParser) -> None:
+def add_budget_arguments(parser: argparse.ArgumentParser) -> None:
+    """``--budget-tokens N`` and ``--cursor TOKEN`` for a compact JSON view."""
+    parser.add_argument(
+        "--budget-tokens", type=int, metavar="N",
+        help="Fit the compact JSON into about N tokens (4 characters each): evidence, then "
+        "descriptions, then the last rows are dropped, and next.cursor returns the rest.",
+    )
+    parser.add_argument(
+        "--cursor", metavar="TOKEN",
+        help="Continue after the previous page: pass its next.cursor unchanged.",
+    )
+
+
+def budget_options(args: argparse.Namespace) -> dict[str, Any]:
+    """The budget keywords for ``to_compact_dict``; refused where no compact JSON is printed."""
+    if args.budget_tokens is None and args.cursor is None:
+        return {}
+    if args.format == "pretty" or getattr(args, "view", "compact") != "compact":
+        from tarel.budget import BudgetFailure
+
+        raise BudgetFailure(
+            "invalid_budget_option",
+            "--budget-tokens and --cursor page the compact view, which this call does not print.",
+            hint="Add --view compact (and --format json), or drop --budget-tokens and --cursor.",
+            retryable=True,
+        )
+    return {"budget_tokens": args.budget_tokens, "cursor": args.cursor}
+
+
+def add_view_argument(parser: argparse.ArgumentParser, *, compact: str | None = None) -> None:
     """``--view full|compact``; ``full`` stays the default so existing callers see no change."""
+    compact = compact or "each node once, edges as short rows"
     parser.add_argument(
         "--view",
         choices=("full", "compact"),
         default="full",
         help=(
-            "full: the complete record (default). compact: each node once, edges as short rows, "
+            f"full: the complete record (default). compact: {compact}, "
             "empty fields omitted; JSON is printed on one line."
         ),
     )

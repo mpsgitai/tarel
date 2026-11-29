@@ -81,7 +81,70 @@ def _checks(tarel: Callable[..., Run]) -> list[Check]:
     checks.extend(_focus_checks(tarel))
     checks.append(_error_check(tarel))
     checks.extend(_phase_two_checks(tarel))
+    checks.extend(_phase_three_checks(tarel))
     return checks
+
+
+def _phase_three_checks(tarel: Callable[..., Run]) -> list[Check]:
+    checks = [
+        _budget_check("customer_sales, 600-token budget", tarel, _CUSTOMER_SALES, 600, 2400),
+        _budget_check("14-hop delta, 750-token budget", tarel, _DELTA_SCENARIO, 750, 3000),
+    ]
+    query = ("search", "--workspace", "gesamtsystem", "customer", "--limit", "20",
+             "--format", "json")
+    full, compact = tarel(*query), tarel(*query, "--view", "compact")
+    if full.code or compact.code or not full.stdout:
+        checks.append(Check("search compact share", False,
+                            f"exit {full.code}/{compact.code}", "<= 60%"))
+    else:
+        share = len(compact.stdout.encode()) / len(full.stdout.encode())
+        checks.append(Check("search compact share", share <= 0.6,
+                            f"{share:.1%} ({len(compact.stdout.encode())} B)", "<= 60%"))
+    checks.append(_short_name_check(tarel))
+    return checks
+
+
+def _budget_check(
+    name: str, tarel: Callable[..., Run], arguments: tuple[str, ...], tokens: int, limit: int,
+) -> Check:
+    """The first page fits ``limit`` bytes, and following ``next.cursor`` returns every edge."""
+    whole = tarel(*arguments, "--view", "compact")
+    if whole.code:
+        return Check(name, False, f"exit {whole.code}", f"<= {limit} B, all pages")
+    expected = [(item["from"], item["to"]) for item in json.loads(whole.stdout)["edges"]]
+    seen: list[tuple[str, str]] = []
+    first_size, pages, cursor = 0, 0, None
+    while pages < 50:
+        extra = ("--cursor", cursor) if cursor else ()
+        run = tarel(*arguments, "--view", "compact", "--budget-tokens", str(tokens), *extra)
+        if run.code:
+            return Check(name, False, f"page {pages + 1}: exit {run.code}", f"<= {limit} B")
+        page = json.loads(run.stdout)
+        first_size = first_size or len(run.stdout.encode("utf-8"))
+        seen.extend((item["from"], item["to"]) for item in page["edges"])
+        pages += 1
+        cursor = page.get("next", {}).get("cursor")
+        if not cursor:
+            break
+    complete = seen == expected
+    return Check(
+        name, first_size <= limit and complete,
+        f"{first_size} B, {pages} pages{'' if complete else ', edges differ'}",
+        f"<= {limit} B, all pages",
+    )
+
+
+def _short_name_check(tarel: Callable[..., Run]) -> Check:
+    name = "short name repaired in 1 retry"
+    failed = tarel("lineage", "trace", "FactInternetSales", "--format", "json")
+    try:
+        details = json.loads(failed.stderr)["error"]["details"]
+        candidate = details["candidates"][0]["reference"]
+    except (json.JSONDecodeError, KeyError, IndexError):
+        return Check(name, False, f"exit {failed.code}, no candidates", "retry exit 0")
+    retry = tarel("lineage", "trace", candidate, "--format", "json")
+    return Check(name, retry.code == 0, f"{len(details['candidates'])} candidates, "
+                 f"retry exit {retry.code}", "retry exit 0")
 
 
 _GOLD = (

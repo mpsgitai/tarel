@@ -5,7 +5,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from tarel.cli._args import Subcommands, add_format_argument, add_view_argument
+from tarel.cli._args import (
+    Subcommands,
+    add_budget_arguments,
+    add_format_argument,
+    add_view_argument,
+    budget_options,
+)
 from tarel.cli._output import print_json, render_compact
 from tarel.cli._pretty_lineage import render_focus
 from tarel.focus.application import build_focus_use_case, list_focuses_use_case, load_focus_use_case
@@ -39,6 +45,7 @@ def register(subcommands: Subcommands) -> None:
     focus_show = focus_commands.add_parser("show", help="Show one persisted focus snapshot.")
     focus_show.add_argument("name")
     add_view_argument(focus_show)
+    add_budget_arguments(focus_show)
     add_format_argument(focus_show, pretty=True)
 
     focus_list = focus_commands.add_parser("list", help="List persisted focus snapshots.")
@@ -105,10 +112,11 @@ def _run_build(args: argparse.Namespace) -> int:
 
 
 def _run_show(args: argparse.Namespace) -> int:
+    budget = budget_options(args)
     focus = load_focus_use_case(args.name)
     if args.view == "compact" or args.format == "pretty":
         graphs = tuple(item.name for item in focus.sources if item.kind == "graph")
-        payload = focus.to_compact_dict(freshness=graph_freshness_use_case(graphs))
+        payload = focus.to_compact_dict(freshness=graph_freshness_use_case(graphs), **budget)
         if args.format == "pretty":
             render_focus(payload)
         else:

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 
 from tarel.annotations.states import DEFAULT_CONTEXT_ANNOTATION_STATES
+from tarel.budget import apply_budget
 from tarel.graph.contracts import GraphDocument, GraphNode
 from tarel.lineage.contracts import (
     LineageDefinition,
@@ -16,7 +17,7 @@ from tarel.lineage.contracts import (
     LineageReview,
     LineageWriteSource,
 )
-from tarel.lineage.projection import compact_trace_dict
+from tarel.lineage.projection import LINEAGE_BUDGET, compact_trace_dict
 from tarel.lineage.resolution import (
     ReferenceIndex,
     ReferenceResolution,
@@ -124,9 +125,17 @@ class UpstreamTrace:
         *,
         resolution: dict[str, object] | None = None,
         freshness: dict[str, object] | None = None,
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> dict[str, object]:
-        """Each node once and each edge as one short row; see :mod:`tarel.lineage.projection`."""
-        return compact_trace_dict(self, resolution=resolution, freshness=freshness)
+        """Each node once and each edge as one short row; see :mod:`tarel.lineage.projection`.
+
+        ``budget_tokens`` and ``cursor`` shrink and page it; see :mod:`tarel.budget`.
+        """
+        return apply_budget(
+            compact_trace_dict(self, resolution=resolution, freshness=freshness),
+            LINEAGE_BUDGET, budget_tokens=budget_tokens, cursor=cursor,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -837,6 +846,26 @@ def resolve_start(network: Network, reference: str) -> str:
         return exact[0]
     if len(exact) > 1:
         raise _ambiguous(reference, exact, network)
+    near = _suffix_matches(network, normalized)
+    if near:
+        labels = sorted({_candidate_label(network.nodes[item].value) for item in near})
+        hint = (
+            f"Retry with {labels[0]}." if len(labels) == 1 else "Retry with one candidate."
+        )
+        raise LineageFailure(
+            "lineage_reference_not_found",
+            f"Exact lineage reference not found: {reference}. "
+            f"Names ending in it: {', '.join(labels[:5])}",
+            hint=hint,
+            retryable=True,
+            details={
+                "candidate_count": len(near),
+                "candidates": _candidate_details(near, network),
+                "match": "suffix",
+                "param": "reference",
+                "value": reference,
+            },
+        )
     raise LineageFailure(
         "lineage_reference_not_found",
         f"Exact lineage reference not found: {reference}. Use lineage find first.",
@@ -844,6 +873,19 @@ def resolve_start(network: Network, reference: str) -> str:
         retryable=True,
         details={"param": "reference", "value": reference},
     )
+
+
+def _suffix_matches(network: Network, normalized: str) -> tuple[str, ...]:
+    """Nodes with an alias that ends in the given name at a dot (``FactSales`` ->
+    ``DW.dbo.FactSales``): candidates for a short name, never resolved silently."""
+    if not normalized:
+        return ()
+    suffix = f".{normalized}"
+    return tuple(sorted({
+        node.value.id
+        for node in network.nodes.values()
+        if any(_normalize(alias).endswith(suffix) for alias in node.aliases)
+    }))
 
 
 def _ambiguous(reference: str, matches: tuple[str, ...], network: Network) -> LineageFailure:

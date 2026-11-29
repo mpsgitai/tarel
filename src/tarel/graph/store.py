@@ -209,6 +209,12 @@ class FileGraphStore:
             expected_revision=expected_revision,
         )
 
+    def object_name_candidates(self, name: str, object_name: str) -> tuple[tuple[str, str], ...]:
+        """Tables and views named ``object_name`` in any namespace, to repair a reference."""
+        from tarel.graph.selective import object_name_candidates
+
+        return object_name_candidates(self, name, object_name)
+
     def rebuild_index(self, name: str) -> GraphHeader:
         """Explicitly replace a damaged or missing optional selective-read cache."""
         from tarel.graph.selective import rebuild_index

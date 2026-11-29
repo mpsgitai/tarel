@@ -7,9 +7,13 @@ in a shape that scales with the trace:
 - ``nodes`` holds every reference exactly once, keyed by its readable reference;
 - ``edges`` are rows that point at node keys, merged when they repeat ``(from, to, rel)``, so
   that triple identifies a row;
-- evidence files are listed once in ``files`` and edges cite them as ``"r1:12-30"``;
+- evidence files are listed once in ``files`` and edges cite them as ``"r1:12-30"``; when the
+  files share a directory, it is named once in ``files_root`` and ``files`` holds the rest;
 - empty values are omitted (``null_policy: "omitted"``); fields that are the same on every
-  edge (state, lineage) are reported once in ``summary`` instead of on each row.
+  edge (state, lineage) are reported once in ``summary`` instead of on each row, and the
+  ``src`` most nodes share is named once in ``default_src`` (a node without ``src`` has it).
+
+``LINEAGE_BUDGET`` tells :func:`tarel.budget.apply_budget` how to shrink this payload.
 
 It is a read-only projection: nothing here changes or persists the trace, and ``view=full``
 remains the complete record.
@@ -17,16 +21,20 @@ remains the complete record.
 
 from __future__ import annotations
 
+import posixpath
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from tarel.budget import BudgetShape
 from tarel.compact import (
     claim_states,
     collapse_cycles,
     finish_compact,
     omit_empty,
+    prune_to_edges,
+    rows,
     unique_keys,
 )
 
@@ -102,16 +110,22 @@ def compact_lineage_dict(
         show_state=len(claim_states(hops)) > 1,
     )
     cycles, edges = collapse_cycles(edges)
+    files_root, file_paths = _files_root({key: path for path, key in files.items()})
+    default_src, nodes = _hoist_src(
+        {keys[item]: _node(value) for item, value in sorted(references.items())}
+    )
     payload: dict[str, object] = {
         "cycles": cycles,
+        "default_src": default_src,
         "direction": direction,
         "edges": edges,
-        "files": {key: path for path, key in files.items()},
+        "files": file_paths,
+        "files_root": files_root,
         "freshness": dict(freshness) if freshness else None,
         "impacts": sorted(keys[item.id] for item in impacts),
         "limits": _limits(hops, references.values()),
         "next": {"full": "view=full"},
-        "nodes": {keys[item]: _node(value) for item, value in sorted(references.items())},
+        "nodes": nodes,
         "null_policy": "omitted",
         "origins": sorted(keys[item.id] for item in origins),
         "query": query,
@@ -137,6 +151,70 @@ def compact_lineage_dict(
         "warnings": list(warnings),
     }
     return finish_compact(payload)
+
+
+def _files_root(files: dict[str, str]) -> tuple[str | None, dict[str, str]]:
+    """Name a shared directory once when that is shorter than repeating it in every path."""
+    if len(files) < 2 or not all(path.startswith("/") for path in files.values()):
+        return None, files
+    root = posixpath.commonpath(list(files.values()))
+    prefix = root.rstrip("/") + "/"
+    if len(prefix) < 2 or (len(files) - 1) * len(prefix) <= len('"files_root":"",'):
+        return None, files
+    return prefix, {key: path[len(prefix):] for key, path in files.items()}
+
+
+def _hoist_src(
+    nodes: dict[str, dict[str, object]],
+) -> tuple[str | None, dict[str, dict[str, object]]]:
+    """The ``src`` shared by most nodes (ties: the smallest name), named once instead."""
+    counts = Counter(str(item["src"]) for item in nodes.values() if "src" in item)
+    if not counts:
+        return None, nodes
+    source, count = min(counts.items(), key=lambda item: (-item[1], item[0]))
+    if count < 2:
+        return None, nodes
+    return source, {
+        key: {name: value for name, value in item.items() if (name, value) != ("src", source)}
+        for key, item in nodes.items()
+    }
+
+
+def _strip_evidence(payload: dict[str, object]) -> None:
+    for edge in rows(payload, "edges"):
+        edge.pop("ev", None)
+    payload.pop("files", None)
+    payload.pop("files_root", None)
+
+
+def _strip_descriptions(payload: dict[str, object]) -> None:
+    nodes = payload.get("nodes")
+    for node in nodes.values() if isinstance(nodes, dict) else ():
+        node.pop("desc", None)
+        node.pop("desc_kind", None)
+
+
+def _prune(payload: dict[str, object]) -> None:
+    """Keep the nodes and files that the remaining edges still name."""
+    prune_to_edges(payload)
+    files = payload.get("files")
+    if isinstance(files, dict):
+        cited = {
+            str(edge["ev"]).split(":")[0].split("#")[0]
+            for edge in rows(payload, "edges") if "ev" in edge
+        }
+        payload["files"] = {key: value for key, value in files.items() if key in cited}
+        if not payload["files"]:
+            payload.pop("files")
+            payload.pop("files_root", None)
+
+
+LINEAGE_BUDGET = BudgetShape(
+    items="edges",
+    strip_evidence=_strip_evidence,
+    strip_descriptions=_strip_descriptions,
+    prune=_prune,
+)
 
 
 def graph_names(references: Iterable[LineageReference]) -> tuple[str, ...]:

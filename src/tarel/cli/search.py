@@ -8,12 +8,15 @@ from pathlib import Path
 from tarel.cli._args import (
     Subcommands,
     add_annotation_state_arguments,
+    add_budget_arguments,
     add_format_argument,
+    add_view_argument,
     add_workspace_retrieval_scope_arguments,
+    budget_options,
     graph_scope_object_ids,
     require_graph_or_workspace,
 )
-from tarel.cli._output import print_json
+from tarel.cli._output import print_json, render_compact
 from tarel.cli._pretty_catalog import render_search
 from tarel.retrieval.search_application import search_graph_use_case, search_workspace_use_case
 from tarel.search import SearchFailure, SearchFilters, SearchResults
@@ -45,8 +48,13 @@ def register(subcommands: Subcommands) -> None:
     _add_search_filter_arguments(search)
     _add_workspace_result_arguments(search)
     add_annotation_state_arguments(search)
+    add_view_argument(search, compact="JSON hits without the scope listing and inventory")
+    search.add_argument(
+        "--no-inventory", action="store_false", dest="include_inventory",
+        help="Leave out the object inventory (counts by type and role) in either view.",
+    )
+    add_budget_arguments(search)
     add_format_argument(search, pretty=True)
-
 
 
 def dispatch(args: argparse.Namespace) -> int | None:
@@ -71,6 +79,7 @@ def dispatch(args: argparse.Namespace) -> int | None:
         ),
     }
     require_graph_or_workspace(args)
+    budget = budget_options(args)
     workspace_options = {
         "exclude_graphs": tuple(args.exclude_graphs or ()),
         "diversity": args.diversity,
@@ -113,7 +122,17 @@ def dispatch(args: argparse.Namespace) -> int | None:
             ),
             **search_arguments,
         )
-    _render_search_results(results, output_format=args.format)
+    if args.view == "compact" and args.format == "json":
+        render_compact(
+            results.to_compact_dict(
+                include_inventory=args.include_inventory, limit=args.limit, **budget,
+            ),
+            output_format="json",
+        )
+        return 0
+    _render_search_results(
+        results, output_format=args.format, include_inventory=args.include_inventory,
+    )
     return 0
 
 
@@ -140,9 +159,11 @@ def _add_workspace_result_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _render_search_results(results: SearchResults, *, output_format: str) -> None:
+def _render_search_results(
+    results: SearchResults, *, output_format: str, include_inventory: bool = True,
+) -> None:
     if output_format == "json":
-        print_json(results.to_dict())
+        print_json(results.to_dict(include_inventory=include_inventory))
         return
     if output_format == "pretty":
         render_search(results)
@@ -159,7 +180,7 @@ def _render_search_results(results: SearchResults, *, output_format: str) -> Non
     print(f"Terms: {', '.join(results.terms)}")
     for warning in results.warnings:
         print(f"Scope warning: {warning}")
-    if results.inventory:
+    if results.inventory and include_inventory:
         print(
             "Objects: "
             f"{results.inventory.objects_after_filters}/{results.inventory.objects_in_scope} "
