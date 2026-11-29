@@ -135,6 +135,11 @@ def _build_synthetic_workspace(tmp_path: Path) -> tuple[Path, Tarel]:
     return state_root, client
 
 
+def _payload(result: dict[str, Any]) -> dict[str, Any]:
+    """An MCP result without its ``status`` envelope: the shared compact payload."""
+    return {key: value for key, value in result.items() if key != "status"}
+
+
 class TestTarelMcpServer(unittest.TestCase):
     def test_mcp_instructions_compact(self) -> None:
         self.assertLess(len(MCP_SERVER_INSTRUCTIONS.encode("utf-8")), 2048)
@@ -179,18 +184,16 @@ class TestTarelMcpServer(unittest.TestCase):
 
             mcp_search = dispatcher.search("revenue", graph="retail", mode="lexical", limit=10)
             sdk_search = sdk.search.graph("retail", "revenue", mode="lexical", limit=10)
-            self.assertEqual(mcp_search["status"], "ok")
             self.assertEqual(
-                [h["object_id"] for h in mcp_search["hits"]],
-                [h.id for h in sdk_search.hits],
+                _payload(mcp_search),
+                sdk_search.to_compact_dict(limit=10, budget_tokens=4000),
             )
 
             ws_search = dispatcher.search("customer", mode="bm25", limit=10)
             sdk_ws_search = sdk.search.workspace("analytics", "customer", mode="bm25", limit=10)
-            self.assertEqual(ws_search["status"], "ok")
             self.assertEqual(
-                [h["object_id"] for h in ws_search["hits"]],
-                [h.id for h in sdk_ws_search.hits],
+                _payload(ws_search),
+                sdk_ws_search.to_compact_dict(limit=10, budget_tokens=4000),
             )
 
             mcp_ctx = dispatcher.context("sales revenue by region", graph="retail", max_objects=5)
@@ -212,23 +215,24 @@ class TestTarelMcpServer(unittest.TestCase):
             self.assertEqual(mcp_bundle["mode"], "bundle")
 
             upstream = dispatcher.lineage_trace(
-                mode="upstream",
                 reference="main.vw_revenue_by_region",
                 lineages=["retail-etl"],
                 graphs=["retail"],
             )
-            self.assertEqual(upstream["status"], "ok")
-            self.assertEqual(len(upstream["trace"]["hops"]), 2)
+            self.assertEqual(len(upstream["edges"]), 2)
+            self.assertEqual(
+                _payload(upstream),
+                sdk.lineage.trace_compact(
+                    "main.vw_revenue_by_region", lineages=("retail-etl",), graphs=("retail",),
+                    budget_tokens=4000,
+                ),
+            )
 
             downstream = dispatcher.lineage_trace(
-                mode="downstream",
-                reference="main.fact_sales",
-                lineages=["retail-etl"],
+                reference="main.fact_sales", direction="down", lineages=["retail-etl"],
             )
             self.assertEqual(downstream["status"], "ok")
-            self.assertTrue(
-                any(h["target"] == "main.vw_revenue_by_region" for h in downstream["hops"])
-            )
+            self.assertEqual(downstream["impacts"], ["main.vw_revenue_by_region"])
 
             tables = dispatcher.lineage_trace(mode="tables", lineage="retail-etl")
             self.assertEqual(tables["status"], "ok")
@@ -240,7 +244,125 @@ class TestTarelMcpServer(unittest.TestCase):
 
             f_show = dispatcher.focus(action="show", name="revenue-focus")
             self.assertEqual(f_show["status"], "ok")
-            self.assertEqual(f_show["seed"], "main.vw_revenue_by_region")
+            self.assertEqual(f_show["query"], "main.vw_revenue_by_region")
+            self.assertEqual(
+                {key: value for key, value in f_show.items() if key != "action"},
+                {"status": "ok", **sdk.focus.show_compact("revenue-focus", budget_tokens=4000)},
+            )
+
+            mcp_slice = dispatcher.graph_inspect(
+                "retail", mode="slice", object_ids=["main.fact_sales"],
+            )
+            self.assertEqual(
+                {key: value for key, value in mcp_slice.items() if key != "mode"},
+                {"status": "ok", **sdk.graph.slice_compact(
+                    "retail", ("main.fact_sales",), budget_tokens=4000,
+                )},
+            )
+
+    def test_mcp_prints_what_the_cli_prints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_root, _ = _build_synthetic_workspace(Path(tmp))
+            dispatcher = TarelMcpDispatcher(McpServerConfig(state_root=state_root, profile="meta"))
+            calls = (
+                (
+                    dispatcher.lineage_trace(
+                        reference="main.vw_revenue_by_region", lineages=["retail-etl"],
+                        graphs=["retail"],
+                    ),
+                    ["lineage", "trace", "main.vw_revenue_by_region", "--lineage", "retail-etl",
+                     "--graph", "retail"],
+                ),
+                (
+                    dispatcher.focus(action="show", name="revenue-focus"),
+                    ["focus", "show", "revenue-focus", "--view", "compact"],
+                ),
+                (
+                    dispatcher.graph_inspect(
+                        "retail", mode="slice", object_ids=["main.fact_sales"],
+                    ),
+                    ["graph", "slice", "retail", "--object", "main.fact_sales", "--view",
+                     "compact"],
+                ),
+                (
+                    dispatcher.search("revenue", graph="retail", limit=10),
+                    ["search", "retail", "revenue", "--limit", "10", "--view", "compact"],
+                ),
+            )
+            previous = Path.cwd()
+            os.chdir(tmp)
+            try:
+                for mcp_payload, arguments in calls:
+                    with self.subTest(command=arguments[:2]):
+                        output = io.StringIO()
+                        with contextlib.redirect_stdout(output):
+                            code = cli_main(
+                                [*arguments, "--budget-tokens", "4000", "--format", "json"]
+                            )
+                        self.assertEqual(code, 0)
+                        cli = json.loads(output.getvalue())
+                        envelope = {"status", "action"} | (
+                            {"mode"} if arguments[0] == "graph" else set()
+                        )
+                        mcp = {key: value for key, value in mcp_payload.items()
+                               if key not in envelope}
+                        self.assertEqual(mcp, cli)
+            finally:
+                os.chdir(previous)
+
+    def test_compact_reads_page_with_budget_and_cursor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_root, _ = _build_synthetic_workspace(Path(tmp))
+            dispatcher = TarelMcpDispatcher(McpServerConfig(state_root=state_root, profile="meta"))
+            whole = dispatcher.lineage_trace(
+                reference="main.vw_revenue_by_region", lineages=["retail-etl"], graphs=["retail"],
+            )
+            one_edge = whole["budget"]["estimated"] - 40
+
+            first = dispatcher.lineage_trace(
+                reference="main.vw_revenue_by_region", lineages=["retail-etl"], graphs=["retail"],
+                budget_tokens=one_edge,
+            )
+            second = dispatcher.lineage_trace(
+                reference="main.vw_revenue_by_region", lineages=["retail-etl"], graphs=["retail"],
+                budget_tokens=one_edge, cursor=first["next"]["cursor"],
+            )
+
+            self.assertTrue(first["truncated"])
+            self.assertEqual(first["truncated_reason"], "budget")
+            self.assertEqual(
+                [edge["from"] for edge in (*first["edges"], *second["edges"])],
+                [edge["from"] for edge in whole["edges"]],
+            )
+            huge = dispatcher.focus(action="show", name="revenue-focus", budget_tokens=10**6)
+            self.assertEqual(huge["budget_clamped_to"], 16_000)
+            refused = dispatcher.lineage_trace(
+                reference="main.vw_revenue_by_region", view="full", budget_tokens=500,
+            )
+            self.assertEqual(refused["code"], "invalid_budget_option")
+
+    def test_batch_and_candidates_come_from_the_shared_use_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_root, _ = _build_synthetic_workspace(Path(tmp))
+            dispatcher = TarelMcpDispatcher(McpServerConfig(state_root=state_root, profile="meta"))
+
+            batch = dispatcher.lineage_trace(
+                references=["main.vw_revenue_by_region", "main.fact_sales"],
+                lineages=["retail-etl"], graphs=["retail"],
+            )
+            missing = dispatcher.lineage_trace(
+                reference="vw_revenue_by_regio", lineages=["retail-etl"], graphs=["retail"],
+            )
+            short = dispatcher.graph_inspect("retail", mode="slice", object_ids=["fact_sales"])
+
+            self.assertEqual(batch["mode"], "batch")
+            self.assertEqual(batch["summary"]["references"], 2)
+            self.assertEqual(missing["code"], "lineage_reference_not_found")
+            self.assertTrue(missing["retryable"])
+            self.assertEqual(short["code"], "invalid_object_reference")
+            self.assertEqual(
+                [item["label"] for item in short["details"]["candidates"]], ["main.fact_sales"],
+            )
 
     def test_budget_and_truncation_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -279,16 +401,15 @@ class TestTarelMcpServer(unittest.TestCase):
             dispatcher = TarelMcpDispatcher(McpServerConfig(state_root=state_root, profile="meta"))
 
             err = dispatcher.lineage_trace(
-                mode="upstream",
                 reference="main.vw_revenue_by_region",
                 lineages=["retail-etl"],
                 graphs=["retail-etl"],
             )
             self.assertEqual(err["status"], "error")
-            self.assertEqual(err["code"], "invalid_graph_argument")
+            self.assertEqual(err["code"], "invalid_graph_role")
             self.assertIn("lineage document", err["message"])
-            self.assertIn("Move `retail-etl` from `graphs` to `lineages`", err["hint"] or "")
-            self.assertFalse(err["retryable"])
+            self.assertTrue(err["retryable"])
+            self.assertEqual(err["details"]["suggestion"]["lineages"], ["retail-etl"])
 
     def test_read_only_profile_and_validated_annotation_protection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -450,14 +571,13 @@ class TestTarelMcpServer(unittest.TestCase):
 
             dispatcher = TarelMcpDispatcher(McpServerConfig(state_root=state_root, profile="meta"))
             res = dispatcher.lineage_trace(
-                mode="downstream",
                 reference="main.fact_sales",
+                direction="down",
                 lineages=["doc-one", "doc-two"],
             )
             self.assertEqual(res["status"], "ok")
-            targets = [hop["target"] for hop in res["hops"]]
-            self.assertEqual(targets, ["#tmp"])
-            self.assertNotIn("main.vw_revenue_by_region", targets)
+            self.assertEqual([edge["to"] for edge in res["edges"]], ["#tmp · doc-one"])
+            self.assertNotIn("main.vw_revenue_by_region", res["nodes"])
 
     def test_policy_hook_seam_deny_and_redact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -498,19 +618,13 @@ class TestTarelMcpServer(unittest.TestCase):
             self.assertTrue(denied["policy_audited"])
             self.assertIn("after:tarel_focus", audit_log)
 
-            # Upstream limit enforcement
-            capped_up = dispatcher.lineage_trace(
-                mode="upstream",
+            traced = dispatcher.lineage_trace(
                 reference="main.vw_revenue_by_region",
                 lineages=["retail-etl"],
                 graphs=["retail"],
-                limit=1,
             )
-            self.assertEqual(capped_up["status"], "ok")
-            self.assertEqual(capped_up["returned_hops"], 1)
-            self.assertEqual(capped_up["total_hops"], 2)
-            self.assertEqual(capped_up["omitted_hops"], 1)
-            self.assertTrue(capped_up["truncated"])
+            self.assertEqual(traced["status"], "ok")
+            self.assertTrue(traced["policy_audited"])
 
             allowed = dispatcher.catalog_overview()
             self.assertEqual(allowed["status"], "ok")

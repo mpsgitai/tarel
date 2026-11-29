@@ -29,6 +29,11 @@ DEFAULT_LINEAGE_LIMIT = 50
 MAX_LINEAGE_LIMIT = 200
 DEFAULT_FOCUS_LIMIT = 100
 MAX_FOCUS_LIMIT = 200
+# Compact reads (lineage, focus, slice, search) are fitted with ``tarel.budget``; the default
+# matches DEFAULT_CONTEXT_MAX_CHARS (4 characters per token), the cap MAX_CONTEXT_MAX_CHARS.
+DEFAULT_BUDGET_TOKENS = 4_000
+MAX_BUDGET_TOKENS = 16_000
+VALID_VIEWS: frozenset[str] = frozenset({"compact", "full"})
 
 # Compact (< 2 KB) server instructions delivered during the MCP handshake.
 MCP_SERVER_INSTRUCTIONS = """\
@@ -41,16 +46,18 @@ Workflow:
    or `tarel_context` for a budgeted semantic packet with joins and annotations.
 3. Exact schema & keys: use `tarel_grounding` (with concrete `object_ids` or `question`)
    or `tarel_graph_inspect(mode='slice')` before writing SQL or analytics code.
-4. Lineage & focuses: use `tarel_lineage_trace` (upstream | downstream | tables) and
-   `tarel_focus` (list | show) to verify ETL origins and curated working sets.
+4. Lineage & focuses: use `tarel_lineage_trace` (direction up | down | both, a batch of
+   `references`, or mode='tables') and `tarel_focus` (list | show) to verify ETL origins.
 5. Execution boundary: run SQL, DuckDB, Python, or BI queries in your separate
    data-execution MCP/tool, never through TAREL.
 
-Parameter hygiene:
-- In `tarel_lineage_trace`, pass ONLY catalog graph names in `graphs` and ONLY lineage
-  document names in `lineages` (never mix them).
-- Respect `truncated`, `total_count`, and `next_offset`; narrow queries or page
-  explicitly instead of requesting full graphs.
+Output and paging:
+- Lineage, focus, slice and search return the same compact JSON as the CLI: each node
+  once, short edge rows, no empty fields. `budget_tokens` (default 4000) caps the size;
+  when `truncated` with `truncated_reason: budget`, pass `next.cursor` as `cursor`.
+- Omit `lineages`/`graphs` to let TAREL choose sources (reported in `resolution`).
+  Errors carry `hint`, `retryable` and `details` (candidates, suggestion): retry with them.
+- Respect `truncated`, `total_count` and `next_offset` on object pages.
 - In `meta-write` profile, `tarel_annotate_draft` writes draft proposals only and
   never overwrites validated/human-reviewed annotations.
 """

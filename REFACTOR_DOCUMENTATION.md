@@ -285,7 +285,7 @@ Token budgets for compact payloads, with a stateless cursor for the rest.
     - `encode_cursor`: encode cursor; returns `str`.
 - **Output:** returns `Payload`, `int`, `str`
 - **Uses:** `tarel.errors`
-- **Used by:** `tarel.cli._args`, `tarel.focus.contracts`, `tarel.focus.projection`, `tarel.graph.projection`, `tarel.graph.selective`, `tarel.lineage.directions`, `tarel.lineage.projection`, `tarel.lineage.traversal`, `tarel.retrieval.projection`, `tarel.search`
+- **Used by:** `tarel.cli._args`, `tarel.focus.contracts`, `tarel.focus.projection`, `tarel.graph.projection`, `tarel.graph.selective`, `tarel.lineage.directions`, `tarel.lineage.projection`, `tarel.lineage.traversal`, `tarel.mcp.tools`, `tarel.retrieval.projection`, `tarel.search`
 
 ### `src/tarel/bundle/__init__.py`
 
@@ -746,10 +746,10 @@ Small opt-in CLI adapters for the metadata-only family proposal runner.
     - `register`: Add the `focus` command group to the top-level parser. Calls `add_format_argument`, `add_view_argument`, `add_budget_arguments`.
     - `dispatch`: Run a parsed `focus` command; return ``None`` for other commands.
     - `_run_build`: build; returns `int`. Calls `build_focus_use_case`.
-    - `_run_show`: show; returns `int`. Calls `budget_options`, `load_focus_use_case`, `render_focus`, `render_compact`, `graph_freshness_use_case`.
+    - `_run_show`: show; returns `int`. Calls `budget_options`, `compact_focus_use_case`, `load_focus_use_case`, `render_focus`, `render_compact`.
     - `_run_list`: list; returns `int`. Calls `list_focuses_use_case`, `print_json`.
 - **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
-- **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.cli._pretty_lineage`, `tarel.focus.application`, `tarel.focus.contracts`, `tarel.graph.reads`
+- **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.cli._pretty_lineage`, `tarel.focus.application`, `tarel.focus.contracts`
 
 ### `src/tarel/cli/graph.py`
 
@@ -862,12 +862,12 @@ Thin command-line adapter for write-centred static lineage.
     - `register`: Add the lineage read commands to `tarel lineage`. Calls `add_format_argument`, `add_view_argument`, `add_budget_arguments`.
     - `dispatch`: Run a parsed lineage read command; return ``None`` for other commands.
     - `_run_find`: find; returns `int`. Calls `find_lineage_references_use_case`.
-    - `_run_upstream`: upstream; returns `int`. Calls `budget_options`, `trace_upstream_use_case`, `graph_freshness_use_case`, `graph_names`, `trace_references`.
-    - `_run_trace`: trace; returns `int`. Calls `budget_options`, `trace_lineage_use_case`, `print_json`, `graph_freshness_use_case`, `graph_names`, `trace_references`.
+    - `_run_upstream`: upstream; returns `int`. Calls `budget_options`, `trace_upstream_use_case`, `compact_trace_use_case`.
+    - `_run_trace`: trace; returns `int`. Calls `budget_options`, `trace_lineage_use_case`, `print_json`, `compact_trace_use_case`.
     - `_run_downstream`: downstream; returns `int`.
-    - `_run_batch`: batch; returns `int`. Calls `trace_lineage_batch_use_case`, `compact_batch_dict`, `render_compact`, `render_batch`, `graph_freshness_use_case`, `graph_names` ….
+    - `_run_batch`: batch; returns `int`. Calls `compact_batch_use_case`, `render_compact`, `render_batch`.
 - **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
-- **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.cli._pretty_lineage`, `tarel.graph.reads`, `tarel.lineage.application`, `tarel.lineage.directions`, `tarel.lineage.projection`, `tarel.lineage.trace_application`
+- **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.cli._pretty_lineage`, `tarel.lineage.application`, `tarel.lineage.directions`, `tarel.lineage.trace_application`
 
 ### `src/tarel/cli/logical_join.py`
 
@@ -2124,17 +2124,18 @@ Persisted demand-driven slices across graphs and lineage.
 
 Focus use cases: build, load and list lineage-anchored working sets.
 
-- **Input:** parameters `focuses: tuple[str, ...]`, `graph_names: tuple[str, ...]`, `lineage_names: tuple[str, ...]`, `max_hops: int`, `name: str`, `runtime: TarelRuntime | None`, `seed: str`, `states: frozenset[str] | None`; loads stored documents
+- **Input:** parameters `budget_tokens: int | None`, `cursor: str | None`, `focuses: tuple[str, ...]`, `graph_names: tuple[str, ...]`, `lineage_names: tuple[str, ...]`, `max_hops: int`, `name: str`, `runtime: TarelRuntime | None`, `seed: str`, `states: frozenset[str] | None`; loads stored documents
 - **Processing:**
     - `FocusBuildResult`: record with fields focus, path.
     - `build_focus_use_case`: build focus (use case); returns `FocusBuildResult`. Calls `require_source_roles`, `trace_upstream`, `build_focus`; uses the lineage store, graph store, focus store; raises `FocusFailure`.
     - `load_focus_use_case`: load focus (use case); returns `FocusDocument`. Uses the focus store.
+    - `compact_focus_use_case`: The compact view of a stored focus with the freshness of its graphs.
     - `current_focus_use_case`: Usable focus, checked against all source graph and lineage revisions.
     - `list_focuses_use_case`: list focuses (use case); returns `tuple[str, ...]`. Uses the focus store.
     - `focus_object_allowlist`: focus object allowlist; returns `tuple[dict[str, frozenset[str]], tuple[str, ...]]`. Calls `graph_object_ids`.
     - `load_current_focus`: load current focus; returns `tuple[FocusDocument, dict[str, LineageDocument], dict[str, GraphDocument]]`. Calls `require_current_focus`; uses the lineage store, graph store, focus store; raises `FocusFailure`.
-- **Output:** returns `FocusBuildResult`, `FocusDocument`, `tuple[FocusDocument, dict[str, LineageDocument], dict[str, GraphDocument]]`, `tuple[dict[str, frozenset[str]], tuple[str, ...]]`, `tuple[str, ...]`; saves documents to a store
-- **Uses:** `tarel.focus.contracts`, `tarel.focus.core`, `tarel.graph.contracts`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.traversal`, `tarel.runtime`
+- **Output:** returns `FocusBuildResult`, `FocusDocument`, `dict[str, object]`, `tuple[FocusDocument, dict[str, LineageDocument], dict[str, GraphDocument]]`, `tuple[dict[str, frozenset[str]], tuple[str, ...]]`, `tuple[str, ...]`; saves documents to a store
+- **Uses:** `tarel.focus.contracts`, `tarel.focus.core`, `tarel.graph.contracts`, `tarel.graph.reads`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.traversal`, `tarel.runtime`
 - **Used by:** `tarel.annotations.application`, `tarel.cli.focus`, `tarel.relationships.application`, `tarel.retrieval.search_application`, `tarel.sdk.focus`, `tarel.sdk.view`, `tarel.ui.backend`, `tarel.ui.query_tools`, `tarel.workspaces.application`
 
 ### `src/tarel/focus/contracts.py`
@@ -2348,16 +2349,17 @@ The compact projection of a graph slice: objects with their fields nested, no co
 
 Optional selective graph reads shared by CLI, SDK and bounded context expansion.
 
-- **Input:** parameters `expected_revision: str | None`, `include_containment: bool`, `limit: int`, `name: str`, `names: tuple[str, ...]`, `namespace: str | None`, `object_ids: tuple[str, ...] | None`, `object_ids: tuple[str, ...]`, `offset: int`, `runtime: TarelRuntime | None`
+- **Input:** parameters `budget_tokens: int | None`, `cursor: str | None`, `expected_revision: str | None`, `include_containment: bool`, `limit: int`, `name: str`, `names: tuple[str, ...]`, `namespace: str | None`, `object_ids: tuple[str, ...] | None`, `object_ids: tuple[str, ...]`, `offset: int`, `runtime: TarelRuntime | None`
 - **Processing:**
     - `graph_freshness_use_case`: The compact freshness block for the graphs behind one answer; reads no source. Calls `freshness_block`; uses the graph store.
     - `graph_header_use_case`: graph header (use case); returns `GraphHeader`. Uses the graph store.
     - `graph_objects_use_case`: graph objects (use case); returns `GraphObjectPage`. Uses the graph store.
     - `graph_slice_use_case`: graph slice (use case); returns `GraphSlice`. Uses the graph store.
+    - `compact_slice_use_case`: The compact view of a slice (labels or ids) with the freshness of its graph.
     - `rebuild_graph_index_use_case`: rebuild graph index (use case); returns `GraphHeader`. Uses the rebuild index, graph store.
 - **Output:** returns `GraphHeader`, `GraphObjectPage`, `GraphSlice`, `dict[str, object]`
 - **Uses:** `tarel.graph.build`, `tarel.graph.contracts`, `tarel.graph.freshness`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.runtime`
-- **Used by:** `tarel.cli.focus`, `tarel.cli.graph_reads`, `tarel.cli.lineage_trace`, `tarel.sdk.graph`
+- **Used by:** `tarel.cli.graph_reads`, `tarel.focus.application`, `tarel.lineage.trace_application`, `tarel.sdk.graph`
 
 ### `src/tarel/graph/refresh.py`
 
@@ -2844,7 +2846,7 @@ Directional lineage: upstream, downstream (impact) or both, for one reference or
     - `trace_lineage_on`: trace lineage on; returns `LineageTrace`. Calls `trace_upstream_on`.
 - **Output:** returns `LineageBatch`, `LineageTrace`, `dict[str, object]`
 - **Uses:** `tarel.budget`, `tarel.errors`, `tarel.graph.contracts`, `tarel.lineage.contracts`, `tarel.lineage.projection`, `tarel.lineage.traversal`
-- **Used by:** `tarel.cli.lineage_trace`, `tarel.lineage.projection`, `tarel.lineage.trace_application`
+- **Used by:** `tarel.cli.lineage_trace`, `tarel.lineage.projection`, `tarel.lineage.trace_application`, `tarel.sdk.lineage`
 
 ### `src/tarel/lineage/manual.py`
 
@@ -2872,7 +2874,7 @@ The compact projection of an upstream trace: each node once, each edge as one sh
     - `compact_batch_dict`: One chain string per reference, plus a failure object for each one that did not trace.
 - **Output:** returns `dict[str, object]`, `tuple[LineageReference, ...]`, `tuple[str, ...]`
 - **Uses:** `tarel.budget`, `tarel.compact`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.traversal`
-- **Used by:** `tarel.cli.lineage_trace`, `tarel.lineage.directions`, `tarel.lineage.traversal`
+- **Used by:** `tarel.lineage.directions`, `tarel.lineage.trace_application`, `tarel.lineage.traversal`
 
 ### `src/tarel/lineage/refresh.py`
 
@@ -2917,7 +2919,7 @@ Which object a lineage reference means; shared by traversal and the browser's fl
     - `normalize_reference`: normalize reference; returns `str`.
 - **Output:** returns `LocalScope | None`, `ReferenceResolution`, `bool`, `dict[str, str]`, `frozenset[str]`, `str`, `str | None`
 - **Uses:** `tarel.lineage.contracts`
-- **Used by:** `tarel.lineage.trace_application`, `tarel.lineage.traversal`, `tarel.mcp.tools`, `tarel.ui.payloads.lineage_flows`
+- **Used by:** `tarel.lineage.trace_application`, `tarel.lineage.traversal`, `tarel.ui.payloads.lineage_flows`
 
 ### `src/tarel/lineage/review.py`
 
@@ -3172,7 +3174,7 @@ Provider-neutral coding-agent tasks for write-centred lineage extraction.
 
 Lineage trace use cases that choose their own sources: resolution, direction and batches.
 
-- **Input:** parameters `auto_catalog: bool`, `direction: str`, `graph_names: tuple[str, ...]`, `lineage_names: tuple[str, ...]`, `max_hops: int`, `reference: str`, `references: tuple[str, ...]`, `runtime: TarelRuntime | None`, `sources: tuple[str, ...]`, `states: frozenset[str] | None`, `workspace: str | None`; loads stored documents
+- **Input:** parameters `auto_catalog: bool`, `budget_tokens: int | None`, `cursor: str | None`, `direction: str`, `graph_names: tuple[str, ...]`, `lineage_names: tuple[str, ...]`, `max_hops: int`, `reference: str`, `references: tuple[str, ...]`, `runtime: TarelRuntime | None`, `sources: tuple[str, ...]`, `states: frozenset[str] | None` …; loads stored documents
 - **Processing:**
     - `ResolvedLineageSources`: record with fields lineage_names, graph_names, lineages_from, graphs_from.
     - `ResolvedLineageSources.auto`: auto; returns `bool`.
@@ -3181,9 +3183,11 @@ Lineage trace use cases that choose their own sources: resolution, direction and
     - `catalog_graphs`: Local graphs whose catalog the named lineage documents reference by qualified name. Calls `declared_catalogs`; uses the graph store, lineage store.
     - `trace_lineage_use_case`: trace lineage (use case); returns `LineageTrace`. Calls `load_trace_sources`, `trace_lineage`.
     - `trace_lineage_batch_use_case`: trace lineage batch (use case); returns `LineageBatch`. Calls `load_trace_sources`, `trace_lineage_batch`.
+    - `compact_trace_use_case`: Resolve the sources, trace ``reference`` and return the compact view (see module doc).
+    - `compact_batch_use_case`: One chain per reference over one network; see :func:`compact_batch_dict`. Calls `compact_batch_dict`.
 - **Output:** returns `LineageBatch`, `LineageTrace`, `ResolvedLineageSources`, `bool`, `dict[str, object]`, `tuple[str, ...]`
-- **Uses:** `tarel.errors`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.resolution`, `tarel.lineage.traversal`, `tarel.runtime`, `tarel.workspaces.application`
-- **Used by:** `tarel.cli.lineage_trace`
+- **Uses:** `tarel.errors`, `tarel.graph.reads`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.projection`, `tarel.lineage.resolution`, `tarel.lineage.traversal`, `tarel.runtime`, `tarel.workspaces.application`
+- **Used by:** `tarel.cli.lineage_trace`, `tarel.sdk.lineage`
 
 ### `src/tarel/lineage/traversal.py`
 
@@ -3337,7 +3341,7 @@ MCP transport adapter for ``tarel mcp serve``.
 
 Coarse-grained, budget-enforced TAREL MCP tool dispatcher over ``Tarel(state_root)``.
 
-- **Input:** parameters `action: str`, `graph: str | None`, `graph: str`, `graphs: Sequence[str] | None`, `limit: int`, `lineage: str | None`, `lineages: Sequence[str] | None`, `max_characters: int`, `max_hops: int`, `max_objects: int`, `missing_only: bool`, `mode: str` …; loads stored documents
+- **Input:** parameters `action: str`, `auto_catalog: bool`, `budget_tokens: int | None`, `collapse_duplicates: bool`, `cursor: str | None`, `direction: str`, `diversity: str`, `exclude_graphs: Sequence[str] | None`, `graph: str | None`, `graph: str`, `graphs: Sequence[str] | None`, `include_inventory: bool` …; loads stored documents
 - **Processing:**
     - `TarelMcpDispatcher`: Transport-agnostic dispatcher implementing the 8 TAREL MCP tools.
     - `TarelMcpDispatcher.client`: The underlying explicit-root ``Tarel`` SDK client.
@@ -3352,7 +3356,7 @@ Coarse-grained, budget-enforced TAREL MCP tool dispatcher over ``Tarel(state_roo
     - `TarelMcpDispatcher.focus`: focus; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.annotate_draft`: annotate draft; returns `dict[str, Any]`.
 - **Output:** returns `Path`, `Tarel`, `dict[str, Any]`, `tuple[str, ...]`
-- **Uses:** `tarel.graph.contracts`, `tarel.lineage.resolution`, `tarel.mcp.contracts`, `tarel.mcp.policy`, `tarel.sdk`
+- **Uses:** `tarel.budget`, `tarel.graph.contracts`, `tarel.mcp.contracts`, `tarel.mcp.policy`, `tarel.sdk`
 - **Used by:** `tarel.mcp`, `tarel.mcp.server`
 
 ## `tarel`
@@ -4389,13 +4393,14 @@ Low-level read-only connector operations for embedded harnesses.
 
 ``tarel.focus``: lineage-anchored working sets.
 
-- **Input:** parameters `graphs: tuple[str, ...]`, `lineages: tuple[str, ...]`, `max_hops: int`, `name: str`, `seed: str`, `states: frozenset[str] | None`
+- **Input:** parameters `budget_tokens: int | None`, `cursor: str | None`, `graphs: tuple[str, ...]`, `lineages: tuple[str, ...]`, `max_hops: int`, `name: str`, `seed: str`, `states: frozenset[str] | None`
 - **Processing:**
     - `FocusAPI`: Build and load focuses: lineage-anchored working sets over one or more graphs.
     - `FocusAPI.list`: list; returns `tuple[str, ...]`. Calls `list_focuses_use_case`.
     - `FocusAPI.load`: load; returns `FocusDocument`. Calls `load_focus_use_case`.
+    - `FocusAPI.show_compact`: The payload of ``tarel focus show NAME --view compact --format json``. Calls `compact_focus_use_case`.
     - `FocusAPI.build`: build; returns `FocusBuildResult`. Calls `build_focus_use_case`.
-- **Output:** returns `FocusBuildResult`, `FocusDocument`, `tuple[str, ...]`
+- **Output:** returns `FocusBuildResult`, `FocusDocument`, `dict[str, object]`, `tuple[str, ...]`
 - **Uses:** `tarel.focus.application`, `tarel.focus.contracts`, `tarel.sdk._base`
 - **Used by:** `tarel.sdk.client`
 
@@ -4403,12 +4408,13 @@ Low-level read-only connector operations for embedded harnesses.
 
 ``tarel.graph``: build, refresh, read and page through graphs.
 
-- **Input:** parameters `annotate_new_provider: str | None`, `annotation_model: str | None`, `annotation_timeout: float`, `annotation_workers: int`, `catalog: CatalogResult`, `config: str | Path | None`, `connector: str`, `database: str | None`, `expected_revision: str | None`, `include_containment: bool`, `limit: int`, `name: str` …
+- **Input:** parameters `annotate_new_provider: str | None`, `annotation_model: str | None`, `annotation_timeout: float`, `annotation_workers: int`, `budget_tokens: int | None`, `catalog: CatalogResult`, `config: str | Path | None`, `connector: str`, `cursor: str | None`, `database: str | None`, `expected_revision: str | None`, `include_containment: bool` …
 - **Processing:**
     - `GraphAPI`: Build, refresh and read graphs; paged reads avoid loading a whole graph.
     - `GraphAPI.header`: header; returns `GraphHeader`. Calls `graph_header_use_case`.
     - `GraphAPI.objects`: objects; returns `GraphObjectPage`. Calls `graph_objects_use_case`.
     - `GraphAPI.slice`: Use ``.to_compact_dict()`` on the result for the compact view. Calls `graph_slice_use_case`.
+    - `GraphAPI.slice_compact`: The payload of ``tarel graph slice --view compact --format json``. Calls `compact_slice_use_case`.
     - `GraphAPI.freshness`: When each graph was last read; staleness against the source stays unverified. Calls `graph_freshness_use_case`.
     - `GraphAPI.rebuild_index`: rebuild index; returns `GraphHeader`. Calls `rebuild_graph_index_use_case`.
     - `GraphAPI.list`: list; returns `tuple[str, ...]`. Calls `list_graphs_use_case`.
@@ -4488,7 +4494,7 @@ TAREL Hub discovery, project suggestion, and explicit installation facade.
 
 ``tarel.lineage``: static, dbt, manual and runtime lineage.
 
-- **Input:** parameters `analyzer: str`, `areas: tuple[str, ...]`, `call_id: str`, `catalog_map: Mapping[str, str] | None`, `claim_id: str`, `decision: str`, `definitions: tuple[str, ...]`, `description: str`, `dialect: str | None`, `evidence_reference: str`, `expected_revision: str | None`, `graphs: tuple[str, ...]` …
+- **Input:** parameters `analyzer: str`, `areas: tuple[str, ...]`, `auto_catalog: bool`, `budget_tokens: int | None`, `call_id: str`, `catalog_map: Mapping[str, str] | None`, `claim_id: str`, `cursor: str | None`, `decision: str`, `definitions: tuple[str, ...]`, `description: str`, `dialect: str | None` …
 - **Processing:**
     - `LineageAPI`: Build, import, review and trace static, dbt, manual and runtime lineage.
     - `LineageAPI.import_dbt`: Import manifest declarations; no dbt execution, provider or SQL parser. Calls `import_dbt_lineage_use_case`.
@@ -4507,14 +4513,19 @@ TAREL Hub discovery, project suggestion, and explicit installation facade.
     - `LineageAPI.find`: find; returns `tuple[LineageReference, ...]`. Calls `find_lineage_references_use_case`, `optional_path`.
     - `LineageAPI.find_workspace`: find workspace; returns `tuple[LineageReference, ...]`. Calls `resolve_workspace_scope`.
     - `LineageAPI.upstream`: upstream; returns `UpstreamTrace`. Calls `trace_upstream_use_case`.
+    - `LineageAPI.resolve_sources`: Which lineages and graphs a trace reads, and why; see ``lineage.trace_application``. Calls `resolve_lineage_sources_use_case`.
+    - `LineageAPI.trace`: Trace ``reference`` up, down or both over explicit sources (see ``resolve_sources``). Calls `trace_lineage_use_case`.
+    - `LineageAPI.trace_compact`: The payload of ``tarel lineage trace --format json``: sources resolved, compact. Calls `compact_trace_use_case`.
+    - `LineageAPI.batch`: Trace many references over one network; failures are kept per reference. Calls `trace_lineage_batch_use_case`.
+    - `LineageAPI.batch_compact`: The payload of ``tarel lineage batch --format json``: one chain per reference. Calls `compact_batch_use_case`.
     - `LineageAPI.upstream_workspace`: upstream workspace; returns `UpstreamTrace`. Calls `resolve_workspace_scope`.
     - `LineageAPI.process`: process; returns `tuple[ProcessStep, ...]`. Calls `process_lineage_view_use_case`.
     - `LineageAPI.tables`: tables; returns `tuple[TableLineage, ...]`. Calls `table_lineage_view_use_case`.
     - `LineageAPI.status`: status; returns `LineageStatus`. Calls `lineage_status_use_case`.
     - `LineageAPI.reviews`: reviews; returns `tuple[LineageReviewItem, ...]`. Calls `list_lineage_items_use_case`.
     - `LineageAPI.decide`: decide; returns `LineageReviewResult`. Calls `decide_lineage_item_use_case`.
-- **Output:** returns `LineageChangeResult`, `LineageDocument`, `LineageProviderRunResult`, `LineageReviewResult`, `LineageStatus`, `LineageTask | None`, `ManualHopResult`, `ManualJobResult`, `RuntimeLineageDocument`, `RuntimeLineageImportResult`
-- **Uses:** `tarel.lineage.analysis_application`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.core`, `tarel.lineage.review`, `tarel.lineage.runtime_application`, `tarel.lineage.runtime_records`, `tarel.lineage.status`, `tarel.lineage.tasks`, `tarel.lineage.traversal`, `tarel.sdk._base`, `tarel.sdk._scope`, `tarel.workspaces.scope`
+- **Output:** returns `LineageBatch`, `LineageChangeResult`, `LineageDocument`, `LineageProviderRunResult`, `LineageReviewResult`, `LineageStatus`, `LineageTask | None`, `LineageTrace`, `ManualHopResult`, `ManualJobResult`
+- **Uses:** `tarel.lineage.analysis_application`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.core`, `tarel.lineage.directions`, `tarel.lineage.review`, `tarel.lineage.runtime_application`, `tarel.lineage.runtime_records`, `tarel.lineage.status`, `tarel.lineage.tasks`, `tarel.lineage.trace_application`, `tarel.lineage.traversal`, `tarel.sdk._base`, `tarel.sdk._scope`, `tarel.workspaces.scope`
 - **Used by:** `tarel.sdk.client`
 
 ### `src/tarel/sdk/logical.py`

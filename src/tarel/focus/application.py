@@ -74,6 +74,25 @@ def load_focus_use_case(
     return resolve_runtime(runtime).focus_store().load(name)
 
 
+def compact_focus_use_case(
+    name: str,
+    *,
+    budget_tokens: int | None = None,
+    cursor: str | None = None,
+    runtime: TarelRuntime | None = None,
+) -> dict[str, object]:
+    """The compact view of a stored focus with the freshness of its graphs."""
+    from tarel.graph.reads import graph_freshness_use_case
+
+    focus = load_focus_use_case(name, runtime=runtime)
+    graphs = tuple(item.name for item in focus.sources if item.kind == "graph")
+    return focus.to_compact_dict(
+        freshness=graph_freshness_use_case(graphs, runtime=runtime),
+        budget_tokens=budget_tokens,
+        cursor=cursor,
+    )
+
+
 def current_focus_use_case(
     name: str, *, runtime: TarelRuntime | None = None,
 ) -> FocusDocument:

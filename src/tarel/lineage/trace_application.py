@@ -11,6 +11,9 @@ Which documents a trace reads is decided once, in :func:`resolve_lineage_sources
 
 Naming only ``--lineage`` keeps its earlier meaning (no graphs), so existing calls and their full
 output do not change. The result reports what was chosen and why, so nothing is implicit.
+
+``compact_trace_use_case`` and ``compact_batch_use_case`` run resolution, trace and freshness in
+one step and return the compact payload; CLI, SDK and MCP all print exactly that payload.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from tarel.errors import unknown_name_error
 from tarel.lineage.application import load_trace_sources, require_source_roles
 from tarel.lineage.contracts import LineageFailure
 from tarel.lineage.directions import LineageBatch, LineageTrace, trace_lineage, trace_lineage_batch
+from tarel.lineage.projection import compact_batch_dict, graph_names, trace_references
 from tarel.lineage.resolution import declared_catalogs
 from tarel.lineage.traversal import DEFAULT_LINEAGE_STATES
 from tarel.runtime import TarelRuntime, resolve_runtime
@@ -142,6 +146,83 @@ def trace_lineage_batch_use_case(
         documents, graphs, references, direction=direction, max_hops=max_hops,
         states=states if states is not None else DEFAULT_LINEAGE_STATES,
     )
+
+
+def compact_trace_use_case(
+    reference: str,
+    *,
+    sources: tuple[str, ...] = (),
+    lineage_names: tuple[str, ...] = (),
+    graph_names: tuple[str, ...] = (),
+    workspace: str | None = None,
+    auto_catalog: bool = True,
+    direction: str = "up",
+    max_hops: int = 12,
+    states: frozenset[str] | None = None,
+    budget_tokens: int | None = None,
+    cursor: str | None = None,
+    runtime: TarelRuntime | None = None,
+) -> dict[str, object]:
+    """Resolve the sources, trace ``reference`` and return the compact view (see module doc).
+
+    ``resolution`` is reported only when TAREL chose a source; an explicit caller knows them.
+    """
+    resolved = resolve_lineage_sources_use_case(
+        sources=sources, lineage_names=lineage_names, graph_names=graph_names,
+        workspace=workspace, auto_catalog=auto_catalog, runtime=runtime,
+    )
+    trace = trace_lineage_use_case(
+        reference, lineage_names=resolved.lineage_names, graph_names=resolved.graph_names,
+        direction=direction, max_hops=max_hops, states=states, runtime=runtime,
+    )
+    return trace.to_compact_dict(
+        resolution=resolved.to_dict() if resolved.auto else None,
+        freshness=_freshness((trace,), runtime),
+        budget_tokens=budget_tokens,
+        cursor=cursor,
+    )
+
+
+def compact_batch_use_case(
+    references: tuple[str, ...],
+    *,
+    sources: tuple[str, ...] = (),
+    lineage_names: tuple[str, ...] = (),
+    graph_names: tuple[str, ...] = (),
+    workspace: str | None = None,
+    auto_catalog: bool = True,
+    direction: str = "up",
+    max_hops: int = 12,
+    states: frozenset[str] | None = None,
+    runtime: TarelRuntime | None = None,
+) -> dict[str, object]:
+    """One chain per reference over one network; see :func:`compact_batch_dict`."""
+    resolved = resolve_lineage_sources_use_case(
+        sources=sources, lineage_names=lineage_names, graph_names=graph_names,
+        workspace=workspace, auto_catalog=auto_catalog, runtime=runtime,
+    )
+    batch = trace_lineage_batch_use_case(
+        references, lineage_names=resolved.lineage_names, graph_names=resolved.graph_names,
+        direction=direction, max_hops=max_hops, states=states, runtime=runtime,
+    )
+    return compact_batch_dict(
+        batch,
+        resolution=resolved.to_dict() if resolved.auto else None,
+        freshness=_freshness(batch.traces, runtime),
+    )
+
+
+def _freshness(
+    traces: tuple[LineageTrace, ...], runtime: TarelRuntime | None,
+) -> dict[str, object]:
+    from tarel.graph.reads import graph_freshness_use_case
+
+    names = graph_names(
+        node
+        for trace in traces
+        for node in trace_references(trace.start, (*trace.upstream, *trace.downstream))
+    )
+    return graph_freshness_use_case(names, runtime=runtime)
 
 
 def _classify(

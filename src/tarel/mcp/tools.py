@@ -8,14 +8,14 @@ and returns structured errors instead of raw tracebacks.
 from __future__ import annotations
 
 import json
-from collections import deque
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from tarel.budget import MIN_BUDGET_TOKENS
 from tarel.graph.contracts import GraphNode
-from tarel.lineage.resolution import temporary_scope
 from tarel.mcp.contracts import (
+    DEFAULT_BUDGET_TOKENS,
     DEFAULT_CONTEXT_MAX_CHARS,
     DEFAULT_CONTEXT_MAX_OBJECTS,
     DEFAULT_FOCUS_LIMIT,
@@ -24,6 +24,7 @@ from tarel.mcp.contracts import (
     DEFAULT_LINEAGE_MAX_HOPS,
     DEFAULT_OBJECTS_LIMIT,
     DEFAULT_SEARCH_LIMIT,
+    MAX_BUDGET_TOKENS,
     MAX_CONTEXT_MAX_CHARS,
     MAX_CONTEXT_MAX_OBJECTS,
     MAX_FOCUS_LIMIT,
@@ -33,6 +34,7 @@ from tarel.mcp.contracts import (
     MAX_OBJECTS_LIMIT,
     MAX_SEARCH_LIMIT,
     MAX_SLICE_OBJECTS,
+    VALID_VIEWS,
     McpFailure,
     McpServerConfig,
     clamp_int,
@@ -43,7 +45,7 @@ from tarel.sdk import Tarel
 
 _VALID_INSPECT_MODES = frozenset({"header", "objects", "slice"})
 _VALID_SEARCH_MODES = frozenset({"lexical", "bm25", "hybrid"})
-_VALID_LINEAGE_MODES = frozenset({"upstream", "downstream", "tables"})
+_VALID_LINEAGE_MODES = frozenset({"trace", "tables"})
 _VALID_FOCUS_ACTIONS = frozenset({"list", "show"})
 
 READ_ONLY_TOOL_NAMES: tuple[str, ...] = (
@@ -237,6 +239,9 @@ class TarelMcpDispatcher:
         offset: int = 0,
         limit: int = DEFAULT_OBJECTS_LIMIT,
         object_ids: Sequence[str] | None = None,
+        view: str = "compact",
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> dict[str, Any]:
         return self._execute(
             "tarel_graph_inspect",
@@ -247,6 +252,9 @@ class TarelMcpDispatcher:
                 "offset": offset,
                 "limit": limit,
                 "object_ids": list(object_ids) if object_ids is not None else None,
+                "view": view,
+                "budget_tokens": budget_tokens,
+                "cursor": cursor,
             },
             self._handle_graph_inspect,
         )
@@ -321,23 +329,22 @@ class TarelMcpDispatcher:
                 "missing_object_ids",
                 "Parameter `object_ids` must contain at least one non-empty object ID.",
             )
-        truncated = len(cleaned_ids) > MAX_SLICE_OBJECTS
-        bounded_ids = cleaned_ids[:MAX_SLICE_OBJECTS]
-        graph_slice = self._client.graph.slice(
-            graph_name,
-            bounded_ids,
-            namespace=namespace,
-        )
-        return {
-            "status": "ok",
-            "mode": "slice",
-            "graph": graph_name,
-            "requested_count": len(cleaned_ids),
-            "returned_count": len(graph_slice.object_ids),
-            "total_count": len(cleaned_ids),
-            "truncated": truncated,
-            "slice": graph_slice.to_dict(),
-        }
+        view, budget, clamped_to = _view_and_budget(args)
+        if view == "compact":
+            payload = self._client.graph.slice_compact(
+                graph_name, cleaned_ids, namespace=namespace, **budget,
+            )
+            return {"mode": "slice", **_compact_envelope(payload, clamped_to)}
+        if len(cleaned_ids) > MAX_SLICE_OBJECTS:
+            raise McpFailure(
+                "too_many_objects",
+                f"view='full' reads at most {MAX_SLICE_OBJECTS} objects at once.",
+                hint="Use view='compact' with budget_tokens and cursor, or fewer object_ids.",
+                retryable=True,
+                details={"maximum": MAX_SLICE_OBJECTS, "param": "object_ids"},
+            )
+        graph_slice = self._client.graph.slice(graph_name, cleaned_ids, namespace=namespace)
+        return {"status": "ok", "mode": "slice", **graph_slice.to_dict()}
 
     # ------------------------------------------------------------------
     # Tool 3: tarel_search
@@ -352,6 +359,14 @@ class TarelMcpDispatcher:
         limit: int = DEFAULT_SEARCH_LIMIT,
         namespace: str | None = None,
         validated_only: bool = False,
+        exclude_graphs: Sequence[str] | None = None,
+        diversity: str = "none",
+        max_per_graph: int | None = None,
+        collapse_duplicates: bool = False,
+        include_inventory: bool = True,
+        view: str = "compact",
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> dict[str, Any]:
         return self._execute(
             "tarel_search",
@@ -363,6 +378,14 @@ class TarelMcpDispatcher:
                 "limit": limit,
                 "namespace": namespace,
                 "validated_only": validated_only,
+                "exclude_graphs": list(exclude_graphs) if exclude_graphs is not None else None,
+                "diversity": diversity,
+                "max_per_graph": max_per_graph,
+                "collapse_duplicates": collapse_duplicates,
+                "include_inventory": include_inventory,
+                "view": view,
+                "budget_tokens": budget_tokens,
+                "cursor": cursor,
             },
             self._handle_search,
         )
@@ -386,64 +409,52 @@ class TarelMcpDispatcher:
         namespace = _optional_str(args.get("namespace"))
         validated_only = bool(args.get("validated_only", False))
 
-        # Always probe one extra hit so truncation is accurate even at MAX_SEARCH_LIMIT.
-        probe_limit = limit_val + 1
+        view, budget, clamped_to = _view_and_budget(args)
+        workspace_options: dict[str, Any] = {
+            "exclude_graphs": _string_tuple_arg(args.get("exclude_graphs"), "exclude_graphs"),
+            "diversity": str(args.get("diversity") or "none"),
+            "max_per_graph": args.get("max_per_graph"),
+            "collapse_duplicates": bool(args.get("collapse_duplicates", False)),
+        }
         if graph_name is not None:
+            if workspace_options != {"exclude_graphs": (), "diversity": "none",
+                                     "max_per_graph": None, "collapse_duplicates": False}:
+                raise McpFailure(
+                    "invalid_search_option",
+                    "exclude_graphs, diversity, max_per_graph and collapse_duplicates "
+                    "compare graphs and need `workspace`.",
+                    hint="Search with `workspace`, or drop these options.",
+                    retryable=True,
+                )
             results = self._client.search.graph(
                 graph_name,
                 query,
-                limit=probe_limit,
+                limit=limit_val,
                 namespace=namespace,
                 mode=mode,
                 validated_only=validated_only,
             )
         else:
             assert ws_name is not None
-            schemas = (namespace,) if namespace else ()
             results = self._client.search.workspace(
                 ws_name,
                 query,
-                schemas=schemas,
-                limit=probe_limit,
+                schemas=(namespace,) if namespace else (),
+                limit=limit_val,
                 mode=mode,
                 validated_only=validated_only,
+                **workspace_options,
             )
-
-        has_more = len(results.hits) > limit_val
-        hits = results.hits[:limit_val]
-        total_in_scope = (
-            results.inventory.objects_after_filters
-            if results.inventory is not None
-            else len(results.hits)
+        include_inventory = bool(args.get("include_inventory", True))
+        if view == "full":
+            return {"status": "ok", **results.to_dict(include_inventory=include_inventory)}
+        payload = results.to_compact_dict(
+            include_inventory=include_inventory, limit=limit_val, **budget,
         )
-        truncated = has_more or limit_clamped
-        compact_hits = [
-            {
-                "object_id": hit.id,
-                "label": hit.label,
-                "type": hit.type,
-                "namespace": hit.namespace,
-                "source_graph": hit.source_graph or results.graph,
-                "score": hit.score,
-                "summary": _truncate_text(hit.description, 200),
-                "role": hit.role,
-                "annotation_state": hit.annotation_state,
-                "matched_fields": [f.label for f in hit.fields[:5]],
-            }
-            for hit in hits
-        ]
-        return {
-            "status": "ok",
-            "query": query,
-            "mode": results.mode,
-            "scope": {"graph": graph_name, "workspace": ws_name},
-            "limit": limit_val,
-            "returned_count": len(compact_hits),
-            "total_count": total_in_scope,
-            "truncated": truncated,
-            "warnings": list(results.warnings),
-            "hits": compact_hits,
-        }
+        envelope = _compact_envelope(payload, clamped_to)
+        if limit_clamped:
+            envelope["limit_clamped_to"] = limit_val
+        return envelope
 
     # ------------------------------------------------------------------
     # Tool 4: tarel_context
@@ -706,55 +717,65 @@ class TarelMcpDispatcher:
     def lineage_trace(
         self,
         *,
-        mode: str = "upstream",
+        mode: str = "trace",
         reference: str | None = None,
+        references: Sequence[str] | None = None,
+        direction: str = "up",
         lineage: str | None = None,
         lineages: Sequence[str] | None = None,
         graphs: Sequence[str] | None = None,
+        sources: Sequence[str] | None = None,
         workspace: str | None = None,
+        auto_catalog: bool = True,
         max_hops: int = DEFAULT_LINEAGE_MAX_HOPS,
         limit: int = DEFAULT_LINEAGE_LIMIT,
+        view: str = "compact",
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> dict[str, Any]:
         return self._execute(
             "tarel_lineage_trace",
             {
                 "mode": mode,
                 "reference": reference,
+                "references": list(references) if references is not None else None,
+                "direction": direction,
                 "lineage": lineage,
                 "lineages": list(lineages) if lineages is not None else None,
                 "graphs": list(graphs) if graphs is not None else None,
+                "sources": list(sources) if sources is not None else None,
                 "workspace": workspace,
+                "auto_catalog": auto_catalog,
                 "max_hops": max_hops,
                 "limit": limit,
+                "view": view,
+                "budget_tokens": budget_tokens,
+                "cursor": cursor,
             },
             self._handle_lineage_trace,
         )
 
     def _handle_lineage_trace(self, args: dict[str, Any]) -> dict[str, Any]:
-        mode = str(args.get("mode") or "upstream").strip().lower()
+        mode = str(args.get("mode") or "trace").strip().lower()
         if mode not in _VALID_LINEAGE_MODES:
             raise McpFailure(
                 "invalid_mode",
                 f"Unsupported lineage mode: {mode!r}.",
                 hint=f"Use one of: {', '.join(sorted(_VALID_LINEAGE_MODES))}.",
+                retryable=True,
             )
-        graph_names = _string_tuple_arg(args.get("graphs"), "graphs")
-        self._validate_catalog_graphs(graph_names)
-
         single_lineage = _optional_str(args.get("lineage"))
         lineage_names = _string_tuple_arg(args.get("lineages"), "lineages")
         if single_lineage and single_lineage not in lineage_names:
             lineage_names = (single_lineage, *lineage_names)
 
         if mode == "tables":
-            target_lineage = single_lineage or (
-                lineage_names[0] if len(lineage_names) == 1 else None
-            )
-            if target_lineage is None:
+            if len(lineage_names) != 1:
                 raise McpFailure(
                     "missing_lineage",
                     "Mode `tables` requires exactly one lineage document name in `lineage`.",
                     hint="Call `tarel_catalog_overview` to list available lineage documents.",
+                    retryable=True,
                 )
             limit_val, limit_clamped = clamp_int(
                 args.get("limit", DEFAULT_LINEAGE_LIMIT),
@@ -762,253 +783,62 @@ class TarelMcpDispatcher:
                 maximum=MAX_LINEAGE_LIMIT,
                 field_name="limit",
             )
-            all_tables = self._client.lineage.tables(target_lineage)
+            all_tables = self._client.lineage.tables(lineage_names[0])
             sliced = all_tables[:limit_val]
             return {
                 "status": "ok",
                 "mode": "tables",
-                "lineage": target_lineage,
+                "lineage": lineage_names[0],
                 "returned_count": len(sliced),
                 "total_count": len(all_tables),
                 "truncated": len(all_tables) > limit_val or limit_clamped,
                 "tables": [item.to_dict() for item in sliced],
             }
 
-        reference = _require_non_empty_str(args.get("reference"), "reference")
-        if not lineage_names:
-            lineage_names = self._client.lineage.list()
-            if not lineage_names:
-                raise McpFailure(
-                    "lineage_not_found",
-                    "No lineage documents exist in this TAREL state root.",
-                    hint="Build or import a lineage document before tracing.",
-                )
+        sources: dict[str, Any] = {
+            "sources": _string_tuple_arg(args.get("sources"), "sources"),
+            "lineages": lineage_names,
+            "graphs": _string_tuple_arg(args.get("graphs"), "graphs"),
+            "workspace": _optional_str(args.get("workspace")),
+            "auto_catalog": bool(args.get("auto_catalog", True)),
+        }
         max_hops_val, _ = clamp_int(
             args.get("max_hops", DEFAULT_LINEAGE_MAX_HOPS),
             minimum=1,
             maximum=MAX_LINEAGE_MAX_HOPS,
             field_name="max_hops",
         )
-        ws_name = _optional_str(args.get("workspace"))
-
-        limit_val, limit_clamped = clamp_int(
-            args.get("limit", DEFAULT_LINEAGE_LIMIT),
-            minimum=1,
-            maximum=MAX_LINEAGE_LIMIT,
-            field_name="limit",
-        )
-
-        if mode == "upstream":
-            if ws_name is not None and not graph_names:
-                trace = self._client.lineage.upstream_workspace(
-                    ws_name,
-                    reference,
-                    lineages=lineage_names,
-                    max_hops=max_hops_val,
-                )
-            else:
-                trace = self._client.lineage.upstream(
-                    reference,
-                    lineages=lineage_names,
-                    graphs=graph_names,
-                    max_hops=max_hops_val,
-                )
-            trace_dict = trace.to_dict()
-            all_hops = trace_dict["hops"]
-            all_origins = trace_dict["origins"]
-            assert isinstance(all_hops, list) and isinstance(all_origins, list)
-            omitted_hops = max(0, len(all_hops) - limit_val)
-            omitted_origins = max(0, len(all_origins) - limit_val)
-            truncated = bool(
-                trace.truncated
-                or limit_clamped
-                or omitted_hops > 0
-                or omitted_origins > 0
-            )
-            capped_hops = all_hops[:limit_val]
-            capped_origins = all_origins[:limit_val]
-            trace_dict["hops"] = capped_hops
-            trace_dict["origins"] = capped_origins
-            trace_dict["truncated"] = truncated
-            return {
-                "status": "ok",
-                "mode": "upstream",
-                "lineages": list(lineage_names),
-                "graphs": list(graph_names),
-                "limit": limit_val,
-                "returned_hops": len(capped_hops),
-                "total_hops": len(all_hops),
-                "omitted_hops": omitted_hops,
-                "omitted_origins": omitted_origins,
-                "truncated": truncated,
-                "trace": trace_dict,
-            }
-
-        # mode == "downstream": forward BFS over scope- and alias-aware lineage table edges
-        resolved_graphs = graph_names
-        if ws_name is not None and not resolved_graphs:
-            resolved_graphs = self._client.workspace.scope(ws_name).graph_names
-        return self._trace_downstream(
-            reference=reference,
-            lineage_names=lineage_names,
-            graph_names=resolved_graphs,
-            max_hops=max_hops_val,
-            limit=limit_val,
-            limit_clamped=limit_clamped,
-        )
-
-    def _validate_catalog_graphs(self, graph_names: tuple[str, ...]) -> None:
-        if not graph_names:
-            return
-        known_graphs = set(self._client.graph.list())
-        known_lineages = set(self._client.lineage.list())
-        for name in graph_names:
-            if name in known_graphs:
-                continue
-            if name in known_lineages:
+        direction = str(args.get("direction") or "up").strip().lower()
+        references = _string_tuple_arg(args.get("references"), "references")
+        if references:
+            if args.get("reference") is not None:
                 raise McpFailure(
-                    "invalid_graph_argument",
-                    f"`{name}` is a lineage document, not a catalog graph.",
-                    hint=(
-                        f"Move `{name}` from `graphs` to `lineages`. "
-                        f"Available catalog graphs: {', '.join(sorted(known_graphs)) or '(none)'}."
-                    ),
-                    details={
-                        "invalid_graph": name,
-                        "available_graphs": sorted(known_graphs),
-                        "available_lineages": sorted(known_lineages),
-                    },
+                    "invalid_argument",
+                    "Pass either `reference` (one trace) or `references` (a batch), not both.",
+                    retryable=True,
                 )
-            raise McpFailure(
-                "graph_not_found",
-                f"Unknown catalog graph in `graphs`: `{name}`.",
-                hint=f"Available catalog graphs: {', '.join(sorted(known_graphs)) or '(none)'}.",
-                details={"available_graphs": sorted(known_graphs)},
+            _require_compact(args, "a batch")
+            payload = self._client.lineage.batch_compact(
+                references, **sources, direction=direction, max_hops=max_hops_val,
             )
+            return {"status": "ok", "mode": "batch", **payload}
 
-    def _trace_downstream(
-        self,
-        *,
-        reference: str,
-        lineage_names: tuple[str, ...],
-        graph_names: tuple[str, ...],
-        max_hops: int,
-        limit: int,
-        limit_clamped: bool,
-    ) -> dict[str, Any]:
-        alias_map = self._build_catalog_alias_map(graph_names)
-        needle = reference.strip().casefold()
-        needle_canonical = alias_map.get(needle)
-        adjacency: dict[tuple[str, ...], list[dict[str, Any]]] = {}
-        canonical_names: dict[tuple[str, ...], str] = {}
-        for lineage_name in lineage_names:
-            for table_item in self._client.lineage.tables(lineage_name):
-                src = table_item.source
-                target = table_item.target
-                src_key = _scoped_downstream_key(
-                    lineage_name, table_item.via_definition, src, alias_map
-                )
-                target_key = _scoped_downstream_key(
-                    lineage_name, table_item.via_definition, target, alias_map
-                )
-                canonical_names.setdefault(src_key, src)
-                canonical_names.setdefault(target_key, target)
-                adjacency.setdefault(src_key, []).append(
-                    {
-                        "lineage": lineage_name,
-                        "source": src,
-                        "target": target,
-                        "target_key": target_key,
-                        "role": table_item.role,
-                        "via_definition": table_item.via_definition,
-                        "state": table_item.state,
-                        "via": list(table_item.via),
-                    }
-                )
-
-        start_keys = [
-            key
-            for key in adjacency
-            if _downstream_key_matches(key, needle, needle_canonical)
-        ]
-        if not start_keys:
-            return {
-                "status": "ok",
-                "mode": "downstream",
-                "reference": reference,
-                "lineages": list(lineage_names),
-                "hops": [],
-                "terminals": [],
-                "returned_count": 0,
-                "total_count": 0,
-                "truncated": False,
-            }
-
-        visited_nodes: set[tuple[str, ...]] = set(start_keys)
-        visited_edges: set[tuple[str, tuple[str, ...], tuple[str, ...]]] = set()
-        queue: deque[tuple[tuple[str, ...], int]] = deque((key, 0) for key in start_keys)
-        hops: list[dict[str, Any]] = []
-        terminals: set[str] = set()
-        truncated = limit_clamped
-
-        while queue:
-            current_key, depth = queue.popleft()
-            outgoing = adjacency.get(current_key, [])
-            if not outgoing:
-                terminals.add(canonical_names.get(current_key, current_key[-1]))
-                continue
-            if depth >= max_hops:
-                truncated = True
-                terminals.add(canonical_names.get(current_key, current_key[-1]))
-                continue
-            for edge in outgoing:
-                next_key: tuple[str, ...] = edge["target_key"]
-                edge_sig = (edge["lineage"], current_key, next_key)
-                if edge_sig in visited_edges:
-                    continue
-                visited_edges.add(edge_sig)
-                if len(hops) >= limit:
-                    truncated = True
-                    continue
-                hop_payload = {k: v for k, v in edge.items() if k != "target_key"}
-                hops.append({"depth": depth + 1, **hop_payload})
-                if next_key not in visited_nodes:
-                    visited_nodes.add(next_key)
-                    queue.append((next_key, depth + 1))
-
-        return {
-            "status": "ok",
-            "mode": "downstream",
-            "reference": reference,
-            "lineages": list(lineage_names),
-            "hops": hops,
-            "terminals": sorted(terminals),
-            "returned_count": len(hops),
-            "total_count": len(hops),
-            "truncated": truncated,
-        }
-
-    def _build_catalog_alias_map(self, graph_names: tuple[str, ...]) -> dict[str, str]:
-        """Map qualified & unqualified catalog spellings to canonical graph object IDs."""
-        alias_candidates: dict[str, set[str]] = {}
-        for graph_name in graph_names:
-            doc = self._client.graph.load(graph_name)
-            catalog = doc.catalog.strip().casefold()
-            for node in doc.nodes:
-                if node.type not in {"table", "view"}:
-                    continue
-                canonical = f"{graph_name}:{node.id}"
-                label = node.label.strip().casefold()
-                spellings = {label, node.id.strip().casefold()}
-                if catalog and not label.startswith(f"{catalog}."):
-                    spellings.add(f"{catalog}.{label}")
-                for spelling in spellings:
-                    alias_candidates.setdefault(spelling, set()).add(canonical)
-        return {
-            spelling: next(iter(targets))
-            for spelling, targets in alias_candidates.items()
-            if len(targets) == 1
-        }
+        reference = _require_non_empty_str(args.get("reference"), "reference")
+        view, budget, clamped_to = _view_and_budget(args)
+        if view == "full":
+            resolved = self._client.lineage.resolve_sources(**sources)
+            trace = self._client.lineage.trace(
+                reference,
+                lineages=resolved.lineage_names,
+                graphs=resolved.graph_names,
+                direction=direction,
+                max_hops=max_hops_val,
+            )
+            return {"status": "ok", **trace.to_dict(), "resolution": resolved.to_dict()}
+        payload = self._client.lineage.trace_compact(
+            reference, **sources, direction=direction, max_hops=max_hops_val, **budget,
+        )
+        return _compact_envelope(payload, clamped_to)
 
     # ------------------------------------------------------------------
     # Tool 7: tarel_focus
@@ -1019,10 +849,14 @@ class TarelMcpDispatcher:
         action: str = "list",
         name: str | None = None,
         limit: int = DEFAULT_FOCUS_LIMIT,
+        view: str = "compact",
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> dict[str, Any]:
         return self._execute(
             "tarel_focus",
-            {"action": action, "name": name, "limit": limit},
+            {"action": action, "name": name, "limit": limit, "view": view,
+             "budget_tokens": budget_tokens, "cursor": cursor},
             self._handle_focus,
         )
 
@@ -1064,30 +898,14 @@ class TarelMcpDispatcher:
             }
 
         focus_name = _require_non_empty_str(args.get("name"), "name")
-        doc = self._client.focus.load(focus_name)
-        members = doc.members[:limit_val]
-        hops = doc.hops[:limit_val]
-        truncated = (
-            doc.truncated
-            or len(doc.members) > limit_val
-            or len(doc.hops) > limit_val
-            or limit_clamped
-        )
-        return {
-            "status": "ok",
-            "action": "show",
-            "name": doc.name,
-            "seed": doc.seed,
-            "seed_id": doc.seed_id,
-            "sources": [src.to_dict() for src in doc.sources],
-            "total_members": len(doc.members),
-            "total_hops": len(doc.hops),
-            "total_count": len(doc.members),
-            "truncated": truncated,
-            "members": [member.to_dict() for member in members],
-            "hops": [hop.to_dict() for hop in hops],
-            "warnings": list(doc.warnings),
-        }
+        view, budget, clamped_to = _view_and_budget(args)
+        if view == "full":
+            return {
+                "status": "ok", "action": "show",
+                **self._client.focus.load(focus_name).to_dict(),
+            }
+        payload = self._client.focus.show_compact(focus_name, **budget)
+        return {"action": "show", **_compact_envelope(payload, clamped_to)}
 
     # ------------------------------------------------------------------
     # Tool 8: tarel_annotate_draft (meta-write profile only)
@@ -1345,29 +1163,49 @@ def _trim_asset_to_budget(asset_dict: dict[str, Any], max_chars: int) -> dict[st
     return trimmed
 
 
-def _scoped_downstream_key(
-    lineage_name: str,
-    via_definition: str,
-    reference: str,
-    alias_map: dict[str, str],
-) -> tuple[str, ...]:
-    """Keep temporary tables scoped and resolve catalog aliases for persistent tables."""
-    cleaned = reference.strip().casefold()
-    scope = temporary_scope(reference)
-    if scope is not None:
-        return ("temp", lineage_name, via_definition, scope, cleaned)
-    canonical = alias_map.get(cleaned)
-    if canonical is not None:
-        return ("catalog", canonical)
-    return ("persistent", cleaned)
+def _view_and_budget(args: dict[str, Any]) -> tuple[str, dict[str, Any], int | None]:
+    """``view`` plus the ``budget_tokens``/``cursor`` keywords for a compact read.
+
+    A compact read always carries a budget (``DEFAULT_BUDGET_TOKENS`` unless given, at most
+    ``MAX_BUDGET_TOKENS``); the full view takes none, exactly as the CLI refuses one there.
+    The third value is the budget a larger request was clamped to, else ``None``.
+    """
+    view = str(args.get("view") or "compact").strip().lower()
+    if view not in VALID_VIEWS:
+        raise McpFailure(
+            "invalid_view", f"Unsupported view: {view!r}.",
+            hint="Use view='compact' (default) or view='full'.", retryable=True,
+        )
+    raw_budget, cursor = args.get("budget_tokens"), _optional_str(args.get("cursor"))
+    if view == "full":
+        if raw_budget is not None or cursor is not None:
+            raise McpFailure(
+                "invalid_budget_option",
+                "`budget_tokens` and `cursor` page the compact view.",
+                hint="Drop them, or use view='compact'.", retryable=True,
+            )
+        return view, {}, None
+    budget, clamped = clamp_int(
+        DEFAULT_BUDGET_TOKENS if raw_budget is None else raw_budget,
+        minimum=MIN_BUDGET_TOKENS,
+        maximum=MAX_BUDGET_TOKENS,
+        field_name="budget_tokens",
+    )
+    return view, {"budget_tokens": budget, "cursor": cursor}, budget if clamped else None
 
 
-def _downstream_key_matches(
-    key: tuple[str, ...],
-    needle: str,
-    needle_canonical: str | None,
-) -> bool:
-    if key[0] == "catalog" and needle_canonical is not None and key[1] == needle_canonical:
-        return True
-    name = key[-1]
-    return name == needle or name.endswith(f".{needle}") or needle.endswith(f".{name}")
+def _require_compact(args: dict[str, Any], what: str) -> None:
+    if args.get("view") not in (None, "compact") or args.get("budget_tokens") is not None:
+        raise McpFailure(
+            "invalid_budget_option",
+            f"{what[0].upper()}{what[1:]} has only its compact chain view and no budget.",
+            hint="Drop `view` and `budget_tokens`.", retryable=True,
+        )
+
+
+def _compact_envelope(payload: dict[str, object], clamped_to: int | None) -> dict[str, Any]:
+    """``{"status": "ok"}`` plus exactly the CLI's compact JSON payload."""
+    envelope: dict[str, Any] = {"status": "ok", **payload}
+    if clamped_to is not None:
+        envelope["budget_clamped_to"] = clamped_to
+    return envelope

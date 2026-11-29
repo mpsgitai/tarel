@@ -14,6 +14,7 @@ from tarel.cli._args import (
 from tarel.cli._output import print_json, render_compact
 from tarel.cli._pretty_catalog import render_graph_header, render_graph_objects, render_slice
 from tarel.graph.reads import (
+    compact_slice_use_case,
     graph_freshness_use_case,
     graph_header_use_case,
     graph_objects_use_case,
@@ -71,16 +72,10 @@ def dispatch(args: argparse.Namespace) -> int | None:
         )
     elif command == "slice":
         budget = budget_options(args)
-        result = graph_slice_use_case(
-            args.name,
-            tuple(args.object_ids),
-            namespace=args.namespace,
-            expected_revision=args.revision,
-            include_containment=args.include_containment,
-        )
         if args.view == "compact" or args.format == "pretty":
-            compact = result.to_compact_dict(
-                freshness=graph_freshness_use_case((args.name,)), **budget,
+            compact = compact_slice_use_case(
+                args.name, tuple(args.object_ids), namespace=args.namespace,
+                expected_revision=args.revision, **budget,
             )
             if args.format == "pretty":
                 render_slice(compact)
@@ -89,6 +84,13 @@ def dispatch(args: argparse.Namespace) -> int | None:
             else:
                 _render_compact_slice(compact)
             return 0
+        result = graph_slice_use_case(
+            args.name,
+            tuple(args.object_ids),
+            namespace=args.namespace,
+            expected_revision=args.revision,
+            include_containment=args.include_containment,
+        )
     else:
         return None
     if args.format == "json":
