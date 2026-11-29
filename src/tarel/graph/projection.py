@@ -148,7 +148,11 @@ def _strip_descriptions(payload: dict[str, object]) -> None:
 
 
 def _prune(payload: dict[str, object]) -> None:
-    """Keep the edges between objects (and their fields) that are still on the page."""
+    """Keep every edge that touches an object (or field) on this page.
+
+    An edge to an object on another page stays, with that object's stable id, so following all
+    cursors returns every relationship at least once.
+    """
     kept = {
         str(owner["id"])
         for item in rows(payload, "objects")
@@ -157,7 +161,7 @@ def _prune(payload: dict[str, object]) -> None:
     }
     payload["edges"] = [
         edge for edge in rows(payload, "edges")
-        if str(edge.get("from")) in kept and str(edge.get("to")) in kept
+        if str(edge.get("from")) in kept or str(edge.get("to")) in kept
     ]
 
 

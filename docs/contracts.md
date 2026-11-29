@@ -1620,8 +1620,10 @@ least 64), TAREL drops detail in a fixed order until it fits:
 1. `evidence`: edge `ev` and `files`/`files_root` (lineage), hit `fields` and `why` (search);
 2. `descriptions`: node `desc`/`desc_kind`, annotation `description`, hit `desc`;
 3. `items`: the last rows of `edges`, `objects` or `hits` (the deepest edges, the lowest-ranked
-   hits). Nodes, cycles, origins, impacts, files and slice edges that the kept rows no longer
-   name are left out; `summary` still describes the whole answer.
+   hits). Nodes, cycles, origins, impacts and files that the kept rows no longer name are left
+   out; `summary` still describes the whole answer. A slice page keeps every edge that touches
+   one of its objects, so an edge to an object on another page appears with that object's id
+   and every relationship is returned at least once.
 
 Every budgeted page adds `budget: {"tokens", "estimated", "dropped", "offset", "kept", "total"}`.
 When anything was dropped, `truncated` is `true` and `truncated_reason` is `"budget"`. When rows

@@ -94,13 +94,14 @@ def budget_options(args: argparse.Namespace) -> dict[str, Any]:
     """The budget keywords for ``to_compact_dict``; refused where no compact JSON is printed."""
     if args.budget_tokens is None and args.cursor is None:
         return {}
-    if args.format == "pretty" or getattr(args, "view", "compact") != "compact":
+    if args.format != "json" or getattr(args, "view", "compact") != "compact":
         from tarel.budget import BudgetFailure
 
         raise BudgetFailure(
             "invalid_budget_option",
-            "--budget-tokens and --cursor page the compact view, which this call does not print.",
-            hint="Add --view compact (and --format json), or drop --budget-tokens and --cursor.",
+            "--budget-tokens and --cursor page the compact JSON view, which this call does not "
+            "print.",
+            hint="Add --format json (and --view compact), or drop --budget-tokens and --cursor.",
             retryable=True,
         )
     return {"budget_tokens": args.budget_tokens, "cursor": args.cursor}

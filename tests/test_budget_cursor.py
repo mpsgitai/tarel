@@ -238,6 +238,8 @@ class BudgetCliTests(_State):
             ("lineage", "upstream", "Demo.mart.Sales", "--budget-tokens", "500"),
             ("lineage", "trace", "Demo.mart.Sales", "--budget-tokens", "500", "--format",
              "pretty"),
+            ("lineage", "trace", "Demo.mart.Sales", "--budget-tokens", "500", "--format", "text"),
+            ("search", "demo", "sales", "--view", "compact", "--budget-tokens", "500"),
         ):
             with self.subTest(arguments=arguments):
                 code, _output, errors = self.cli(*arguments)
@@ -258,6 +260,30 @@ class BudgetCliTests(_State):
                                                 "--format", "json")
                 self.assertEqual(code, 0, errors)
                 self.assertEqual(json.loads(output)["budget"]["tokens"], 5000)
+
+
+class SliceEdgeTests(TestCase):
+    def test_edges_to_objects_on_other_pages_are_kept(self) -> None:
+        from tarel.graph.projection import SLICE_BUDGET
+
+        payload = {
+            "edges": [{"from": "f:a.id", "rel": "references", "to": "f:b.a_id"}],
+            "objects": [
+                {"id": "o:a", "fields": [{"id": "f:a.id", "label": "id"}], "label": "x.a"},
+                {"id": "o:b", "fields": [{"id": "f:b.a_id", "label": "a_id"}], "label": "x.b"},
+            ],
+            "truncated": False,
+        }
+        payload["objects"][0]["label"] = "x." + "a" * 300
+        payload["objects"][1]["label"] = "x." + "b" * 300
+        one = 200  # one object with its page overhead fits, two do not
+
+        pages = [apply_budget(payload, SLICE_BUDGET, budget_tokens=one)]
+        pages.append(apply_budget(payload, SLICE_BUDGET, budget_tokens=one,
+                                  cursor=pages[0]["next"]["cursor"]))
+
+        self.assertEqual([page["budget"]["kept"] for page in pages], [1, 1])
+        self.assertTrue(all(page["edges"] == payload["edges"] for page in pages))
 
 
 class CandidateTests(_State):
