@@ -272,6 +272,21 @@ Crash-safe replacement of state files.
 - **Uses:** `tarel.file_lock`
 - **Used by:** `tarel.demo`, `tarel.discovery.store`, `tarel.entity_resolution.store`, `tarel.focus.store`, `tarel.graph.change_store`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.store`, `tarel.lineage.change_store`, `tarel.lineage.store`, `tarel.logical_joins.store`, `tarel.object_bindings.application`, `tarel.object_families.proposals`, `tarel.object_families.store`, `tarel.reference_mapping.store`, `tarel.retrieval.settings`, `tarel.semantic_concepts.store`, `tarel.semantics.store`, `tarel.sources.store`, `tarel.sync.store`, `tarel.topology.store`, `tarel.workspaces.store`
 
+### `src/tarel/budget.py`
+
+Token budgets for compact payloads, with a stateless cursor for the rest.
+
+- **Input:** parameters `budget_tokens: int | None`, `cursor: str | None`, `offset: int`, `payload: Mapping[str, object]`, `payload: object`, `revision: str`, `shape: BudgetShape`
+- **Processing:**
+    - `BudgetFailure`: Raised when a budget or cursor cannot be applied.
+    - `BudgetShape`: Where one kind of compact payload keeps its rows and its optional detail.
+    - `estimate_tokens`: A deterministic estimate: four characters of minified JSON per token.
+    - `apply_budget`: Fit ``payload`` into ``budget_tokens`` and/or continue at ``cursor`` (see module doc).
+    - `encode_cursor`: encode cursor; returns `str`.
+- **Output:** returns `Payload`, `int`, `str`
+- **Uses:** `tarel.errors`
+- **Used by:** `tarel.cli._args`, `tarel.focus.contracts`, `tarel.focus.projection`, `tarel.graph.projection`, `tarel.graph.selective`, `tarel.lineage.directions`, `tarel.lineage.projection`, `tarel.lineage.traversal`, `tarel.retrieval.projection`, `tarel.search`
+
 ### `src/tarel/bundle/__init__.py`
 
 Offline install bundles: TAREL, chosen hub packages, and their wheels for one target machine.
@@ -413,11 +428,13 @@ The ``tarel`` command line.
 
 Argument groups shared by several command groups.
 
-- **Input:** parameters `args: argparse.Namespace`, `default: str`, `name: str`, `parser: argparse.ArgumentParser`, `pretty: bool`, `references: tuple[str, ...]`
+- **Input:** parameters `args: argparse.Namespace`, `compact: str | None`, `default: str`, `name: str`, `parser: argparse.ArgumentParser`, `pretty: bool`, `references: tuple[str, ...]`
 - **Processing:**
     - `add_annotation_knowledge_arguments`: add annotation knowledge arguments; returns `None`.
     - `add_annotation_state_arguments`: add annotation state arguments; returns `None`.
     - `add_format_argument`: ``--format text|json`` (``|pretty`` where a human layout exists). Calls `preferred_format`.
+    - `add_budget_arguments`: ``--budget-tokens N`` and ``--cursor TOKEN`` for a compact JSON view.
+    - `budget_options`: The budget keywords for ``to_compact_dict``; refused where no compact JSON is printed.
     - `add_view_argument`: ``--view full|compact``; ``full`` stays the default so existing callers see no change.
     - `add_logical_hint_arguments`: add logical hint arguments; returns `None`.
     - `add_refresh_annotation_arguments`: add refresh annotation arguments; returns `None`.
@@ -425,8 +442,8 @@ Argument groups shared by several command groups.
     - `add_workspace_retrieval_scope_arguments`: add workspace retrieval scope arguments; returns `None`.
     - `graph_scope_object_ids`: graph scope object ids; returns `tuple[str, ...]`. Raises `SearchFailure`.
     - `require_graph_or_workspace`: Exactly one of the positional graph name and ``--workspace NAME``. Raises `WorkspaceFailure`.
-- **Output:** returns `tuple[str, ...]`
-- **Uses:** `tarel.cli._terminal`, `tarel.knowledge.contracts`, `tarel.search`, `tarel.workspaces.contracts`
+- **Output:** returns `dict[str, Any]`, `tuple[str, ...]`
+- **Uses:** `tarel.budget`, `tarel.cli._terminal`, `tarel.knowledge.contracts`, `tarel.search`, `tarel.workspaces.contracts`
 - **Used by:** `tarel.cli.annotation`, `tarel.cli.binding`, `tarel.cli.bundle`, `tarel.cli.concept`, `tarel.cli.connector`, `tarel.cli.context`, `tarel.cli.context_expand`, `tarel.cli.demo`, `tarel.cli.discovery`, `tarel.cli.entity`, `tarel.cli.family`, `tarel.cli.family_proposals`, `tarel.cli.focus`, `tarel.cli.graph`, `tarel.cli.graph_reads`, `tarel.cli.grounding`, `tarel.cli.hub`, `tarel.cli.index`, `tarel.cli.knowledge`, `tarel.cli.lineage`, `tarel.cli.lineage_trace`, `tarel.cli.logical_join`, `tarel.cli.mcp`, `tarel.cli.model`, `tarel.cli.package`, `tarel.cli.provider`, `tarel.cli.reference_mapping`, `tarel.cli.relationship`, `tarel.cli.retrieval`, `tarel.cli.search`, `tarel.cli.semantic`, `tarel.cli.source`, `tarel.cli.sync`, `tarel.cli.topology`, `tarel.cli.ui`, `tarel.cli.workspace`
 
 ### `src/tarel/cli/_bundle_dialog.py`
@@ -726,10 +743,10 @@ Small opt-in CLI adapters for the metadata-only family proposal runner.
 
 - **Input:** parameters `args: argparse.Namespace`, `subcommands: Subcommands`
 - **Processing:**
-    - `register`: Add the `focus` command group to the top-level parser. Calls `add_format_argument`, `add_view_argument`.
+    - `register`: Add the `focus` command group to the top-level parser. Calls `add_format_argument`, `add_view_argument`, `add_budget_arguments`.
     - `dispatch`: Run a parsed `focus` command; return ``None`` for other commands.
     - `_run_build`: build; returns `int`. Calls `build_focus_use_case`.
-    - `_run_show`: show; returns `int`. Calls `load_focus_use_case`, `render_focus`, `render_compact`, `graph_freshness_use_case`.
+    - `_run_show`: show; returns `int`. Calls `budget_options`, `load_focus_use_case`, `render_focus`, `render_compact`, `graph_freshness_use_case`.
     - `_run_list`: list; returns `int`. Calls `list_focuses_use_case`, `print_json`.
 - **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
 - **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.cli._pretty_lineage`, `tarel.focus.application`, `tarel.focus.contracts`, `tarel.graph.reads`
@@ -757,7 +774,7 @@ CLI adapter for optional lazy graph reads; JSON output includes actual read stat
 
 - **Input:** parameters `args: argparse.Namespace`, `commands: Subcommands`
 - **Processing:**
-    - `register`: Add the selective read subcommands to `tarel graph`. Calls `add_format_argument`, `add_view_argument`.
+    - `register`: Add the selective read subcommands to `tarel graph`. Calls `add_format_argument`, `add_view_argument`, `add_budget_arguments`.
     - `dispatch`: Run a selective graph read; return ``None`` for other commands. Calls `graph_header_use_case`, `print_json`, `rebuild_graph_index_use_case`, `render_graph_header`, `graph_objects_use_case`, `graph_freshness_use_case` ….
 - **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
 - **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.cli._pretty_catalog`, `tarel.graph.reads`, `tarel.graph.selective`
@@ -842,11 +859,11 @@ Thin command-line adapter for write-centred static lineage.
 
 - **Input:** parameters `args: argparse.Namespace`, `commands: Subcommands`
 - **Processing:**
-    - `register`: Add the lineage read commands to `tarel lineage`. Calls `add_format_argument`, `add_view_argument`.
+    - `register`: Add the lineage read commands to `tarel lineage`. Calls `add_format_argument`, `add_view_argument`, `add_budget_arguments`.
     - `dispatch`: Run a parsed lineage read command; return ``None`` for other commands.
     - `_run_find`: find; returns `int`. Calls `find_lineage_references_use_case`.
-    - `_run_upstream`: upstream; returns `int`. Calls `trace_upstream_use_case`, `graph_freshness_use_case`, `graph_names`, `trace_references`.
-    - `_run_trace`: trace; returns `int`. Calls `trace_lineage_use_case`, `print_json`, `graph_freshness_use_case`, `graph_names`, `trace_references`.
+    - `_run_upstream`: upstream; returns `int`. Calls `budget_options`, `trace_upstream_use_case`, `graph_freshness_use_case`, `graph_names`, `trace_references`.
+    - `_run_trace`: trace; returns `int`. Calls `budget_options`, `trace_lineage_use_case`, `print_json`, `graph_freshness_use_case`, `graph_names`, `trace_references`.
     - `_run_downstream`: downstream; returns `int`.
     - `_run_batch`: batch; returns `int`. Calls `trace_lineage_batch_use_case`, `compact_batch_dict`, `render_compact`, `render_batch`, `graph_freshness_use_case`, `graph_names` ….
 - **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
@@ -964,8 +981,8 @@ Thin CLI over shared retrieval configuration and model discovery.
 
 - **Input:** parameters `args: argparse.Namespace`, `subcommands: Subcommands`
 - **Processing:**
-    - `register`: Add the `search` command group to the top-level parser. Calls `add_workspace_retrieval_scope_arguments`, `add_annotation_state_arguments`, `add_format_argument`.
-    - `dispatch`: Run a parsed `search` command; return ``None`` for other commands. Calls `require_graph_or_workspace`, `SearchFilters`, `search_workspace_use_case`, `search_graph_use_case`, `graph_scope_object_ids`; raises `SearchFailure`.
+    - `register`: Add the `search` command group to the top-level parser. Calls `add_workspace_retrieval_scope_arguments`, `add_annotation_state_arguments`, `add_view_argument`, `add_budget_arguments`, `add_format_argument`.
+    - `dispatch`: Run a parsed `search` command; return ``None`` for other commands. Calls `require_graph_or_workspace`, `budget_options`, `SearchFilters`, `search_workspace_use_case`, `search_graph_use_case`, `render_compact` …; raises `SearchFailure`.
 - **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
 - **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.cli._pretty_catalog`, `tarel.retrieval.search_application`, `tarel.search`
 
@@ -1068,16 +1085,18 @@ Thin CLI adapter for graph-bound logical-topology overlays.
 
 Pure helpers shared by every compact projection (lineage, focus, graph slices).
 
-- **Input:** parameters `edges: Iterable[tuple[str, str]]`, `edges: list[dict[str, object]]`, `hops: Iterable[_Hop]`, `ids: Iterable[str]`, `mapping: Mapping[str, object]`, `nodes: Iterable[str]`, `payload: dict[str, object]`
+- **Input:** parameters `edges: Iterable[tuple[str, str]]`, `edges: list[dict[str, object]]`, `hops: Iterable[_Hop]`, `ids: Iterable[str]`, `key: str`, `mapping: Mapping[str, object]`, `nodes: Iterable[str]`, `payload: Mapping[str, object]`, `payload: dict[str, object]`
 - **Processing:**
     - `omit_empty`: Drop ``None``, empty strings and empty collections; keep ``False`` and ``0``.
     - `finish_compact`: Sort a compact payload's keys and drop its empty optional sections.
     - `claim_states`: Review states of lineage claims; ``field_of`` is graph structure, always "observed".
     - `collapse_cycles`: Replace the edges inside each strongly connected component by one ``cycles`` entry.
+    - `rows`: The dict rows of ``payload[key]``, or none when it is missing or not a list.
+    - `prune_to_edges`: After edges were cut: keep only the nodes, cycles, origins and impacts they still name.
     - `unique_keys`: Map each id to the first candidate label that no other id shares, else to the id itself.
     - `tarjan_sccs`: Strongly connected components with more than one member, each sorted, in sorted order.
-- **Output:** returns `dict[str, object]`, `dict[str, str]`, `list[tuple[str, ...]]`, `set[str]`, `tuple[list[dict[str, object]], list[dict[str, object]]]`
-- **Used by:** `tarel.focus.projection`, `tarel.graph.projection`, `tarel.lineage.projection`, `tarel.workspaces.overview`
+- **Output:** returns `dict[str, object]`, `dict[str, str]`, `list[dict[str, object]]`, `list[tuple[str, ...]]`, `set[str]`, `tuple[list[dict[str, object]], list[dict[str, object]]]`
+- **Used by:** `tarel.focus.projection`, `tarel.graph.projection`, `tarel.lineage.projection`, `tarel.retrieval.projection`, `tarel.workspaces.overview`
 
 ### `src/tarel/connectors/__init__.py`
 
@@ -2020,7 +2039,7 @@ The exception hierarchy shared by every TAREL package.
     - `unknown_name_error`: A retryable "name not found" failure that previews the names that would be accepted.
     - `name_preview`: At most five accepted names: close spellings of ``value`` first, then sorted order.
 - **Output:** returns `ErrorT`, `dict[str, object]`, `list[str]`
-- **Used by:** `tarel.agents`, `tarel.annotations.contracts`, `tarel.anomaly_signals`, `tarel.bundle.contracts`, `tarel.cli`, `tarel.cli._pretty`, `tarel.connectors.contracts`, `tarel.context.compiler`, `tarel.demo`, `tarel.discovery.contracts`, `tarel.discovery.coverage`, `tarel.discovery.identity`, `tarel.entity_resolution.contracts`, `tarel.expansion.contracts`, `tarel.focus.contracts`, `tarel.focus.store`, `tarel.graph.application`, `tarel.graph.contracts`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.hub.contracts`, `tarel.knowledge.contracts`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.store`, `tarel.lineage.trace_application`, `tarel.logical_joins.contracts`, `tarel.mcp.contracts`, `tarel.object_bindings.contracts`, `tarel.object_families.contracts`, `tarel.packages.contracts`, `tarel.providers.contracts`, `tarel.reference_mapping.contracts`, `tarel.relationships.core`, `tarel.retrieval.contracts`, `tarel.search`, `tarel.semantic_concepts.contracts`, `tarel.semantics.contracts`, `tarel.sources.contracts`, `tarel.sync.application`, `tarel.sync.contracts`, `tarel.sync.inbox`, `tarel.topology.contracts`, `tarel.topology.endpoint_contracts`, `tarel.ui.contracts`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.workspaces.contracts`, `tarel.workspaces.overview`, `tarel.workspaces.store`
+- **Used by:** `tarel.agents`, `tarel.annotations.contracts`, `tarel.anomaly_signals`, `tarel.budget`, `tarel.bundle.contracts`, `tarel.cli`, `tarel.cli._pretty`, `tarel.connectors.contracts`, `tarel.context.compiler`, `tarel.demo`, `tarel.discovery.contracts`, `tarel.discovery.coverage`, `tarel.discovery.identity`, `tarel.entity_resolution.contracts`, `tarel.expansion.contracts`, `tarel.focus.contracts`, `tarel.focus.store`, `tarel.graph.application`, `tarel.graph.contracts`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.hub.contracts`, `tarel.knowledge.contracts`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.store`, `tarel.lineage.trace_application`, `tarel.logical_joins.contracts`, `tarel.mcp.contracts`, `tarel.object_bindings.contracts`, `tarel.object_families.contracts`, `tarel.packages.contracts`, `tarel.providers.contracts`, `tarel.reference_mapping.contracts`, `tarel.relationships.core`, `tarel.retrieval.contracts`, `tarel.search`, `tarel.semantic_concepts.contracts`, `tarel.semantics.contracts`, `tarel.sources.contracts`, `tarel.sync.application`, `tarel.sync.contracts`, `tarel.sync.inbox`, `tarel.topology.contracts`, `tarel.topology.endpoint_contracts`, `tarel.ui.contracts`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.workspaces.contracts`, `tarel.workspaces.overview`, `tarel.workspaces.store`
 
 ### `src/tarel/expansion/__init__.py`
 
@@ -2122,7 +2141,7 @@ Focus use cases: build, load and list lineage-anchored working sets.
 
 Dependency-free contracts for reproducible demand-driven focus snapshots.
 
-- **Input:** parameters `data: dict[str, Any]`, `document: FocusDocument`, `freshness: dict[str, object] | None`, `include_revision: bool`, `item: FocusHop`, `item: FocusMember`
+- **Input:** parameters `budget_tokens: int | None`, `cursor: str | None`, `data: dict[str, Any]`, `document: FocusDocument`, `freshness: dict[str, object] | None`, `include_revision: bool`, `item: FocusHop`, `item: FocusMember`
 - **Processing:**
     - `FocusFailure`: Raised when a focus operation is rejected.
     - `FocusSource`: record with fields kind, name, revision.
@@ -2134,13 +2153,13 @@ Dependency-free contracts for reproducible demand-driven focus snapshots.
     - `FocusDocument`: record with fields name, seed, seed_id, max_hops, states, sources, members, hops ….
     - `FocusDocument.revision`: revision; returns `str`.
     - `FocusDocument.to_dict`: to dict; returns `dict[str, object]`.
-    - `FocusDocument.to_compact_dict`: Readable keys, merged edges, no self-loops; see :mod:`tarel.focus.projection`. Calls `compact_focus_dict`.
+    - `FocusDocument.to_compact_dict`: Readable keys, merged edges, no self-loops; see :mod:`tarel.focus.projection`. Calls `apply_budget`, `compact_focus_dict`.
     - `FocusDocument.from_dict`: from dict; returns `FocusDocument`.
     - `validate_focus`: validate focus; returns `None`.
     - `focus_member_key`: focus member key; returns `tuple[int, str, str]`.
     - `focus_hop_key`: focus hop key; returns `tuple[int, str, str, str, str]`.
 - **Output:** returns `FocusDocument`, `dict[str, object]`, `dict[str, str]`, `str`, `tuple[int, str, str, str, str]`, `tuple[int, str, str]`
-- **Uses:** `tarel.errors`, `tarel.focus.projection`
+- **Uses:** `tarel.budget`, `tarel.errors`, `tarel.focus.projection`
 - **Used by:** `tarel.cli.focus`, `tarel.focus`, `tarel.focus.application`, `tarel.focus.core`, `tarel.focus.projection`, `tarel.focus.store`, `tarel.packages.application`, `tarel.relationships.application`, `tarel.sdk.focus`, `tarel.ui.backend`, `tarel.ui.payloads.families`, `tarel.ui.payloads.focus`, `tarel.ui.payloads.graph`, `tarel.ui.server`
 
 ### `src/tarel/focus/core.py`
@@ -2166,7 +2185,7 @@ The compact projection of a focus snapshot: readable node keys, one row per real
 - **Processing:**
     - `compact_focus_dict`: The compact, deterministic projection of ``focus`` (see the module docstring). Calls `unique_keys`, `collapse_cycles`, `finish_compact`, `omit_empty`, `claim_states`.
 - **Output:** returns `dict[str, object]`
-- **Uses:** `tarel.compact`, `tarel.focus.contracts`
+- **Uses:** `tarel.budget`, `tarel.compact`, `tarel.focus.contracts`
 - **Used by:** `tarel.focus.contracts`
 
 ### `src/tarel/focus/store.py`
@@ -2322,7 +2341,7 @@ The compact projection of a graph slice: objects with their fields nested, no co
 - **Processing:**
     - `compact_slice_dict`: compact slice dict; returns `dict[str, object]`. Calls `omit_empty`.
 - **Output:** returns `dict[str, object]`
-- **Uses:** `tarel.compact`, `tarel.graph.contracts`, `tarel.graph.selective`
+- **Uses:** `tarel.budget`, `tarel.compact`, `tarel.graph.contracts`, `tarel.graph.selective`
 - **Used by:** `tarel.graph.selective`
 
 ### `src/tarel/graph/reads.py`
@@ -2378,14 +2397,14 @@ Deterministic revision identifiers for complete graph documents.
 
 Experimental, rebuildable selective reads of authoritative JSON graphs.
 
-- **Input:** parameters `expected_revision: str | None`, `freshness: dict[str, object] | None`, `include_containment: bool`, `include_fields: bool`, `limit: int`, `name: str`, `namespace: str | None`, `object_ids: tuple[str, ...] | None`, `object_ids: tuple[str, ...]`, `offset: int`, `store: FileGraphStore`; loads stored documents; opens database connections; reads files
+- **Input:** parameters `budget_tokens: int | None`, `cursor: str | None`, `expected_revision: str | None`, `freshness: dict[str, object] | None`, `include_containment: bool`, `include_fields: bool`, `limit: int`, `name: str`, `namespace: str | None`, `object_ids: tuple[str, ...] | None`, `object_ids: tuple[str, ...]`, `object_name: str` …; loads stored documents; opens database connections; reads files
 - **Processing:**
     - `GraphReadStats`: record with fields mode, full_document_read, loaded_node_count, loaded_edge_count.
     - `GraphReadStats.to_dict`: to dict; returns `dict[str, object]`.
     - `GraphHeader`: record with fields name, connector, source_type, catalog, dialect, contract_version, revision, physical_revision ….
     - `GraphHeader.to_dict`: to dict; returns `dict[str, object]`.
     - `GraphSlice`: record with fields header, graph, object_ids.
-    - `GraphSlice.to_compact_dict`: Objects with nested fields, no containment; see :mod:`tarel.graph.projection`. Calls `compact_slice_dict`.
+    - `GraphSlice.to_compact_dict`: Objects with nested fields, no containment; see :mod:`tarel.graph.projection`. Calls `apply_budget`, `compact_slice_dict`.
     - `GraphSlice.to_dict`: to dict; returns `dict[str, object]`.
     - `GraphObjectPage`: record with fields header, objects, offset, limit, total_objects, next_offset.
     - `GraphObjectPage.to_dict`: to dict; returns `dict[str, object]`.
@@ -2394,9 +2413,10 @@ Experimental, rebuildable selective reads of authoritative JSON graphs.
     - `read_header`: read header; returns `GraphHeader`.
     - `read_slice`: read slice; returns `GraphSlice`. Calls `GraphDocument`; raises `GraphFailure`.
     - `list_objects`: list objects; returns `GraphObjectPage`. Raises `GraphFailure`.
+    - `object_name_candidates`: ``(id, label)`` of the tables and views named ``object_name`` in any namespace.
     - `rebuild_index`: rebuild index; returns `GraphHeader`.
-- **Output:** returns `GraphHeader`, `GraphObjectPage`, `GraphObjectSchemaHashes`, `GraphSlice`, `dict[str, object]`; deletes files; replaces state files atomically; runs database queries; writes temporary files
-- **Uses:** `tarel.atomic`, `tarel.errors`, `tarel.graph.contracts`, `tarel.graph.projection`, `tarel.graph.revision`, `tarel.graph.store`
+- **Output:** returns `GraphHeader`, `GraphObjectPage`, `GraphObjectSchemaHashes`, `GraphSlice`, `dict[str, object]`, `tuple[tuple[str, str], ...]`; deletes files; replaces state files atomically; runs database queries; writes temporary files
+- **Uses:** `tarel.atomic`, `tarel.budget`, `tarel.errors`, `tarel.graph.contracts`, `tarel.graph.projection`, `tarel.graph.revision`, `tarel.graph.store`
 - **Used by:** `tarel.cli._pretty_catalog`, `tarel.cli.graph_reads`, `tarel.graph.projection`, `tarel.graph.reads`, `tarel.graph.store`, `tarel.object_families.application`, `tarel.sdk`, `tarel.sdk.graph`
 
 ### `src/tarel/graph/store.py`
@@ -2421,6 +2441,7 @@ Atomic local JSON graph store.
     - `FileGraphStore.header`: Read graph identity without materializing nodes after a visible cold bootstrap.
     - `FileGraphStore.read_slice`: read slice; returns `GraphSlice`.
     - `FileGraphStore.list_objects`: list objects; returns `GraphObjectPage`.
+    - `FileGraphStore.object_name_candidates`: Tables and views named ``object_name`` in any namespace, to repair a reference.
     - `FileGraphStore.rebuild_index`: Explicitly replace a damaged or missing optional selective-read cache.
     - `FileGraphStore.object_schema_hashes`: object schema hashes; returns `GraphObjectSchemaHashes`.
     - `FileGraphStore.path`: path; returns `Path`. Raises `GraphFailure`.
@@ -2812,17 +2833,17 @@ Manifest v12 declarations translated into the existing lineage input contract.
 
 Directional lineage: upstream, downstream (impact) or both, for one reference or a batch.
 
-- **Input:** parameters `direction: str`, `documents: tuple[LineageDocument, ...]`, `freshness: dict[str, object] | None`, `graphs: tuple[GraphDocument, ...]`, `max_hops: int`, `network: Network`, `reference: str`, `references: tuple[str, ...]`, `resolution: dict[str, object] | None`, `states: frozenset[str]`
+- **Input:** parameters `budget_tokens: int | None`, `cursor: str | None`, `direction: str`, `documents: tuple[LineageDocument, ...]`, `freshness: dict[str, object] | None`, `graphs: tuple[GraphDocument, ...]`, `max_hops: int`, `network: Network`, `reference: str`, `references: tuple[str, ...]`, `resolution: dict[str, object] | None`, `states: frozenset[str]`
 - **Processing:**
     - `LineageTrace`: A trace in one or both directions; ``origins`` end upstream, ``impacts`` downstream.
     - `LineageTrace.to_dict`: to dict; returns `dict[str, object]`.
-    - `LineageTrace.to_compact_dict`: to compact dict; returns `dict[str, object]`. Calls `compact_lineage_dict`.
+    - `LineageTrace.to_compact_dict`: ``budget_tokens`` and ``cursor`` shrink and page it; see :mod:`tarel.budget`. Calls `compact_lineage_dict`, `apply_budget`.
     - `LineageBatch`: One trace per reference that resolved, one failure per reference that did not.
     - `trace_lineage`: trace lineage; returns `LineageTrace`. Calls `validate_trace_arguments`, `build_network`.
     - `trace_lineage_batch`: Trace every reference over one network; a failing reference never hides the others. Calls `build_network`, `validate_trace_arguments`; raises `LineageFailure`.
     - `trace_lineage_on`: trace lineage on; returns `LineageTrace`. Calls `trace_upstream_on`.
 - **Output:** returns `LineageBatch`, `LineageTrace`, `dict[str, object]`
-- **Uses:** `tarel.errors`, `tarel.graph.contracts`, `tarel.lineage.contracts`, `tarel.lineage.projection`, `tarel.lineage.traversal`
+- **Uses:** `tarel.budget`, `tarel.errors`, `tarel.graph.contracts`, `tarel.lineage.contracts`, `tarel.lineage.projection`, `tarel.lineage.traversal`
 - **Used by:** `tarel.cli.lineage_trace`, `tarel.lineage.projection`, `tarel.lineage.trace_application`
 
 ### `src/tarel/lineage/manual.py`
@@ -2850,7 +2871,7 @@ The compact projection of an upstream trace: each node once, each edge as one sh
     - `trace_references`: trace references; returns `tuple[LineageReference, ...]`.
     - `compact_batch_dict`: One chain string per reference, plus a failure object for each one that did not trace.
 - **Output:** returns `dict[str, object]`, `tuple[LineageReference, ...]`, `tuple[str, ...]`
-- **Uses:** `tarel.compact`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.traversal`
+- **Uses:** `tarel.budget`, `tarel.compact`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.traversal`
 - **Used by:** `tarel.cli.lineage_trace`, `tarel.lineage.directions`, `tarel.lineage.traversal`
 
 ### `src/tarel/lineage/refresh.py`
@@ -3168,7 +3189,7 @@ Lineage trace use cases that choose their own sources: resolution, direction and
 
 Deterministic upstream traversal across stored lineage and technical graphs.
 
-- **Input:** parameters `depth: int`, `documents: tuple[LineageDocument, ...]`, `edge: NetworkEdge`, `embedder: EmbeddingBackend | None`, `freshness: dict[str, object] | None`, `graphs: tuple[GraphDocument, ...]`, `limit: int`, `max_hops: int`, `mode: str`, `network: Network`, `query: str`, `reference: str` …
+- **Input:** parameters `budget_tokens: int | None`, `cursor: str | None`, `depth: int`, `documents: tuple[LineageDocument, ...]`, `edge: NetworkEdge`, `embedder: EmbeddingBackend | None`, `freshness: dict[str, object] | None`, `graphs: tuple[GraphDocument, ...]`, `limit: int`, `max_hops: int`, `mode: str`, `network: Network` …
 - **Processing:**
     - `LineageReference`: record with fields id, reference, name, kind, source, description, description_kind, annotation_state.
     - `LineageReference.to_dict`: to dict; returns `dict[str, object]`.
@@ -3176,7 +3197,7 @@ Deterministic upstream traversal across stored lineage and technical graphs.
     - `LineageHop.to_dict`: to dict; returns `dict[str, object]`.
     - `UpstreamTrace`: record with fields query, start, hops, origins, warnings, truncated.
     - `UpstreamTrace.to_dict`: to dict; returns `dict[str, object]`.
-    - `UpstreamTrace.to_compact_dict`: Each node once and each edge as one short row; see :mod:`tarel.lineage.projection`. Calls `compact_trace_dict`.
+    - `UpstreamTrace.to_compact_dict`: Each node once and each edge as one short row; see :mod:`tarel.lineage.projection`. Calls `apply_budget`, `compact_trace_dict`.
     - `NetworkEdge`: record with fields id, source_id, target_id, relation, state, lineage, role, via_definition ….
     - `Network`: record with fields nodes, edges, ambiguities, hidden_downstream.
     - `Network.aliases`: aliases; returns `dict[str, tuple[str, ...]]`.
@@ -3188,7 +3209,7 @@ Deterministic upstream traversal across stored lineage and technical graphs.
     - `build_network`: build network; returns `Network`. Calls `declared_catalogs`, `session_roots`, `resolve_reference`.
     - `resolve_start`: resolve start; returns `str`. Raises `LineageFailure`.
 - **Output:** returns `LineageHop`, `Network`, `UpstreamTrace`, `dict[str, object]`, `dict[str, tuple[str, ...]]`, `str`, `tuple[LineageReference, ...]`
-- **Uses:** `tarel.annotations.states`, `tarel.graph.contracts`, `tarel.lineage.contracts`, `tarel.lineage.projection`, `tarel.lineage.resolution`, `tarel.retrieval.bm25`, `tarel.retrieval.contracts`
+- **Uses:** `tarel.annotations.states`, `tarel.budget`, `tarel.graph.contracts`, `tarel.lineage.contracts`, `tarel.lineage.projection`, `tarel.lineage.resolution`, `tarel.retrieval.bm25`, `tarel.retrieval.contracts`
 - **Used by:** `tarel.context.grounding`, `tarel.focus.application`, `tarel.focus.core`, `tarel.lineage.application`, `tarel.lineage.directions`, `tarel.lineage.projection`, `tarel.lineage.trace_application`, `tarel.sdk.grounding`, `tarel.sdk.lineage`
 
 ## `tarel`
@@ -4045,6 +4066,17 @@ Extension points for external local embedding and reranker plugins.
 - **Uses:** `tarel.retrieval.contracts`
 - **Used by:** `tarel.lineage.application`, `tarel.retrieval.application`, `tarel.retrieval.catalog`, `tarel.retrieval.local`, `tarel.retrieval.rerank`, `tarel.retrieval.settings`
 
+### `src/tarel/retrieval/projection.py`
+
+The compact projection of search results: the hits, without the fixed cost around them.
+
+- **Input:** parameters `include_inventory: bool`, `limit: int | None`, `results: SearchResults`
+- **Processing:**
+    - `compact_search_dict`: compact search dict; returns `dict[str, object]`. Calls `omit_empty`.
+- **Output:** returns `dict[str, object]`
+- **Uses:** `tarel.budget`, `tarel.compact`, `tarel.search`
+- **Used by:** `tarel.search`
+
 ### `src/tarel/retrieval/ranking.py`
 
 Hybrid ranking over a retrieval index: BM25, vectors and reciprocal rank fusion.
@@ -4688,12 +4720,13 @@ Explicit filesystem-writing setup helpers for embedded integrations.
 
 Deterministic lexical search over graph objects and their fields.
 
-- **Input:** parameters `annotation_states: frozenset[str]`, `fields: list[GraphNode]`, `filters: SearchFilters | None`, `graph: GraphDocument`, `inventory: SearchInventory | None`, `limit: int`, `namespace: str | None`, `node: GraphNode`, `object_ids: frozenset[str] | None`, `query: str`, `results: SearchResults`, `source_graph: str | None` …
+- **Input:** parameters `annotation_states: frozenset[str]`, `budget_tokens: int | None`, `cursor: str | None`, `fields: list[GraphNode]`, `filters: SearchFilters | None`, `graph: GraphDocument`, `include_inventory: bool`, `inventory: SearchInventory | None`, `limit: int | None`, `limit: int`, `namespace: str | None`, `node: GraphNode` …
 - **Processing:**
     - `SearchFailure`: Raised when a search operation is rejected.
     - `SearchFilters`: Small, mode-independent filters applied before retrieval ranking.
     - `SearchFilters.to_dict`: to dict; returns `dict[str, list[str]]`.
     - `SearchInventory`: record with fields objects_in_scope, objects_after_filters, types, roles.
+    - `SearchInventory.role_coverage_pct`: Share of objects in scope whose annotation names a role; ``None`` for an empty scope.
     - `SearchInventory.to_dict`: to dict; returns `dict[str, object]`.
     - `FieldSearchHit`: record with fields id, label, score, reasons.
     - `FieldSearchHit.to_dict`: to dict; returns `dict[str, object]`.
@@ -4702,15 +4735,16 @@ Deterministic lexical search over graph objects and their fields.
     - `SearchHit`: record with fields id, label, type, score, matched_terms, reasons, fields, source_graph ….
     - `SearchHit.to_dict`: to dict; returns `dict[str, object]`.
     - `SearchResults`: record with fields graph, query, terms, hits, mode, workspace, graphs, scope_hash ….
+    - `SearchResults.to_compact_dict`: The hits without the fixed cost around them; see :mod:`tarel.retrieval.projection`.
     - `SearchResults.to_dict`: to dict; returns `dict[str, object]`.
     - `search_graph`: Rank tables and views using only persisted graph metadata.
     - `filter_search_objects`: Resolve physical candidates once so every retrieval mode sees the same inputs. Calls `annotation_is_visible`.
     - `role_coverage_warning`: A role filter is always applied; with few annotated roles the caller must know that.
     - `describe_search_results`: Attach decision metadata without changing ranking or inventing explanations. Calls `annotation_is_visible`.
     - `score_object`: score object; returns `SearchHit | None`.
-- **Output:** returns `SearchHit | None`, `SearchResults`, `dict[str, list[str]]`, `dict[str, object]`, `str | None`, `tuple[frozenset[str] | None, SearchInventory]`
-- **Uses:** `tarel.annotations.states`, `tarel.errors`, `tarel.graph.contracts`
-- **Used by:** `tarel.cli._args`, `tarel.cli._pretty_catalog`, `tarel.cli.search`, `tarel.context.application`, `tarel.context.compiler`, `tarel.object_families.search`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.sdk`, `tarel.sdk.search`, `tarel.ui.query_tools`, `tarel.ui.server`, `tarel.workspaces.retrieval`
+- **Output:** returns `SearchHit | None`, `SearchResults`, `dict[str, list[str]]`, `dict[str, object]`, `float | None`, `str | None`, `tuple[frozenset[str] | None, SearchInventory]`
+- **Uses:** `tarel.annotations.states`, `tarel.budget`, `tarel.errors`, `tarel.graph.contracts`, `tarel.retrieval.projection`
+- **Used by:** `tarel.cli._args`, `tarel.cli._pretty_catalog`, `tarel.cli.search`, `tarel.context.application`, `tarel.context.compiler`, `tarel.object_families.search`, `tarel.retrieval.projection`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.sdk`, `tarel.sdk.search`, `tarel.ui.query_tools`, `tarel.ui.server`, `tarel.workspaces.retrieval`
 
 ### `src/tarel/semantic_concepts/__init__.py`
 

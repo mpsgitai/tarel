@@ -1432,9 +1432,13 @@ exception; `TarelError.to_dict()` returns the payload above.
 | `graph_not_found`, `lineage_not_found`, `focus_not_found`, `workspace_not_found` | A stored name does not exist | `param`, `value`, `accepted_preview` (at most 5; close spellings first, then sorted), `accepted_count` |
 | `invalid_graph_role` / `invalid_lineage_role` | A lineage document was passed as a graph, or a graph as a lineage | as above plus `suggestion` with corrected `lineages` and `graphs` lists that fix every misplaced name at once |
 | `ambiguous_lineage_reference` | A start reference, or a reference a trace depends on, matches several nodes | `candidates` (at most 10 `{id, reference, source}`), `candidate_count`; on a path also `at` and `lineage` |
-| `lineage_reference_not_found` | No exact reference matches | `param`, `value`; the hint points to `lineage find` |
+| `lineage_reference_not_found` | No exact reference matches | `param`, `value`; when aliases end in the name at a dot (`FactInternetSales` → `AdventureWorksDW2025.dbo.FactInternetSales`) also `match: "suffix"`, `candidates` and `candidate_count`, otherwise the hint points to `lineage find` |
+| `invalid_object_reference` / `graph_object_not_found` | A slice object has no namespace, or is not a table or view of the graph | `param`, `value`, `candidates` (`{id, label}` of objects with that name in any namespace); `missing` lists the references that did not resolve |
+| `invalid_budget`, `budget_too_small`, `invalid_cursor`, `stale_cursor`, `invalid_budget_option` | A token budget or cursor cannot be applied (see [Token budgets and cursors](#token-budgets-and-cursors)) | `param`, `value`; `budget_too_small` adds `minimum_tokens` |
 
 The suggestion only moves names between roles. It never adds a graph the caller did not name.
+Candidates are only offered, never used: a short name that matches one object still fails, so
+the caller sees which object it is about to trace.
 
 ### Compact lineage trace
 
@@ -1444,14 +1448,16 @@ line:
 ```json
 {"view": "compact", "direction": "up", "query": "bi_lab.gold.customer_sales",
  "start": "bi_lab.gold.customer_sales",
- "nodes": {"bi_lab.gold.customer_sales": {"kind": "table", "src": "graph:lakehouse-iceberg"},
+ "default_src": "graph:lakehouse-iceberg",
+ "nodes": {"bi_lab.gold.customer_sales": {"kind": "table"},
            "dbt.open_lakehouse.gold.customer_sales": {"kind": "query", "src": "lineage:lakehouse-dbt"},
-           "bi_lab.silver.dim_customer": {"kind": "table", "src": "graph:lakehouse-iceberg"}},
+           "bi_lab.silver.dim_customer": {"kind": "table"}},
  "edges": [{"d": 1, "rel": "materializes_as", "from": "dbt.open_lakehouse.gold.customer_sales",
             "to": "bi_lab.gold.customer_sales", "ev": "r1#model.bi_lab_lakehouse.customer_sales:1"},
            {"d": 2, "rel": "reads_from", "from": "bi_lab.silver.dim_customer",
             "to": "dbt.open_lakehouse.gold.customer_sales", "ev": "r2:1-6"}],
- "files": {"r1": "/.../lakehouse-dbt.json", "r2": "/.../customer_sales.sql"},
+ "files_root": "/srv/bi-lab/",
+ "files": {"r1": "integrations/lakehouse-dbt.json", "r2": "dbt/models/gold/customer_sales.sql"},
  "origins": ["bi_lab.silver.dim_customer"],
  "summary": {"hops": 2, "edges": 2, "nodes": 3, "origins": 1, "max_depth": 2, "unresolved": 0,
              "states": {"draft": 2}, "lineages": {"lakehouse-dbt": 2},
@@ -1467,7 +1473,11 @@ Rules, all deterministic for the same trace:
   two nodes becomes `source:reference`, and in the rare case that still collides, the node id.
 - **Nodes** carry `kind` and `src`, plus `desc`, `desc_kind` (`semantic` or `analysis`) and
   `state` only for TAREL's own semantic annotations and lineage analysis summaries. Technical
-  source metadata (table comments, storage locations) stays in the full view.
+  source metadata (table comments, storage locations) stays in the full view. The `src` shared by
+  most nodes (at least two; ties go to the smaller name) is named once in `default_src`, and a
+  node without `src` has that source.
+- **Evidence files** that share a directory name it once in `files_root`, when that is shorter
+  than repeating it; each `files` entry is then the rest of the path.
 - **Edges** are merged by `(from, to, rel)`, which identifies a row: the shallowest hop provides
   `d` and evidence, and `edge_count` reports more than one contributing hop. `ev` cites a key of
   `files` plus the `#fragment` and lines. `via` names the job only when it is neither endpoint,
@@ -1587,6 +1597,41 @@ Field metadata is kept unchanged. Annotations keep `description`, `role`, `state
 `tags`, `warnings` and `confidence`; their audit fields (`confidence_reason`, `evidence`,
 `provenance`) stay in the full view. `annotation_context_documents` is listed once per slice.
 `--no-containment` removes the containment forest from the full view too.
+
+### Compact search
+
+`tarel search ... --view compact` (SDK: `results.to_compact_dict(limit=...)`) keeps the hits and
+drops the fixed cost around them. `graphs` becomes `graph_count`; the inventory becomes
+`{"objects", "after_filters", "role_coverage_pct"}`. A hit keeps `ref` (its reference, else its
+id), `label`, `type`, `score`, `why` (reasons), `fields` as `{label: score}`, and only the
+metadata it has: `desc`, `role`, `grain`, `state`, `family`, `duplicates`. `graph` is shown only
+when the label does not already start with it, and `matched` only when it differs from `terms`.
+`limit_reached: true` says that more hits may exist; `truncated` is set only by a token budget.
+`--no-inventory` (SDK: `include_inventory=False`) leaves out the inventory in either view.
+
+### Token budgets and cursors
+
+`--budget-tokens N` and `--cursor TOKEN` (SDK: `budget_tokens=`, `cursor=` on
+`to_compact_dict`) work on `lineage upstream|trace|downstream`, `focus show`, `graph slice` and
+`search` in the compact JSON view; elsewhere they fail with `invalid_budget_option`. A token is
+estimated, never counted: `len(minified JSON) // 4`. When the payload is larger than `N` (at
+least 64), TAREL drops detail in a fixed order until it fits:
+
+1. `evidence`: edge `ev` and `files`/`files_root` (lineage), hit `fields` and `why` (search);
+2. `descriptions`: node `desc`/`desc_kind`, annotation `description`, hit `desc`;
+3. `items`: the last rows of `edges`, `objects` or `hits` (the deepest edges, the lowest-ranked
+   hits). Nodes, cycles, origins, impacts and files that the kept rows no longer name are left
+   out; `summary` still describes the whole answer. A slice page keeps every edge that touches
+   one of its objects, so an edge to an object on another page appears with that object's id
+   and every relationship is returned at least once.
+
+Every budgeted page adds `budget: {"tokens", "estimated", "dropped", "offset", "kept", "total"}`.
+When anything was dropped, `truncated` is `true` and `truncated_reason` is `"budget"`. When rows
+remain, `next.cursor` continues after the last kept row. The cursor is URL-safe base64 of
+`{"offset", "revision"}`; `revision` hashes the unbudgeted payload, so a cursor from an answer
+that has changed since fails with `stale_cursor` (retryable: start again without it). TAREL stores
+nothing between calls. A budget too small for one row fails with `budget_too_small` and
+`details.minimum_tokens`.
 
 ### Workspace tiers
 

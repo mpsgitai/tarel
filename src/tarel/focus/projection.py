@@ -16,11 +16,13 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from tarel.budget import BudgetShape
 from tarel.compact import (
     claim_states,
     collapse_cycles,
     finish_compact,
     omit_empty,
+    prune_to_edges,
     unique_keys,
 )
 
@@ -131,3 +133,12 @@ def _merged_edges(
             )
         )
     return sorted(rows, key=lambda item: (item["d"], item["rel"], item["from"], item["to"]))
+
+
+def _keep(_payload: dict[str, object]) -> None:
+    """A focus cites no evidence and carries no descriptions; there is nothing to strip."""
+
+
+FOCUS_BUDGET = BudgetShape(
+    items="edges", strip_evidence=_keep, strip_descriptions=_keep, prune=prune_to_edges,
+)

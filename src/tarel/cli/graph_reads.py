@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import argparse
 
-from tarel.cli._args import Subcommands, add_format_argument, add_view_argument
+from tarel.cli._args import (
+    Subcommands,
+    add_budget_arguments,
+    add_format_argument,
+    add_view_argument,
+    budget_options,
+)
 from tarel.cli._output import print_json, render_compact
 from tarel.cli._pretty_catalog import render_graph_header, render_graph_objects, render_slice
 from tarel.graph.reads import (
@@ -38,6 +44,7 @@ def register(commands: Subcommands) -> None:
                 help="Leave out catalog/namespace nodes and contains edges.",
             )
             add_view_argument(parser)
+            add_budget_arguments(parser)
         if name == "objects":
             parser.add_argument("--offset", type=int, default=0)
             parser.add_argument("--limit", type=int, default=100)
@@ -63,6 +70,7 @@ def dispatch(args: argparse.Namespace) -> int | None:
             limit=args.limit,
         )
     elif command == "slice":
+        budget = budget_options(args)
         result = graph_slice_use_case(
             args.name,
             tuple(args.object_ids),
@@ -71,7 +79,9 @@ def dispatch(args: argparse.Namespace) -> int | None:
             include_containment=args.include_containment,
         )
         if args.view == "compact" or args.format == "pretty":
-            compact = result.to_compact_dict(freshness=graph_freshness_use_case((args.name,)))
+            compact = result.to_compact_dict(
+                freshness=graph_freshness_use_case((args.name,)), **budget,
+            )
             if args.format == "pretty":
                 render_slice(compact)
             elif args.format == "json":

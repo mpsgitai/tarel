@@ -98,15 +98,16 @@ class CompactTraceTests(TestCase):
         self.assertIsNone(by_source["DW.raw.Orders"])
 
     def test_only_tarel_semantics_are_kept_as_descriptions(self) -> None:
-        nodes = _trace().to_compact_dict()["nodes"]
+        compact = _trace().to_compact_dict()
+        nodes = compact["nodes"]
 
+        self.assertEqual(compact["default_src"], "graph:dw")
         self.assertEqual(
             nodes["DW.mart.Sales"],
             {
                 "desc": "One row per sale.",
                 "desc_kind": "semantic",
                 "kind": "table",
-                "src": "graph:dw",
                 "state": "validated",
             },
         )

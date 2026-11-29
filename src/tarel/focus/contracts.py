@@ -7,8 +7,9 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from tarel.budget import apply_budget
 from tarel.errors import TarelError
-from tarel.focus.projection import compact_focus_dict
+from tarel.focus.projection import FOCUS_BUDGET, compact_focus_dict
 
 _CONTRACT_VERSION = "tarel.focus.v0.1"
 _SOURCE_KINDS = frozenset({"graph", "lineage"})
@@ -120,10 +121,20 @@ class FocusDocument:
         return payload
 
     def to_compact_dict(
-        self, *, freshness: dict[str, object] | None = None,
+        self,
+        *,
+        freshness: dict[str, object] | None = None,
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> dict[str, object]:
-        """Readable keys, merged edges, no self-loops; see :mod:`tarel.focus.projection`."""
-        return compact_focus_dict(self, freshness=freshness)
+        """Readable keys, merged edges, no self-loops; see :mod:`tarel.focus.projection`.
+
+        ``budget_tokens`` and ``cursor`` shrink and page it; see :mod:`tarel.budget`.
+        """
+        return apply_budget(
+            compact_focus_dict(self, freshness=freshness),
+            FOCUS_BUDGET, budget_tokens=budget_tokens, cursor=cursor,
+        )
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> FocusDocument:

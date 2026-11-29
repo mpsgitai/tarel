@@ -22,7 +22,8 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from tarel.compact import omit_empty
+from tarel.budget import BudgetShape
+from tarel.compact import omit_empty, rows
 
 if TYPE_CHECKING:
     from tarel.graph.contracts import GraphAnnotation, GraphNode
@@ -130,3 +131,40 @@ def _context_documents(nodes: tuple[GraphNode, ...]) -> list[object]:
         for item in documents if isinstance(documents, list) else ():
             seen.setdefault(json.dumps(item, sort_keys=True), item)
     return list(seen.values())
+
+
+def _keep(_payload: dict[str, object]) -> None:
+    """A graph slice cites no evidence files; there is nothing to strip."""
+
+
+def _strip_descriptions(payload: dict[str, object]) -> None:
+    for item in rows(payload, "objects"):
+        for owner in (item, *rows(item, "fields")):
+            annotation = owner.get("annotation")
+            if isinstance(annotation, dict):
+                annotation.pop("description", None)
+                if not annotation:
+                    owner.pop("annotation")
+
+
+def _prune(payload: dict[str, object]) -> None:
+    """Keep every edge that touches an object (or field) on this page.
+
+    An edge to an object on another page stays, with that object's stable id, so following all
+    cursors returns every relationship at least once.
+    """
+    kept = {
+        str(owner["id"])
+        for item in rows(payload, "objects")
+        for owner in (item, *rows(item, "fields"))
+        if "id" in owner
+    }
+    payload["edges"] = [
+        edge for edge in rows(payload, "edges")
+        if str(edge.get("from")) in kept or str(edge.get("to")) in kept
+    ]
+
+
+SLICE_BUDGET = BudgetShape(
+    items="objects", strip_evidence=_keep, strip_descriptions=_strip_descriptions, prune=_prune,
+)

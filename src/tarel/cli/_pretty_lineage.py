@@ -51,7 +51,8 @@ def render_lineage(payload: Mapping[str, Any]) -> None:
     files = payload.get("files", {})
     if files:
         page.section("Evidence files", len(files))
-        rows = [(key, str(files[key])) for key in sorted(files, key=_file_key)]
+        root = str(payload.get("files_root", ""))
+        rows = [(key, root + str(files[key])) for key in sorted(files, key=_file_key)]
         page.table(("KEY", "FILE"), rows, cut_left=(1,))
     page.footer(
         _facts(payload),

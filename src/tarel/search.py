@@ -78,6 +78,14 @@ class SearchInventory:
     types: tuple[tuple[str, int], ...]
     roles: tuple[tuple[str, int], ...]
 
+    @property
+    def role_coverage_pct(self) -> float | None:
+        """Share of objects in scope whose annotation names a role; ``None`` for an empty scope."""
+        if not self.objects_in_scope:
+            return None
+        unknown = dict(self.roles).get("unknown", 0)
+        return round(100 * (self.objects_in_scope - unknown) / self.objects_in_scope, 1)
+
     def to_dict(self) -> dict[str, object]:
         return {
             "objects_after_filters": self.objects_after_filters,
@@ -188,7 +196,27 @@ class SearchResults:
     omitted_by_diversity: tuple[tuple[str, int], ...] = ()
     duplicates_collapsed: int = 0
 
-    def to_dict(self) -> dict[str, object]:
+    def to_compact_dict(
+        self,
+        *,
+        include_inventory: bool = True,
+        limit: int | None = None,
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
+    ) -> dict[str, object]:
+        """The hits without the fixed cost around them; see :mod:`tarel.retrieval.projection`.
+
+        ``budget_tokens`` and ``cursor`` shrink and page it; see :mod:`tarel.budget`.
+        """
+        from tarel.budget import apply_budget
+        from tarel.retrieval.projection import SEARCH_BUDGET, compact_search_dict
+
+        return apply_budget(
+            compact_search_dict(self, include_inventory=include_inventory, limit=limit),
+            SEARCH_BUDGET, budget_tokens=budget_tokens, cursor=cursor,
+        )
+
+    def to_dict(self, *, include_inventory: bool = True) -> dict[str, object]:
         payload: dict[str, object] = {
             "graph": self.graph,
             "hits": [hit.to_dict() for hit in self.hits],
@@ -198,7 +226,7 @@ class SearchResults:
             "filters": self.filters.to_dict(),
             "annotation_states": sorted(self.annotation_states),
         }
-        if self.inventory is not None:
+        if self.inventory is not None and include_inventory:
             payload["inventory"] = self.inventory.to_dict()
         if self.warnings:
             payload["warnings"] = list(self.warnings)
@@ -336,11 +364,10 @@ def role_coverage_warning(
     Objects without a role annotation can never match a role filter, so on a sparsely annotated
     scope the filter excludes mostly "unknown" rather than "not this role".
     """
-    if filters is None or not filters.roles or inventory is None or not inventory.objects_in_scope:
+    if filters is None or not filters.roles or inventory is None:
         return None
-    unknown = dict(inventory.roles).get("unknown", 0)
-    coverage = 100 * (inventory.objects_in_scope - unknown) / inventory.objects_in_scope
-    if coverage >= _MIN_ROLE_COVERAGE_PCT:
+    coverage = inventory.role_coverage_pct
+    if coverage is None or coverage >= _MIN_ROLE_COVERAGE_PCT:
         return None
     return (
         f"Role filter applied with low role coverage: {coverage:.1f}% of "
