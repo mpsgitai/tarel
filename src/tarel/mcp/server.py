@@ -27,7 +27,8 @@ from tarel.mcp.tools import TarelMcpDispatcher
 
 
 def _dump(payload: dict[str, Any]) -> str:
-    return json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=False)
+    """One line without indentation, as the CLI prints compact JSON: agents pay per token."""
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
 def _import_mcp_server_class() -> type[Any]:
@@ -74,8 +75,12 @@ def create_mcp_server(
         offset: int = 0,
         limit: int = DEFAULT_OBJECTS_LIMIT,
         object_ids: list[str] | None = None,
+        view: str = "compact",
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> str:
-        """Inspect a TAREL graph: mode='header', paginated mode='objects', or mode='slice'."""
+        """Inspect a graph: mode='header', paged mode='objects', or mode='slice' (object labels
+        or ids; compact view fitted to budget_tokens, continue with next.cursor)."""
         return _dump(
             dispatcher.graph_inspect(
                 graph,
@@ -84,6 +89,9 @@ def create_mcp_server(
                 offset=offset,
                 limit=limit,
                 object_ids=object_ids,
+                view=view,
+                budget_tokens=budget_tokens,
+                cursor=cursor,
             )
         )
 
@@ -96,8 +104,17 @@ def create_mcp_server(
         limit: int = DEFAULT_SEARCH_LIMIT,
         namespace: str | None = None,
         validated_only: bool = False,
+        exclude_graphs: list[str] | None = None,
+        diversity: str = "none",
+        max_per_graph: int | None = None,
+        collapse_duplicates: bool = False,
+        include_inventory: bool = True,
+        view: str = "compact",
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> str:
-        """Search TAREL objects in a graph or workspace (mode: lexical | bm25 | hybrid)."""
+        """Search objects in a graph or workspace (mode: lexical | bm25 | hybrid); workspace
+        searches can exclude graphs, cap hits per graph and fold cross-graph duplicates."""
         return _dump(
             dispatcher.search(
                 query,
@@ -107,6 +124,14 @@ def create_mcp_server(
                 limit=limit,
                 namespace=namespace,
                 validated_only=validated_only,
+                exclude_graphs=exclude_graphs,
+                diversity=diversity,
+                max_per_graph=max_per_graph,
+                collapse_duplicates=collapse_duplicates,
+                include_inventory=include_inventory,
+                view=view,
+                budget_tokens=budget_tokens,
+                cursor=cursor,
             )
         )
 
@@ -162,26 +187,41 @@ def create_mcp_server(
 
     @server.tool()
     def tarel_lineage_trace(
-        mode: str = "upstream",
+        mode: str = "trace",
         reference: str | None = None,
+        references: list[str] | None = None,
+        direction: str = "up",
         lineage: str | None = None,
         lineages: list[str] | None = None,
         graphs: list[str] | None = None,
+        sources: list[str] | None = None,
         workspace: str | None = None,
+        auto_catalog: bool = True,
         max_hops: int = DEFAULT_LINEAGE_MAX_HOPS,
         limit: int = DEFAULT_LINEAGE_LIMIT,
+        view: str = "compact",
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> str:
-        """Trace upstream/downstream lineage or tables. Pass only catalog graphs in `graphs`."""
+        """Trace one `reference` (direction up | down | both) or a batch of `references`, or
+        list a lineage's tables (mode='tables'). Sources resolve automatically when omitted."""
         return _dump(
             dispatcher.lineage_trace(
                 mode=mode,
                 reference=reference,
+                references=references,
+                direction=direction,
                 lineage=lineage,
                 lineages=lineages,
                 graphs=graphs,
+                sources=sources,
                 workspace=workspace,
+                auto_catalog=auto_catalog,
                 max_hops=max_hops,
                 limit=limit,
+                view=view,
+                budget_tokens=budget_tokens,
+                cursor=cursor,
             )
         )
 
@@ -190,9 +230,17 @@ def create_mcp_server(
         action: str = "list",
         name: str | None = None,
         limit: int = DEFAULT_FOCUS_LIMIT,
+        view: str = "compact",
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
     ) -> str:
         """List curated focus scopes (action='list') or inspect one focus (action='show')."""
-        return _dump(dispatcher.focus(action=action, name=name, limit=limit))
+        return _dump(
+            dispatcher.focus(
+                action=action, name=name, limit=limit, view=view,
+                budget_tokens=budget_tokens, cursor=cursor,
+            )
+        )
 
     if config.profile == "meta-write":
 

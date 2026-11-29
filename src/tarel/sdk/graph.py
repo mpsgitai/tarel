@@ -16,6 +16,7 @@ from tarel.graph.application import (
 )
 from tarel.graph.contracts import GraphDocument
 from tarel.graph.reads import (
+    compact_slice_use_case,
     graph_freshness_use_case,
     graph_header_use_case,
     graph_objects_use_case,
@@ -50,6 +51,17 @@ class GraphAPI(RuntimeAPI):
         return graph_slice_use_case(
             name, object_ids, namespace=namespace, expected_revision=expected_revision,
             include_containment=include_containment, runtime=self._runtime,
+        )
+
+    def slice_compact(
+        self, name: str, object_ids: tuple[str, ...], *, namespace: str | None = None,
+        expected_revision: str | None = None, budget_tokens: int | None = None,
+        cursor: str | None = None,
+    ) -> dict[str, object]:
+        """The payload of ``tarel graph slice --view compact --format json``."""
+        return compact_slice_use_case(
+            name, object_ids, namespace=namespace, expected_revision=expected_revision,
+            budget_tokens=budget_tokens, cursor=cursor, runtime=self._runtime,
         )
 
     def freshness(self, names: tuple[str, ...]) -> dict[str, object]:

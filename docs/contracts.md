@@ -1400,6 +1400,12 @@ Agents pay for every byte they read, so lineage and focus reads offer a compact 
 complete record, and failures carry their own repair. Both are read-time shapes: nothing here is
 persisted, and `--view full` (the default) and every stored contract stay byte-identical.
 
+The CLI, the SDK and the MCP server return the same compact payloads from the same use cases:
+`lineage trace|downstream|batch` = `lineage.trace_compact()` / `lineage.batch_compact()`,
+`focus show --view compact` = `focus.show_compact()`, `graph slice --view compact` =
+`graph.slice_compact()`, `search --view compact` = `results.to_compact_dict()`; the MCP tools
+wrap each one in `{"status": "ok", ...}` (see [MCP](mcp.md#same-payload-as-the-cli)).
+
 ### Structured errors
 
 Every domain failure is a `TarelError` with a stable `code`. With `--format json` the CLI writes

@@ -68,6 +68,28 @@ def graph_slice_use_case(
         raise _missing_objects(store, name, object_ids, resolved, namespace) from error
 
 
+def compact_slice_use_case(
+    name: str,
+    object_ids: tuple[str, ...],
+    *,
+    namespace: str | None = None,
+    expected_revision: str | None = None,
+    budget_tokens: int | None = None,
+    cursor: str | None = None,
+    runtime: TarelRuntime | None = None,
+) -> dict[str, object]:
+    """The compact view of a slice (labels or ids) with the freshness of its graph."""
+    graph_slice = graph_slice_use_case(
+        name, object_ids, namespace=namespace, expected_revision=expected_revision,
+        runtime=runtime,
+    )
+    return graph_slice.to_compact_dict(
+        freshness=graph_freshness_use_case((name,), runtime=runtime),
+        budget_tokens=budget_tokens,
+        cursor=cursor,
+    )
+
+
 def rebuild_graph_index_use_case(
     name: str,
     *,

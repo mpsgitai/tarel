@@ -53,15 +53,23 @@ You may also supply the state root via `TAREL_STATE_ROOT=/path/to/.tarel`.
 | Tool | Profile | Purpose |
 | --- | --- | --- |
 | `tarel_catalog_overview` | `meta`, `meta-write` | Compact counts & summaries of workspaces, graphs, focuses, and lineages. |
-| `tarel_graph_inspect` | `meta`, `meta-write` | `mode="header"`, paginated `mode="objects"` (`offset`, `limit`, `namespace`), or `mode="slice"` (`object_ids`). |
-| `tarel_search` | `meta`, `meta-write` | Unified search (`lexical` \| `bm25` \| `hybrid`) over a graph or workspace. |
+| `tarel_graph_inspect` | `meta`, `meta-write` | `mode="header"`, paginated `mode="objects"` (`offset`, `limit`, `namespace`), or `mode="slice"` (`object_ids`: labels or ids). |
+| `tarel_search` | `meta`, `meta-write` | Unified search (`lexical` \| `bm25` \| `hybrid`) over a graph or workspace; workspace searches take `exclude_graphs`, `diversity`, `max_per_graph`, `collapse_duplicates`. |
 | `tarel_context` | `meta`, `meta-write` | Budgeted semantic context packet (`max_objects`, `max_characters`). |
 | `tarel_grounding` | `meta`, `meta-write` | Exact schema/key/annotation grounding for concrete `object_ids`, or a question grounding bundle. |
-| `tarel_lineage_trace` | `meta`, `meta-write` | `upstream`, `downstream`, or `tables` lineage inspection; strictly validates catalog `graphs` vs. `lineages`. |
+| `tarel_lineage_trace` | `meta`, `meta-write` | One `reference` with `direction` `up` \| `down` \| `both`, a batch of `references`, or `mode="tables"`. Sources (`lineages`, `graphs`, `sources`, `workspace`) resolve automatically when omitted. |
 | `tarel_focus` | `meta`, `meta-write` | `action="list"` or `action="show"` for curated focus scopes. |
 | `tarel_annotate_draft` | `meta-write` only | Applies draft proposals with provenance; rejects overwriting `validated` or human-reviewed annotations. |
 
-Every tool enforces hard caps and returns explicit `truncated`, `total_count`, and (where paged) `next_offset` fields. Failures return structured JSON (`status: "error"`, `code`, `message`, `hint`, `retryable`) without raw tracebacks.
+Every tool enforces hard caps and returns explicit `truncated` fields. Failures return structured JSON (`status: "error"`, `code`, `message`, `hint`, `retryable`, and `details` such as `candidates` or a corrected `suggestion`) without raw tracebacks.
+
+### Same payload as the CLI
+
+Lineage traces and batches, `tarel_focus(action="show")`, `tarel_graph_inspect(mode="slice")` and `tarel_search` return `{"status": "ok", ...}` plus exactly the compact JSON that the matching CLI command prints with `--format json` (`lineage trace|batch`, `focus show --view compact`, `graph slice --view compact`, `search --view compact`); slice and batch results add `mode`. Both come from the same use cases, so the shapes in [contracts](contracts.md#compact-projections-and-errors) apply unchanged.
+
+Every tool result is JSON on one line without indentation, as the CLI prints compact JSON.
+
+Compact reads always carry a token budget: `budget_tokens` defaults to 4,000 and is clamped to 16,000 (`budget_clamped_to` then reports it). When `truncated_reason` is `"budget"`, pass `next.cursor` back as `cursor` for the rest; see [Token budgets and cursors](contracts.md#token-budgets-and-cursors). `view="full"` returns the complete record instead and takes no budget or cursor.
 
 ---
 

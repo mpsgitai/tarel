@@ -15,16 +15,24 @@ its analytics context compiler.
 
 ## Where code lives
 
-TAREL has two entry adapters over one set of use cases. A change usually touches three places.
+TAREL has three entry adapters (CLI, SDK, MCP server) over one set of use cases. A change usually
+touches three places, and a read the MCP server exposes touches four.
 
 | Layer | Location | Rule |
 | --- | --- | --- |
 | CLI | `src/tarel/cli/<group>.py` | `register(subcommands)` adds the argparse tree, `dispatch(args)` calls use cases and renders. No domain logic. |
 | SDK | `src/tarel/sdk/<facade>.py` | One facade class per `Tarel` attribute; methods forward to use cases with the client's runtime. |
-| Use cases | `src/tarel/<domain>/application.py` | The only functions the CLI, SDK and browser call. They accept `runtime: TarelRuntime \| None`. |
+| MCP | `src/tarel/mcp/tools.py`, `server.py` | Tools call the SDK and return `{"status": "ok"}` plus the payload the matching CLI command prints with `--format json`. No domain logic, no second output format. |
+| Use cases | `src/tarel/<domain>/application.py` | The only functions the CLI, SDK, MCP server and browser call. They accept `runtime: TarelRuntime \| None`. |
 | Domain | `src/tarel/<domain>/contracts.py`, `core.py`, `store.py`, ... | Typed records with `from_dict`/`to_dict`, pure logic, file stores. Never import `cli` or `sdk`. |
 | State | `src/tarel/runtime.py` | `TarelRuntime` owns the `.tarel` directory and every store in it; `resolve_runtime(runtime)` supplies the `./.tarel` default. |
 | Errors | `src/tarel/errors.py` | Every domain failure subclasses `TarelError(code, message)`. |
+
+**Parity:** CLI, SDK and MCP offer the same functions with the same parameters, defaults,
+payloads and error codes wherever the transport allows it. Glue that more than one adapter needs
+(source resolution, freshness, compact projection, budgets) belongs in a use case, never in an
+adapter. A deliberate difference (for example a default token budget in MCP) is documented in
+`docs/mcp.md`; `tests/test_mcp_server.py` compares MCP and CLI payloads.
 
 To add a command group, write `cli/<group>.py` with `register` and `dispatch` and append the module
 to `COMMANDS` in `cli/__init__.py`. To add an SDK facade, subclass `RuntimeAPI` from

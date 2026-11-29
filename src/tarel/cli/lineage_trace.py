@@ -21,14 +21,13 @@ from tarel.cli._args import (
 )
 from tarel.cli._output import print_json, render_compact
 from tarel.cli._pretty_lineage import render_batch, render_lineage
-from tarel.graph.reads import graph_freshness_use_case
 from tarel.lineage.application import find_lineage_references_use_case, trace_upstream_use_case
 from tarel.lineage.directions import DIRECTIONS
-from tarel.lineage.projection import compact_batch_dict, graph_names, trace_references
 from tarel.lineage.trace_application import (
     ResolvedLineageSources,
+    compact_batch_use_case,
+    compact_trace_use_case,
     resolve_lineage_sources_use_case,
-    trace_lineage_batch_use_case,
     trace_lineage_use_case,
 )
 
@@ -134,18 +133,17 @@ def _add_compact_view_argument(parser: argparse.ArgumentParser) -> None:
 
 
 def _resolve(args: argparse.Namespace) -> ResolvedLineageSources:
-    return resolve_lineage_sources_use_case(
-        sources=tuple(args.sources or ()),
-        lineage_names=tuple(args.lineages or ()),
-        graph_names=tuple(args.graphs or ()),
-        workspace=args.workspace,
-        auto_catalog=args.auto_catalog,
-    )
+    return resolve_lineage_sources_use_case(**_source_options(args))
 
 
-def _auto_resolution(sources: ResolvedLineageSources) -> dict[str, object] | None:
-    """Echo the sources only when TAREL chose them; an explicit caller already knows."""
-    return sources.to_dict() if sources.auto else None
+def _source_options(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        "sources": tuple(args.sources or ()),
+        "lineage_names": tuple(args.lineages or ()),
+        "graph_names": tuple(args.graphs or ()),
+        "workspace": args.workspace,
+        "auto_catalog": args.auto_catalog,
+    }
 
 
 def _render_trace(payload: dict[str, object], *, output_format: str) -> None:
@@ -183,6 +181,15 @@ def _run_find(args: argparse.Namespace) -> int:
 
 def _run_upstream(args: argparse.Namespace) -> int:
     budget = budget_options(args)
+    if args.view == "compact" or args.format == "pretty":
+        _render_trace(
+            compact_trace_use_case(
+                args.reference, **_source_options(args), direction="up",
+                max_hops=args.max_hops, states=_states(args), **budget,
+            ),
+            output_format=args.format,
+        )
+        return 0
     sources = _resolve(args)
     trace = trace_upstream_use_case(
         args.reference,
@@ -191,18 +198,6 @@ def _run_upstream(args: argparse.Namespace) -> int:
         max_hops=args.max_hops,
         states=_states(args),
     )
-    if args.view == "compact" or args.format == "pretty":
-        _render_trace(
-            trace.to_compact_dict(
-                resolution=_auto_resolution(sources),
-                freshness=graph_freshness_use_case(
-                    graph_names(trace_references(trace.start, trace.hops))
-                ),
-                **budget,
-            ),
-            output_format=args.format,
-        )
-        return 0
     payload = trace.to_dict()
     if sources.auto:
         payload["resolution"] = sources.to_dict()
@@ -212,25 +207,22 @@ def _run_upstream(args: argparse.Namespace) -> int:
 
 def _run_trace(args: argparse.Namespace, *, direction: str | None = None) -> int:
     budget = budget_options(args)
-    sources = _resolve(args)
-    trace = trace_lineage_use_case(
-        args.reference,
-        lineage_names=sources.lineage_names,
-        graph_names=sources.graph_names,
-        direction=direction or args.direction,
-        max_hops=args.max_hops,
-        states=_states(args),
-    )
     if args.view == "full" and args.format == "json":
+        sources = _resolve(args)
+        trace = trace_lineage_use_case(
+            args.reference,
+            lineage_names=sources.lineage_names,
+            graph_names=sources.graph_names,
+            direction=direction or args.direction,
+            max_hops=args.max_hops,
+            states=_states(args),
+        )
         print_json({**trace.to_dict(), "resolution": sources.to_dict()})
         return 0
     _render_trace(
-        trace.to_compact_dict(
-            resolution=_auto_resolution(sources),
-            freshness=graph_freshness_use_case(
-                graph_names(trace_references(trace.start, (*trace.upstream, *trace.downstream)))
-            ),
-            **budget,
+        compact_trace_use_case(
+            args.reference, **_source_options(args), direction=direction or args.direction,
+            max_hops=args.max_hops, states=_states(args), **budget,
         ),
         output_format=args.format,
     )
@@ -242,25 +234,9 @@ def _run_downstream(args: argparse.Namespace) -> int:
 
 
 def _run_batch(args: argparse.Namespace) -> int:
-    sources = _resolve(args)
-    batch = trace_lineage_batch_use_case(
-        tuple(args.references),
-        lineage_names=sources.lineage_names,
-        graph_names=sources.graph_names,
-        direction=args.direction,
-        max_hops=args.max_hops,
-        states=_states(args),
-    )
-    payload = compact_batch_dict(
-        batch,
-        resolution=_auto_resolution(sources),
-        freshness=graph_freshness_use_case(
-            graph_names(
-                node
-                for trace in batch.traces
-                for node in trace_references(trace.start, (*trace.upstream, *trace.downstream))
-            )
-        ),
+    payload = compact_batch_use_case(
+        tuple(args.references), **_source_options(args), direction=args.direction,
+        max_hops=args.max_hops, states=_states(args),
     )
     if args.format == "json":
         render_compact(payload, output_format="json")

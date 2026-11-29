@@ -33,6 +33,7 @@ from tarel.lineage.application import (
 )
 from tarel.lineage.contracts import LineageDocument
 from tarel.lineage.core import ProcessStep, TableLineage
+from tarel.lineage.directions import LineageBatch, LineageTrace
 from tarel.lineage.review import LineageReviewItem
 from tarel.lineage.runtime_application import (
     RuntimeLineageImportResult,
@@ -48,6 +49,14 @@ from tarel.lineage.runtime_records import (
 )
 from tarel.lineage.status import LineageStatus
 from tarel.lineage.tasks import LineageTask
+from tarel.lineage.trace_application import (
+    ResolvedLineageSources,
+    compact_batch_use_case,
+    compact_trace_use_case,
+    resolve_lineage_sources_use_case,
+    trace_lineage_batch_use_case,
+    trace_lineage_use_case,
+)
 from tarel.lineage.traversal import LineageReference, UpstreamTrace
 from tarel.sdk._base import RuntimeAPI, optional_path
 from tarel.sdk._scope import resolve_workspace_scope
@@ -295,6 +304,96 @@ class LineageAPI(RuntimeAPI):
             max_hops=max_hops,
             states=states,
             runtime=self._runtime,
+        )
+
+    def resolve_sources(
+        self,
+        *,
+        sources: tuple[str, ...] = (),
+        lineages: tuple[str, ...] = (),
+        graphs: tuple[str, ...] = (),
+        workspace: str | None = None,
+        auto_catalog: bool = True,
+    ) -> ResolvedLineageSources:
+        """Which lineages and graphs a trace reads, and why; see ``lineage.trace_application``."""
+        return resolve_lineage_sources_use_case(
+            sources=sources, lineage_names=lineages, graph_names=graphs, workspace=workspace,
+            auto_catalog=auto_catalog, runtime=self._runtime,
+        )
+
+    def trace(
+        self,
+        reference: str,
+        *,
+        lineages: tuple[str, ...],
+        graphs: tuple[str, ...] = (),
+        direction: str = "up",
+        max_hops: int = 12,
+        states: frozenset[str] | None = None,
+    ) -> LineageTrace:
+        """Trace ``reference`` up, down or both over explicit sources (see ``resolve_sources``)."""
+        return trace_lineage_use_case(
+            reference, lineage_names=lineages, graph_names=graphs, direction=direction,
+            max_hops=max_hops, states=states, runtime=self._runtime,
+        )
+
+    def trace_compact(
+        self,
+        reference: str,
+        *,
+        sources: tuple[str, ...] = (),
+        lineages: tuple[str, ...] = (),
+        graphs: tuple[str, ...] = (),
+        workspace: str | None = None,
+        auto_catalog: bool = True,
+        direction: str = "up",
+        max_hops: int = 12,
+        states: frozenset[str] | None = None,
+        budget_tokens: int | None = None,
+        cursor: str | None = None,
+    ) -> dict[str, object]:
+        """The payload of ``tarel lineage trace --format json``: sources resolved, compact."""
+        return compact_trace_use_case(
+            reference, sources=sources, lineage_names=lineages, graph_names=graphs,
+            workspace=workspace, auto_catalog=auto_catalog, direction=direction,
+            max_hops=max_hops, states=states, budget_tokens=budget_tokens, cursor=cursor,
+            runtime=self._runtime,
+        )
+
+    def batch(
+        self,
+        references: tuple[str, ...],
+        *,
+        lineages: tuple[str, ...],
+        graphs: tuple[str, ...] = (),
+        direction: str = "up",
+        max_hops: int = 12,
+        states: frozenset[str] | None = None,
+    ) -> LineageBatch:
+        """Trace many references over one network; failures are kept per reference."""
+        return trace_lineage_batch_use_case(
+            references, lineage_names=lineages, graph_names=graphs, direction=direction,
+            max_hops=max_hops, states=states, runtime=self._runtime,
+        )
+
+    def batch_compact(
+        self,
+        references: tuple[str, ...],
+        *,
+        sources: tuple[str, ...] = (),
+        lineages: tuple[str, ...] = (),
+        graphs: tuple[str, ...] = (),
+        workspace: str | None = None,
+        auto_catalog: bool = True,
+        direction: str = "up",
+        max_hops: int = 12,
+        states: frozenset[str] | None = None,
+    ) -> dict[str, object]:
+        """The payload of ``tarel lineage batch --format json``: one chain per reference."""
+        return compact_batch_use_case(
+            references, sources=sources, lineage_names=lineages, graph_names=graphs,
+            workspace=workspace, auto_catalog=auto_catalog, direction=direction,
+            max_hops=max_hops, states=states, runtime=self._runtime,
         )
 
     def upstream_workspace(
