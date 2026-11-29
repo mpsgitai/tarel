@@ -205,6 +205,16 @@ class CompactSearchTests(_State):
         self.assertFalse(compact["limit_reached"])
         self.assertLess(len(json.dumps(compact)), 0.6 * len(json.dumps(full, indent=2)))
 
+    def test_a_hit_without_literal_matches_says_so(self) -> None:
+        results = self.sdk.search.workspace("estate", "sales")
+        semantic = replace(results.hits[0], matched_terms=())
+        results = replace(results, hits=(semantic, *results.hits[1:]))
+
+        hits = results.to_compact_dict()["hits"]
+
+        self.assertEqual(hits[0]["matched"], [])
+        self.assertNotIn("matched", hits[1])
+
     def test_inventory_can_be_left_out_in_either_view(self) -> None:
         results = self.sdk.search.workspace("estate", "sales")
 

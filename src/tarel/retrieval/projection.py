@@ -8,7 +8,8 @@ that fixed part outweighs the hits. The compact view keeps the same answers:
   ``include_inventory=False`` leaves it out;
 - a hit keeps its reference, label, type, score, reasons and matched fields (``{label: score}``)
   and only the metadata it actually has (``desc``, ``role``, ``grain``, ``state``); a field
-  equal to the whole result's value (graph, matched terms) is not repeated;
+  equal to the whole result's value (graph, matched terms) is not repeated, while ``matched:
+  []`` marks a hit that matched no query term literally (vector retrieval);
 - empty values are omitted (``null_policy: "omitted"``).
 
 ``limit_reached`` (when the caller passes ``limit``) says that more hits may exist; ``truncated``
@@ -73,7 +74,7 @@ def compact_search_dict(
 
 def _hit(hit: SearchHit, terms: list[str], results: SearchResults) -> dict[str, object]:
     in_label = results.workspace is not None and hit.label.startswith(f"{hit.source_graph}:")
-    return omit_empty(
+    payload = omit_empty(
         {
             "desc": hit.description,
             "duplicates": list(hit.duplicates),
@@ -82,7 +83,6 @@ def _hit(hit: SearchHit, terms: list[str], results: SearchResults) -> dict[str, 
             "grain": hit.grain,
             "graph": None if in_label or results.workspace is None else hit.source_graph,
             "label": hit.label,
-            "matched": None if list(hit.matched_terms) == terms else list(hit.matched_terms),
             "ref": hit.reference or hit.id,
             "role": hit.role,
             "score": hit.score,
@@ -91,6 +91,10 @@ def _hit(hit: SearchHit, terms: list[str], results: SearchResults) -> dict[str, 
             "why": list(hit.reasons),
         }
     )
+    # Inherited from ``terms`` when equal; an empty list (a vector-only hit) must stay visible.
+    if list(hit.matched_terms) != terms:
+        payload["matched"] = list(hit.matched_terms)
+    return dict(sorted(payload.items()))
 
 
 def _inventory(inventory: SearchInventory) -> dict[str, object]:
