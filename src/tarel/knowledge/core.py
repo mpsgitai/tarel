@@ -14,6 +14,7 @@ from tarel.knowledge.contracts import (
     KnowledgeReference,
     ResolvedKnowledgeDocument,
 )
+from tarel.knowledge.sections import select_knowledge_sections
 from tarel.workspaces.contracts import WorkspaceDocument
 
 _SCOPE_RANK = {"global": 0, "system": 1, "graph": 2, "schema": 3, "object": 4}
@@ -28,6 +29,9 @@ def resolve_knowledge(
     mode: str = "none",
     document_ids: tuple[str, ...] = (),
     max_characters: int = DEFAULT_MAX_KNOWLEDGE_CHARACTERS,
+    query: str = "",
+    lineage_matches: frozenset[tuple[str, str, str]] = frozenset(),
+    lineage_terms: tuple[str, ...] = (),
 ) -> KnowledgeContext:
     if mode not in {"none", "scoped"}:
         raise KnowledgeFailure(
@@ -47,14 +51,15 @@ def resolve_knowledge(
             f"Knowledge document not found: {missing[0]}",
         )
     selected = {item: available[item] for item in document_ids}
+    lineage_matched_ids: set[str] = set()
     if mode == "scoped":
-        selected.update(
-            {
-                item.id: item
-                for item in available.values()
-                if knowledge_applies(item, graph, node, workspace=workspace)
-            }
-        )
+        for item in available.values():
+            scope_match = knowledge_applies(item, graph, node, workspace=workspace)
+            lineage_match = knowledge_matches_lineage(item, lineage_matches)
+            if lineage_match:
+                lineage_matched_ids.add(item.id)
+            if scope_match or lineage_match:
+                selected[item.id] = item
     ordered = sorted(
         selected.values(),
         key=lambda item: (_SCOPE_RANK[item.scope.kind], item.id.casefold(), item.id),
@@ -66,16 +71,24 @@ def resolve_knowledge(
         ordered,
         key=lambda item: (
             0 if item.id in explicit else 1,
+            0 if item.id in lineage_matched_ids else 1,
             -_SCOPE_RANK[item.scope.kind],
             item.id.casefold(),
             item.id,
         ),
     )
+    retrieval_query = _knowledge_retrieval_query(
+        graph, node, query=query, lineage_terms=lineage_terms
+    )
     for document in allocation_order:
         if remaining <= 0:
             continue
-        content = document.content[:remaining]
-        truncated = len(content) < len(document.content)
+        content, sections, truncated = select_knowledge_sections(
+            document.id,
+            document.content,
+            query=retrieval_query,
+            max_characters=remaining,
+        )
         allocations[document.id] = ResolvedKnowledgeDocument(
             reference=KnowledgeReference(
                 id=document.id,
@@ -85,6 +98,8 @@ def resolve_knowledge(
                 revision=document.revision,
                 characters=len(content),
                 truncated=truncated,
+                sections=sections,
+                lineage_refs=document.lineage_refs,
             ),
             content=content,
         )
@@ -94,6 +109,45 @@ def resolve_knowledge(
         omitted=tuple(item.id for item in ordered if item.id not in allocations),
         max_characters=max_characters,
     )
+
+
+def knowledge_matches_lineage(
+    document: KnowledgeDocument,
+    lineage_matches: frozenset[tuple[str, str, str]],
+) -> bool:
+    if not document.lineage_refs or not lineage_matches:
+        return False
+    for ref in document.lineage_refs:
+        if (ref.lineage.casefold(), ref.kind, ref.reference.casefold()) in lineage_matches:
+            return True
+    return False
+
+
+def _knowledge_retrieval_query(
+    graph: GraphDocument,
+    node: GraphNode,
+    *,
+    query: str,
+    lineage_terms: tuple[str, ...],
+) -> str:
+    parts: list[str] = []
+    if query.strip():
+        parts.append(query.strip())
+    parts.append(node.label)
+    name = node.metadata.get("name")
+    if isinstance(name, str) and name and name != node.label:
+        parts.append(name)
+    namespace = node.metadata.get("namespace")
+    if isinstance(namespace, str) and namespace:
+        parts.append(namespace)
+    field_names = [
+        item.label
+        for item in graph.nodes
+        if item.type == "field" and item.metadata.get("object_id") == node.id
+    ][:20]
+    parts.extend(field_names)
+    parts.extend(term for term in lineage_terms if term)
+    return " ".join(parts)
 
 
 def knowledge_applies(

@@ -31,6 +31,7 @@ class KnowledgeAPI(RuntimeAPI):
         title: str | None = None,
         state: str = "draft",
         workspace: str | None = None,
+        lineage_refs: tuple[str, ...] = (),
         replace: bool = False,
     ) -> KnowledgeChangeResult:
         return add_knowledge_document_use_case(
@@ -40,6 +41,7 @@ class KnowledgeAPI(RuntimeAPI):
             title=title,
             state=state,
             workspace_name=workspace,
+            lineage_references=lineage_refs,
             replace_existing=replace,
             runtime=self._runtime,
         )
@@ -59,6 +61,7 @@ class KnowledgeAPI(RuntimeAPI):
         documents: tuple[str, ...] = (),
         workspace: str | None = None,
         max_characters: int = DEFAULT_MAX_KNOWLEDGE_CHARACTERS,
+        query: str = "",
     ) -> KnowledgeContext:
         return resolve_knowledge_use_case(
             graph,
@@ -67,5 +70,6 @@ class KnowledgeAPI(RuntimeAPI):
             document_ids=documents,
             workspace_name=workspace,
             max_characters=max_characters,
+            query=query,
             runtime=self._runtime,
         )

@@ -653,6 +653,7 @@ Thin concept CLI; public SDK and CLI use the same application functions.
     - `_run_brief`: brief; returns `int`. Calls `context_packet_brief_use_case`.
     - `_run_diff`: diff; returns `int`. Calls `context_packet_diff_views_use_case`.
     - `_run_impact`: impact; returns `int`. Calls `context_packet_impact_use_case`.
+    - `_run_bootstrap`: bootstrap; returns `int`. Calls `require_graph_or_workspace`, `bootstrap_context_use_case`, `graph_scope_object_ids`.
 - **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
 - **Uses:** `tarel.cli`, `tarel.cli._args`, `tarel.cli._output`, `tarel.cli._pretty_catalog`, `tarel.context.application`, `tarel.context.compiler`, `tarel.context.guidance`, `tarel.context.output`
 
@@ -1313,8 +1314,26 @@ Context use cases: compile, prefix, describe, compare and assess context packets
     - `compare_context_packets_use_case`: compare context packets (use case); returns `ContextDelta`. Calls `load_context_packet`.
     - `context_packet_impact_use_case`: context packet impact (use case); returns `ContextPacketImpact`. Calls `graph_revision`, `load_context_packet`, `context_packet_graph_identity`, `context_packet_impact`; uses the graph change store, graph store.
 - **Output:** returns `ContextBrief`, `ContextDelta`, `ContextPacketDiff`, `ContextPacketImpact`, `ContextResult`, `tuple[ContextPacketDiff, ContextDelta]`
-- **Uses:** `tarel.annotations.states`, `tarel.anomaly_signals`, `tarel.context.compiler`, `tarel.context.guidance`, `tarel.context.hints_application`, `tarel.context.output`, `tarel.context.packets`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.retrieval.ranking`, `tarel.retrieval.search_application`, `tarel.runtime`, `tarel.search`, `tarel.workspaces.application`, `tarel.workspaces.projection`, `tarel.workspaces.scope`
-- **Used by:** `tarel.cli.context`, `tarel.context.grounding_application`, `tarel.sdk.context`, `tarel.ui.query_tools`
+- **Uses:** `tarel.annotations.states`, `tarel.anomaly_signals`, `tarel.context.bootstrap`, `tarel.context.compiler`, `tarel.context.guidance`, `tarel.context.hints_application`, `tarel.context.output`, `tarel.context.packets`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.retrieval.ranking`, `tarel.retrieval.search_application`, `tarel.runtime`, `tarel.search`, `tarel.workspaces.application`, `tarel.workspaces.projection`, `tarel.workspaces.scope`
+- **Used by:** `tarel.cli.context`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.sdk.context`, `tarel.ui.query_tools`
+
+### `src/tarel/context/bootstrap.py`
+
+Adaptive context bootstrap: pick full, focus, workspace_scope, or retrieval.
+
+- **Input:** parameters `annotation_states: frozenset[str] | None`, `anomaly_dir: Path | None`, `areas: tuple[str, ...]`, `bm25_weight: float | None`, `budget_tokens: int`, `focuses: tuple[str, ...]`, `graph: str | None`, `graphs: tuple[str, ...]`, `include_anomaly: bool`, `logical_hints: str | None`, `mode: str`, `model_path: Path | None` …; loads stored documents
+- **Processing:**
+    - `BootstrapCoverage`: Explicit completeness and budget utilization for one bootstrapped context.
+    - `BootstrapCoverage.to_dict`: to dict; returns `dict[str, object]`.
+    - `BootstrapAction`: One allowed, deterministic next expansion action after bootstrap.
+    - `BootstrapAction.to_dict`: to dict; returns `dict[str, object]`.
+    - `ContextBootstrapResult`: Top-level result returned by ``bootstrap_context_use_case``.
+    - `ContextBootstrapResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `ContextBootstrapResult.text`: text; returns `str`.
+    - `bootstrap_context_use_case`: Select and compile the initial context strategy for an agent task. Calls `context_brief`; raises `ContextFailure`.
+- **Output:** returns `ContextBootstrapResult`, `dict[str, object]`, `str`
+- **Uses:** `tarel.context.application`, `tarel.context.compiler`, `tarel.context.guidance`, `tarel.graph.contracts`, `tarel.relationships.core`, `tarel.retrieval.search_application`, `tarel.runtime`, `tarel.workspaces.application`, `tarel.workspaces.projection`
+- **Used by:** `tarel.context.application`, `tarel.mcp.server`, `tarel.mcp.tools`
 
 ### `src/tarel/context/caching.py`
 
@@ -1345,7 +1364,7 @@ Compile bounded agent context from lexical search and reviewed graph relationshi
     - `with_anomaly_signals`: Attach opt-in anomaly signals within ``max_characters`` without changing ``stable``.
 - **Output:** returns `ContextResult`
 - **Uses:** `tarel.annotations.states`, `tarel.context.hints`, `tarel.context.output`, `tarel.errors`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.relationships.core`, `tarel.search`
-- **Used by:** `tarel.cli._pretty_catalog`, `tarel.cli.context`, `tarel.cli.grounding`, `tarel.context.application`, `tarel.context.grounding`, `tarel.context.grounding_application`, `tarel.context.guidance`, `tarel.context.hints_application`, `tarel.context.packets`, `tarel.expansion.application`, `tarel.expansion.projections`, `tarel.sdk.context`, `tarel.ui.query_tools`, `tarel.ui.server`
+- **Used by:** `tarel.cli._pretty_catalog`, `tarel.cli.context`, `tarel.cli.grounding`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding`, `tarel.context.grounding_application`, `tarel.context.guidance`, `tarel.context.hints_application`, `tarel.context.packets`, `tarel.expansion.application`, `tarel.expansion.projections`, `tarel.sdk.context`, `tarel.ui.query_tools`, `tarel.ui.server`
 
 ### `src/tarel/context/grounding.py`
 
@@ -1411,7 +1430,7 @@ Compact, deterministic orientation over versioned context packets.
     - `context_delta`: Describe what changed for a continuing analysis conversation.
 - **Output:** returns `ContextBrief`, `ContextContinuity`, `ContextDelta`, `bool`, `dict[str, object]`, `str`
 - **Uses:** `tarel.context.compiler`, `tarel.context.output`, `tarel.context.packets`
-- **Used by:** `tarel.cli._pretty_catalog`, `tarel.cli.context`, `tarel.context.application`, `tarel.sdk`, `tarel.sdk.context`
+- **Used by:** `tarel.cli._pretty_catalog`, `tarel.cli.context`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.sdk`, `tarel.sdk.context`
 
 ### `src/tarel/context/hints.py`
 
@@ -2308,7 +2327,7 @@ Dependency-free graph contracts and explicit JSON serialization.
     - `GraphDocument.from_dict`: from dict; returns `GraphDocument`.
 - **Output:** returns `AnnotationEvidence`, `AnnotationProvenance`, `GraphAnnotation`, `GraphDocument`, `GraphEdge`, `GraphNode`, `dict[str, Any] | None`, `dict[str, GraphNode]`, `dict[str, object]`
 - **Uses:** `tarel.errors`
-- **Used by:** `tarel.annotations.application`, `tarel.annotations.apply`, `tarel.annotations.contracts`, `tarel.annotations.coverage`, `tarel.annotations.review`, `tarel.annotations.runner`, `tarel.annotations.states`, `tarel.annotations.tasks`, `tarel.anomaly_signals`, `tarel.cli._output`, `tarel.context.application`, `tarel.context.compiler`, `tarel.context.grounding`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.context.packets`, `tarel.discovery.advice`, `tarel.discovery.checks`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.enrichment`, `tarel.entity_resolution.application`, `tarel.entity_resolution.discovery`, `tarel.entity_resolution.projection`, `tarel.focus.application`, `tarel.focus.core`, `tarel.graph.application`, `tarel.graph.build`, `tarel.graph.change_store`, `tarel.graph.changes`, `tarel.graph.projection`, `tarel.graph.reads`, `tarel.graph.refresh`, `tarel.graph.revision`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.application`, `tarel.knowledge.core`, `tarel.lineage.application`, `tarel.lineage.directions`, `tarel.lineage.runtime_application`, `tarel.lineage.traversal`, `tarel.logical_joins.application`, `tarel.mcp.tools`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.packages.application`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.relationships.core`, `tarel.retrieval.checkpoint`, `tarel.retrieval.documents`, `tarel.retrieval.index`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.sdk.graph`, `tarel.sdk.relationship`, `tarel.search`, `tarel.semantic_concepts.application`, `tarel.semantics.bindings`, `tarel.semantics.cube`, `tarel.semantics.ossie`, `tarel.semantics.readers`, `tarel.semantics.sml`, `tarel.sources.application`, `tarel.sync.application`, `tarel.sync.envelope`, `tarel.sync.export`, `tarel.sync.impacts`, `tarel.sync.merge`, `tarel.sync.publish_application`, `tarel.sync.store`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.logical`, `tarel.ui.server`, `tarel.workspaces.application`, `tarel.workspaces.core`, `tarel.workspaces.projection`, `tarel.workspaces.retrieval`, `tarel.workspaces.scope`
+- **Used by:** `tarel.annotations.application`, `tarel.annotations.apply`, `tarel.annotations.contracts`, `tarel.annotations.coverage`, `tarel.annotations.review`, `tarel.annotations.runner`, `tarel.annotations.states`, `tarel.annotations.tasks`, `tarel.anomaly_signals`, `tarel.cli._output`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.compiler`, `tarel.context.grounding`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.context.packets`, `tarel.discovery.advice`, `tarel.discovery.checks`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.enrichment`, `tarel.entity_resolution.application`, `tarel.entity_resolution.discovery`, `tarel.entity_resolution.projection`, `tarel.focus.application`, `tarel.focus.core`, `tarel.graph.application`, `tarel.graph.build`, `tarel.graph.change_store`, `tarel.graph.changes`, `tarel.graph.projection`, `tarel.graph.reads`, `tarel.graph.refresh`, `tarel.graph.revision`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.application`, `tarel.knowledge.core`, `tarel.lineage.application`, `tarel.lineage.directions`, `tarel.lineage.runtime_application`, `tarel.lineage.traversal`, `tarel.logical_joins.application`, `tarel.mcp.tools`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.packages.application`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.relationships.core`, `tarel.retrieval.checkpoint`, `tarel.retrieval.documents`, `tarel.retrieval.index`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.sdk.graph`, `tarel.sdk.relationship`, `tarel.search`, `tarel.semantic_concepts.application`, `tarel.semantics.bindings`, `tarel.semantics.cube`, `tarel.semantics.ossie`, `tarel.semantics.readers`, `tarel.semantics.sml`, `tarel.sources.application`, `tarel.sync.application`, `tarel.sync.envelope`, `tarel.sync.export`, `tarel.sync.impacts`, `tarel.sync.merge`, `tarel.sync.publish_application`, `tarel.sync.store`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.logical`, `tarel.ui.server`, `tarel.workspaces.application`, `tarel.workspaces.core`, `tarel.workspaces.projection`, `tarel.workspaces.retrieval`, `tarel.workspaces.scope`
 
 ### `src/tarel/graph/freshness.py`
 
@@ -2545,7 +2564,7 @@ Small file-first knowledge attachments for annotation context.
 
 Knowledge use cases: add, list, load and resolve scoped business documents.
 
-- **Input:** parameters `document_id: str`, `document_ids: tuple[str, ...]`, `graph: GraphDocument`, `graph_name: str`, `max_characters: int`, `mode: str`, `object_reference: str`, `references: tuple[KnowledgeReference, ...]`, `replace_existing: bool`, `runtime: TarelRuntime | None`, `scope_reference: str`, `source_path: Path` …; loads stored documents; reads files
+- **Input:** parameters `document_id: str`, `document_ids: tuple[str, ...]`, `graph: GraphDocument`, `graph_name: str`, `lineage_references: tuple[str, ...]`, `max_characters: int`, `mode: str`, `object_reference: str`, `query: str`, `references: tuple[KnowledgeReference, ...]`, `replace_existing: bool`, `runtime: TarelRuntime | None` …; loads stored documents; reads files
 - **Processing:**
     - `KnowledgeChangeResult`: record with fields document, path.
     - `add_knowledge_document_use_case`: add knowledge document (use case); returns `KnowledgeChangeResult`. Calls `KnowledgeDocument`; uses the knowledge store; raises `KnowledgeFailure`.
@@ -2555,7 +2574,7 @@ Knowledge use cases: add, list, load and resolve scoped business documents.
     - `knowledge_contexts_for_tasks`: knowledge contexts for tasks; returns `dict[str, KnowledgeContext]`. Calls `resolve_knowledge`; uses the workspace store.
     - `validate_knowledge_references`: validate knowledge references; returns `None`. Uses the knowledge store; raises `KnowledgeFailure`.
 - **Output:** returns `KnowledgeChangeResult`, `KnowledgeContext`, `KnowledgeDocument`, `dict[str, KnowledgeContext]`, `tuple[KnowledgeDocument, ...]`; saves documents to a store
-- **Uses:** `tarel.annotations.contracts`, `tarel.annotations.review`, `tarel.graph.contracts`, `tarel.knowledge.contracts`, `tarel.knowledge.core`, `tarel.runtime`, `tarel.workspaces.contracts`
+- **Uses:** `tarel.annotations.contracts`, `tarel.annotations.review`, `tarel.graph.contracts`, `tarel.knowledge.contracts`, `tarel.knowledge.core`, `tarel.lineage.contracts`, `tarel.runtime`, `tarel.workspaces.contracts`
 - **Used by:** `tarel.annotations.application`, `tarel.cli.knowledge`, `tarel.sdk.knowledge`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`
 
 ### `src/tarel/knowledge/contracts.py`
@@ -2570,12 +2589,17 @@ Versioned contracts for bounded annotation reference documents.
     - `KnowledgeScope.to_dict`: to dict; returns `dict[str, object]`.
     - `KnowledgeScope.from_dict`: from dict; returns `KnowledgeScope`.
     - `KnowledgeScope.label`: label; returns `str`.
-    - `KnowledgeDocument`: record with fields id, title, scope, content, source_name, state, contract_version.
+    - `KnowledgeLineageRef`: Typed link from a knowledge document to a lineage workflow, definition, or step.
+    - `KnowledgeLineageRef.parse`: parse; returns `KnowledgeLineageRef`.
+    - `KnowledgeLineageRef.to_dict`: to dict; returns `dict[str, str]`.
+    - `KnowledgeLineageRef.from_dict`: from dict; returns `KnowledgeLineageRef`.
+    - `KnowledgeLineageRef.label`: label; returns `str`.
+    - `KnowledgeDocument`: record with fields id, title, scope, content, source_name, state, lineage_refs, contract_version.
     - `KnowledgeDocument.content_hash`: content hash; returns `str`.
     - `KnowledgeDocument.revision`: revision; returns `str`.
     - `KnowledgeDocument.to_dict`: to dict; returns `dict[str, object]`.
     - `KnowledgeDocument.from_dict`: from dict; returns `KnowledgeDocument`.
-    - `KnowledgeReference`: record with fields id, title, scope, state, revision, characters, truncated.
+    - `KnowledgeReference`: record with fields id, title, scope, state, revision, characters, truncated, sections ….
     - `KnowledgeReference.to_dict`: to dict; returns `dict[str, object]`.
     - `KnowledgeReference.from_dict`: from dict; returns `KnowledgeReference`.
     - `ResolvedKnowledgeDocument`: record with fields reference, content.
@@ -2585,21 +2609,38 @@ Versioned contracts for bounded annotation reference documents.
     - `KnowledgeContext.characters`: characters; returns `int`.
     - `KnowledgeContext.to_dict`: to dict; returns `dict[str, object]`.
     - `validate_knowledge_document`: validate knowledge document; returns `None`.
-- **Output:** returns `KnowledgeDocument`, `KnowledgeReference`, `KnowledgeScope`, `dict[str, object]`, `int`, `str`, `tuple[KnowledgeReference, ...]`
-- **Uses:** `tarel.errors`
+- **Output:** returns `KnowledgeDocument`, `KnowledgeLineageRef`, `KnowledgeReference`, `KnowledgeScope`, `dict[str, object]`, `dict[str, str]`, `int`, `str`, `tuple[KnowledgeReference, ...]`
+- **Uses:** `tarel.errors`, `tarel.knowledge.sections`
 - **Used by:** `tarel.annotations.application`, `tarel.annotations.apply`, `tarel.annotations.contracts`, `tarel.annotations.tasks`, `tarel.cli._args`, `tarel.cli.knowledge`, `tarel.knowledge`, `tarel.knowledge.application`, `tarel.knowledge.core`, `tarel.knowledge.store`, `tarel.packages.application`, `tarel.sdk`, `tarel.sdk.annotation`, `tarel.sdk.knowledge`, `tarel.ui.backend`, `tarel.ui.server`
 
 ### `src/tarel/knowledge/core.py`
 
 Deterministic scope resolution and budgeting for annotation knowledge.
 
-- **Input:** parameters `document: KnowledgeDocument`, `document_ids: tuple[str, ...]`, `documents: Iterable[KnowledgeDocument]`, `graph: GraphDocument`, `max_characters: int`, `mode: str`, `node: GraphNode`, `workspace: WorkspaceDocument | None`
+- **Input:** parameters `document: KnowledgeDocument`, `document_ids: tuple[str, ...]`, `documents: Iterable[KnowledgeDocument]`, `graph: GraphDocument`, `lineage_matches: frozenset[tuple[str, str, str]]`, `lineage_terms: tuple[str, ...]`, `max_characters: int`, `mode: str`, `node: GraphNode`, `query: str`, `workspace: WorkspaceDocument | None`
 - **Processing:**
-    - `resolve_knowledge`: resolve knowledge; returns `KnowledgeContext`. Calls `KnowledgeContext`, `ResolvedKnowledgeDocument`, `KnowledgeReference`; raises `KnowledgeFailure`.
+    - `resolve_knowledge`: resolve knowledge; returns `KnowledgeContext`. Calls `KnowledgeContext`, `select_knowledge_sections`, `ResolvedKnowledgeDocument`, `KnowledgeReference`; raises `KnowledgeFailure`.
+    - `knowledge_matches_lineage`: knowledge matches lineage; returns `bool`.
     - `knowledge_applies`: knowledge applies; returns `bool`.
 - **Output:** returns `KnowledgeContext`, `bool`
-- **Uses:** `tarel.graph.contracts`, `tarel.knowledge.contracts`, `tarel.workspaces.contracts`
+- **Uses:** `tarel.graph.contracts`, `tarel.knowledge.contracts`, `tarel.knowledge.sections`, `tarel.workspaces.contracts`
 - **Used by:** `tarel.knowledge.application`, `tarel.packages.application`, `tarel.ui.backend`
+
+### `src/tarel/knowledge/sections.py`
+
+Deterministic Markdown/text section splitting and BM25 selection for knowledge docs.
+
+- **Input:** parameters `content: str`, `data: dict[str, Any]`, `document_id: str`, `max_characters: int`, `query: str`
+- **Processing:**
+    - `KnowledgeSection`: One deterministic structural section of a Markdown or plain-text document.
+    - `SelectedKnowledgeSection`: Traceable metadata for one section selected into a bounded knowledge context.
+    - `SelectedKnowledgeSection.to_dict`: to dict; returns `dict[str, object]`.
+    - `SelectedKnowledgeSection.from_dict`: from dict; returns `SelectedKnowledgeSection`.
+    - `split_knowledge_sections`: Split Markdown by headings (ignoring fenced code), or plain text by paragraphs.
+    - `select_knowledge_sections`: Select the highest-ranked sections that fit within ``max_characters``. Calls `rank_bm25`, `RetrievalDocument`.
+- **Output:** returns `SelectedKnowledgeSection`, `dict[str, object]`, `tuple[KnowledgeSection, ...]`, `tuple[str, tuple[SelectedKnowledgeSection, ...], bool]`
+- **Uses:** `tarel.retrieval.bm25`, `tarel.retrieval.contracts`
+- **Used by:** `tarel.knowledge.contracts`, `tarel.knowledge.core`
 
 ### `src/tarel/knowledge/store.py`
 
@@ -2785,7 +2826,7 @@ Dependency-free persisted contracts for reviewed static lineage.
     - `validate_lineage_document`: Raise ``LineageFailure`` unless every section of ``document`` is internally consistent.
 - **Output:** returns `LineageDocument`, `dict[str, LineageClaim]`, `dict[str, LineageDefinition]`, `dict[str, object]`, `dict[str, str]`
 - **Uses:** `tarel.errors`
-- **Used by:** `tarel.cli.lineage`, `tarel.context.grounding`, `tarel.context.grounding_application`, `tarel.focus.application`, `tarel.focus.core`, `tarel.lineage`, `tarel.lineage._runtime_parse`, `tarel.lineage.analysis_application`, `tarel.lineage.analysis_cache`, `tarel.lineage.analyzers`, `tarel.lineage.application`, `tarel.lineage.change_store`, `tarel.lineage.core`, `tarel.lineage.dbt`, `tarel.lineage.directions`, `tarel.lineage.manual`, `tarel.lineage.projection`, `tarel.lineage.refresh`, `tarel.lineage.resolution`, `tarel.lineage.review`, `tarel.lineage.revision`, `tarel.lineage.runtime`, `tarel.lineage.runtime_application`, `tarel.lineage.runtime_inputs`, `tarel.lineage.runtime_logical`, `tarel.lineage.runtime_records`, `tarel.lineage.runtime_store`, `tarel.lineage.source`, `tarel.lineage.status`, `tarel.lineage.store`, `tarel.lineage.tasks`, `tarel.lineage.trace_application`, `tarel.lineage.traversal`, `tarel.packages.application`, `tarel.sdk.lineage`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.lineage`, `tarel.ui.payloads.lineage_flows`, `tarel.ui.payloads.lineage_source`, `tarel.ui.server`
+- **Used by:** `tarel.cli.lineage`, `tarel.context.grounding`, `tarel.context.grounding_application`, `tarel.focus.application`, `tarel.focus.core`, `tarel.knowledge.application`, `tarel.lineage`, `tarel.lineage._runtime_parse`, `tarel.lineage.analysis_application`, `tarel.lineage.analysis_cache`, `tarel.lineage.analyzers`, `tarel.lineage.application`, `tarel.lineage.change_store`, `tarel.lineage.core`, `tarel.lineage.dbt`, `tarel.lineage.directions`, `tarel.lineage.manual`, `tarel.lineage.projection`, `tarel.lineage.refresh`, `tarel.lineage.resolution`, `tarel.lineage.review`, `tarel.lineage.revision`, `tarel.lineage.runtime`, `tarel.lineage.runtime_application`, `tarel.lineage.runtime_inputs`, `tarel.lineage.runtime_logical`, `tarel.lineage.runtime_records`, `tarel.lineage.runtime_store`, `tarel.lineage.source`, `tarel.lineage.status`, `tarel.lineage.store`, `tarel.lineage.tasks`, `tarel.lineage.trace_application`, `tarel.lineage.traversal`, `tarel.packages.application`, `tarel.sdk.lineage`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.lineage`, `tarel.ui.payloads.lineage_flows`, `tarel.ui.payloads.lineage_source`, `tarel.ui.server`
 
 ### `src/tarel/lineage/core.py`
 
@@ -3334,14 +3375,14 @@ MCP transport adapter for ``tarel mcp serve``.
     - `create_mcp_server`: Build a configured MCP server instance and its underlying dispatcher. Calls `TarelMcpDispatcher`.
     - `serve_mcp`: Start the TAREL MCP server over stdio or streamable-http.
 - **Output:** returns `int`, `tuple[Any, TarelMcpDispatcher]`
-- **Uses:** `tarel.mcp.contracts`, `tarel.mcp.policy`, `tarel.mcp.tools`
+- **Uses:** `tarel.context.bootstrap`, `tarel.mcp.contracts`, `tarel.mcp.policy`, `tarel.mcp.tools`
 - **Used by:** `tarel.cli.mcp`, `tarel.mcp`
 
 ### `src/tarel/mcp/tools.py`
 
 Coarse-grained, budget-enforced TAREL MCP tool dispatcher over ``Tarel(state_root)``.
 
-- **Input:** parameters `action: str`, `auto_catalog: bool`, `budget_tokens: int | None`, `collapse_duplicates: bool`, `cursor: str | None`, `direction: str`, `diversity: str`, `exclude_graphs: Sequence[str] | None`, `graph: str | None`, `graph: str`, `graphs: Sequence[str] | None`, `include_inventory: bool` …; loads stored documents
+- **Input:** parameters `action: str`, `areas: Sequence[str] | None`, `auto_catalog: bool`, `budget_tokens: int | None`, `budget_tokens: int`, `collapse_duplicates: bool`, `cursor: str | None`, `direction: str`, `diversity: str`, `exclude_graphs: Sequence[str] | None`, `focuses: Sequence[str] | None`, `graph: str | None` …; loads stored documents
 - **Processing:**
     - `TarelMcpDispatcher`: Transport-agnostic dispatcher implementing the 8 TAREL MCP tools.
     - `TarelMcpDispatcher.client`: The underlying explicit-root ``Tarel`` SDK client.
@@ -3351,12 +3392,13 @@ Coarse-grained, budget-enforced TAREL MCP tool dispatcher over ``Tarel(state_roo
     - `TarelMcpDispatcher.graph_inspect`: graph inspect; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.search`: search; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.context`: context; returns `dict[str, Any]`.
+    - `TarelMcpDispatcher.context_bootstrap`: context bootstrap; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.grounding`: grounding; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.lineage_trace`: lineage trace; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.focus`: focus; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.annotate_draft`: annotate draft; returns `dict[str, Any]`.
 - **Output:** returns `Path`, `Tarel`, `dict[str, Any]`, `tuple[str, ...]`
-- **Uses:** `tarel.budget`, `tarel.graph.contracts`, `tarel.mcp.contracts`, `tarel.mcp.policy`, `tarel.sdk`
+- **Uses:** `tarel.budget`, `tarel.context.bootstrap`, `tarel.graph.contracts`, `tarel.mcp.contracts`, `tarel.mcp.policy`, `tarel.sdk`
 - **Used by:** `tarel.mcp`, `tarel.mcp.server`
 
 ## `tarel`
@@ -3880,7 +3922,7 @@ Small deterministic relationship operations over a TAREL graph.
     - `resolve_field`: resolve field; returns `ResolvedField`.
 - **Output:** returns `GraphNode`, `RelationshipPair`, `ResolvedField`, `dict[str, object]`, `float`, `str`, `tuple[GraphDocument, GraphEdge]`, `tuple[GraphDocument, tuple[GraphEdge, ...]]`, `tuple[GraphEdge, ...]`, `tuple[RelationshipPair, ...]`
 - **Uses:** `tarel.connectors.contracts`, `tarel.errors`, `tarel.graph.contracts`
-- **Used by:** `tarel.context.compiler`, `tarel.discovery.checks`, `tarel.discovery.promotion`, `tarel.enrichment`, `tarel.entity_resolution.application`, `tarel.entity_resolution.discovery`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.sources.application`, `tarel.ui.server`, `tarel.workspaces.core`
+- **Used by:** `tarel.context.bootstrap`, `tarel.context.compiler`, `tarel.discovery.checks`, `tarel.discovery.promotion`, `tarel.enrichment`, `tarel.entity_resolution.application`, `tarel.entity_resolution.discovery`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.sources.application`, `tarel.ui.server`, `tarel.workspaces.core`
 
 ## `tarel`
 
@@ -3924,7 +3966,7 @@ Dependency-free BM25 used by local and hybrid retrieval.
     - `rank_bm25`: rank bm25; returns `tuple[RankedDocument, ...]`. Calls `RankedDocument`.
 - **Output:** returns `tuple[RankedDocument, ...]`, `tuple[str, ...]`
 - **Uses:** `tarel.retrieval.contracts`
-- **Used by:** `tarel.discovery.application`, `tarel.lineage.traversal`, `tarel.retrieval.ranking`
+- **Used by:** `tarel.discovery.application`, `tarel.knowledge.sections`, `tarel.lineage.traversal`, `tarel.retrieval.ranking`
 
 ### `src/tarel/retrieval/catalog.py`
 
@@ -3990,7 +4032,7 @@ Small contracts shared by local retrieval implementations.
     - `ModelCatalog`: The models a provider offers for one task (embedding or reranker).
 - **Output:** returns `bool`, `dict[str, int | bool]`, `dict[str, object]`, `int`, `int | None`, `str`, `tuple[float, ...]`, `tuple[tuple[float, ...], ...]`
 - **Uses:** `tarel.errors`
-- **Used by:** `tarel.cli.retrieval`, `tarel.discovery.application`, `tarel.lineage.traversal`, `tarel.retrieval`, `tarel.retrieval.application`, `tarel.retrieval.bm25`, `tarel.retrieval.catalog`, `tarel.retrieval.checkpoint`, `tarel.retrieval.documents`, `tarel.retrieval.index`, `tarel.retrieval.local`, `tarel.retrieval.plugins`, `tarel.retrieval.ranking`, `tarel.retrieval.remote`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.retrieval.settings`, `tarel.retrieval.vectors`, `tarel.runtime`, `tarel.sdk.index`, `tarel.sdk.retrieval`, `tarel.ui.backend`, `tarel.ui.server`
+- **Used by:** `tarel.cli.retrieval`, `tarel.discovery.application`, `tarel.knowledge.sections`, `tarel.lineage.traversal`, `tarel.retrieval`, `tarel.retrieval.application`, `tarel.retrieval.bm25`, `tarel.retrieval.catalog`, `tarel.retrieval.checkpoint`, `tarel.retrieval.documents`, `tarel.retrieval.index`, `tarel.retrieval.local`, `tarel.retrieval.plugins`, `tarel.retrieval.ranking`, `tarel.retrieval.remote`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.retrieval.settings`, `tarel.retrieval.vectors`, `tarel.runtime`, `tarel.sdk.index`, `tarel.sdk.retrieval`, `tarel.ui.backend`, `tarel.ui.server`
 
 ### `src/tarel/retrieval/documents.py`
 
@@ -4142,7 +4184,7 @@ Search use cases: rank the objects of one graph or a workspace scope for a query
     - `resolve_graph_object_scope_use_case`: Return every physical object allowed by one graph working scope. Uses the graph store.
 - **Output:** returns `GraphDocument`, `SearchResults`, `tuple[str, ...]`, `tuple[tuple[str, ...], bool, tuple[str, ...]]`
 - **Uses:** `tarel.annotations.states`, `tarel.focus.application`, `tarel.graph.contracts`, `tarel.object_families.search`, `tarel.retrieval.application`, `tarel.retrieval.contracts`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.settings`, `tarel.runtime`, `tarel.search`, `tarel.workspaces.application`, `tarel.workspaces.retrieval`, `tarel.workspaces.scope`
-- **Used by:** `tarel.cli.search`, `tarel.context.application`, `tarel.sdk.search`, `tarel.ui.query_tools`
+- **Used by:** `tarel.cli.search`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.sdk.search`, `tarel.ui.query_tools`
 
 ### `src/tarel/retrieval/settings.py`
 
@@ -4219,7 +4261,7 @@ Explicit local state boundary shared by the CLI and SDK.
     - `resolve_runtime`: The runtime a use case reads and writes with.
 - **Output:** returns `Any`, `FileDiscoveryStore`, `FileEntityResolutionStore`, `FileFocusStore`, `FileGraphChangeStore`, `FileGraphStore`, `FileKnowledgeStore`, `FileLineageAnalysisCache`, `FileLineageChangeStore`, `FileLineageStore`
 - **Uses:** `tarel.discovery.store`, `tarel.entity_resolution.store`, `tarel.focus.store`, `tarel.graph.change_store`, `tarel.graph.store`, `tarel.knowledge.store`, `tarel.lineage.analysis_cache`, `tarel.lineage.change_store`, `tarel.lineage.runtime_store`, `tarel.lineage.store`, `tarel.logical_joins.store`, `tarel.object_families.store`, `tarel.reference_mapping.store`, `tarel.retrieval.contracts`, `tarel.retrieval.index`, `tarel.retrieval.local`, `tarel.retrieval.settings`, `tarel.semantic_concepts.store`, `tarel.semantics.store`, `tarel.sources.store`, `tarel.sync.store`, `tarel.topology.store`, `tarel.workspaces.store`
-- **Used by:** `tarel.annotations.application`, `tarel.anomaly_signals`, `tarel.cli.sync`, `tarel.cli.ui`, `tarel.context.application`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.discovery.advice`, `tarel.discovery.application`, `tarel.discovery.checks`, `tarel.discovery.coverage_application`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.entity_resolution.application`, `tarel.expansion.application`, `tarel.expansion.projections`, `tarel.focus.application`, `tarel.graph.application`, `tarel.graph.reads`, `tarel.knowledge.application`, `tarel.lineage.analysis_application`, `tarel.lineage.application`, `tarel.lineage.runtime_application`, `tarel.lineage.trace_application`, `tarel.logical_joins.application`, `tarel.object_bindings.application`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.retrieval.application`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.retrieval.settings`, `tarel.sdk`, `tarel.sdk._base`, `tarel.sdk._scope`, `tarel.sdk.client`, `tarel.sdk.retrieval`, `tarel.semantic_concepts.application`, `tarel.semantics.application`, `tarel.sources.application`, `tarel.sync.admin_application`, `tarel.sync.application`, `tarel.sync.impacts`, `tarel.sync.inbox`, `tarel.sync.publish_application`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.query_tools`, `tarel.ui.server`, `tarel.workspaces.application`
+- **Used by:** `tarel.annotations.application`, `tarel.anomaly_signals`, `tarel.cli.sync`, `tarel.cli.ui`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.discovery.advice`, `tarel.discovery.application`, `tarel.discovery.checks`, `tarel.discovery.coverage_application`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.entity_resolution.application`, `tarel.expansion.application`, `tarel.expansion.projections`, `tarel.focus.application`, `tarel.graph.application`, `tarel.graph.reads`, `tarel.knowledge.application`, `tarel.lineage.analysis_application`, `tarel.lineage.application`, `tarel.lineage.runtime_application`, `tarel.lineage.trace_application`, `tarel.logical_joins.application`, `tarel.object_bindings.application`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.retrieval.application`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.retrieval.settings`, `tarel.sdk`, `tarel.sdk._base`, `tarel.sdk._scope`, `tarel.sdk.client`, `tarel.sdk.retrieval`, `tarel.semantic_concepts.application`, `tarel.semantics.application`, `tarel.sources.application`, `tarel.sync.admin_application`, `tarel.sync.application`, `tarel.sync.impacts`, `tarel.sync.inbox`, `tarel.sync.publish_application`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.query_tools`, `tarel.ui.server`, `tarel.workspaces.application`
 
 ### `src/tarel/sdk/__init__.py`
 
@@ -4312,10 +4354,11 @@ Low-level read-only connector operations for embedded harnesses.
 
 ``tarel.context``: compile, split, compare and expand context packets.
 
-- **Input:** parameters `annotation_states: frozenset[str] | None`, `anomaly_dir: str | Path | None`, `areas: tuple[str, ...]`, `bm25_weight: float | None`, `current: ContextResult | ContextPacketSnapshot | dict[str, object] | str | Path`, `focuses: tuple[str, ...]`, `graph: str`, `graphs: tuple[str, ...]`, `include_anomaly: bool`, `inputs: Mapping[str, ExpansionInput] | None`, `left: str | Path`, `logical_hints: str | None` …
+- **Input:** parameters `annotation_states: frozenset[str] | None`, `anomaly_dir: str | Path | None`, `areas: tuple[str, ...]`, `bm25_weight: float | None`, `budget_tokens: int`, `current: ContextResult | ContextPacketSnapshot | dict[str, object] | str | Path`, `focuses: tuple[str, ...]`, `graph: str | None`, `graph: str`, `graphs: tuple[str, ...]`, `include_anomaly: bool`, `inputs: Mapping[str, ExpansionInput] | None` …
 - **Processing:**
     - `ContextAPI`: Compile, split, brief, compare and expand context packets for a harness.
     - `ContextAPI.expand`: expand; returns `ContextExpansion`. Calls `expand_context_use_case`.
+    - `ContextAPI.bootstrap`: Select full, focus, workspace_scope, or retrieval context automatically. Calls `workspace_focuses`, `workspace_scope_arguments`, `bootstrap_context_use_case`, `workspace_objects`, `optional_path`.
     - `ContextAPI.prefix_graph`: prefix graph; returns `ContextResult`. Calls `compile_context_prefix_use_case`.
     - `ContextAPI.prefix_workspace`: prefix workspace; returns `ContextResult`. Calls `workspace_focuses`, `workspace_scope_arguments`, `compile_workspace_context_prefix_use_case`, `workspace_objects`.
     - `ContextAPI.split`: split; returns `ContextCacheParts`. Calls `split_context_packet`.
@@ -4325,7 +4368,7 @@ Low-level read-only connector operations for embedded harnesses.
     - `ContextAPI.impact`: impact; returns `ContextPacketImpact`. Calls `context_packet_impact_use_case`.
     - `ContextAPI.graph`: graph; returns `ContextResult`. Calls `compile_context_use_case`, `optional_path`.
     - `ContextAPI.workspace`: workspace; returns `ContextResult`. Calls `workspace_focuses`, `workspace_scope_arguments`, `compile_workspace_context_use_case`, `workspace_objects`, `optional_path`.
-- **Output:** returns `ContextBrief`, `ContextCacheParts`, `ContextDelta`, `ContextExpansion`, `ContextPacketDiff`, `ContextPacketImpact`, `ContextResult`
+- **Output:** returns `ContextBootstrapResult`, `ContextBrief`, `ContextCacheParts`, `ContextDelta`, `ContextExpansion`, `ContextPacketDiff`, `ContextPacketImpact`, `ContextResult`
 - **Uses:** `tarel.context.application`, `tarel.context.caching`, `tarel.context.compiler`, `tarel.context.guidance`, `tarel.context.output`, `tarel.context.packets`, `tarel.expansion.application`, `tarel.expansion.contracts`, `tarel.sdk._base`, `tarel.sdk._scope`, `tarel.workspaces.scope`
 - **Used by:** `tarel.sdk.client`
 
@@ -4479,7 +4522,7 @@ TAREL Hub discovery, project suggestion, and explicit installation facade.
 
 ``tarel.knowledge``: scoped business documents.
 
-- **Input:** parameters `document_id: str`, `documents: tuple[str, ...]`, `graph: str`, `max_characters: int`, `mode: str`, `object_reference: str`, `path: str | Path`, `replace: bool`, `scope: str`, `state: str`, `title: str | None`, `workspace: str | None`
+- **Input:** parameters `document_id: str`, `documents: tuple[str, ...]`, `graph: str`, `lineage_refs: tuple[str, ...]`, `max_characters: int`, `mode: str`, `object_reference: str`, `path: str | Path`, `query: str`, `replace: bool`, `scope: str`, `state: str` …
 - **Processing:**
     - `KnowledgeAPI`: Add and resolve scoped business documents used as annotation evidence.
     - `KnowledgeAPI.add`: add; returns `KnowledgeChangeResult`. Calls `add_knowledge_document_use_case`.
@@ -5821,7 +5864,7 @@ Workspace use cases: systems, areas, zones, cross-graph relationships and scopes
     - `show_workspace_zone_use_case`: show workspace zone (use case); returns `ResolvedZone`. Calls `require_system`, `resolve_zone`; uses the graph store, workspace store.
 - **Output:** returns `ResolvedScope`, `ResolvedZone`, `WorkspaceChangeResult`, `WorkspaceDocument`, `WorkspaceRelationshipChangeResult`, `dict[str, object]`, `tuple[WorkspaceDocument, dict[str, GraphDocument], ResolvedScope]`, `tuple[str, ...]`; saves documents to a store
 - **Uses:** `tarel.focus.application`, `tarel.graph.contracts`, `tarel.graph.store`, `tarel.runtime`, `tarel.workspaces.contracts`, `tarel.workspaces.core`, `tarel.workspaces.overview`, `tarel.workspaces.scope`
-- **Used by:** `tarel.annotations.application`, `tarel.cli.workspace`, `tarel.context.application`, `tarel.context.grounding_application`, `tarel.expansion.application`, `tarel.lineage.trace_application`, `tarel.retrieval.application`, `tarel.retrieval.search_application`, `tarel.sdk._scope`, `tarel.sdk.view`, `tarel.sdk.workspace`, `tarel.ui.backend`, `tarel.ui.query_tools`
+- **Used by:** `tarel.annotations.application`, `tarel.cli.workspace`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.expansion.application`, `tarel.lineage.trace_application`, `tarel.retrieval.application`, `tarel.retrieval.search_application`, `tarel.sdk._scope`, `tarel.sdk.view`, `tarel.sdk.workspace`, `tarel.ui.backend`, `tarel.ui.query_tools`
 
 ### `src/tarel/workspaces/contracts.py`
 
@@ -5863,7 +5906,7 @@ Versioned, dependency-free workspace contracts.
 
 Pure workspace transformations and graph-reference validation.
 
-- **Input:** parameters `description: str | None`, `endpoint: WorkspaceRelationshipEndpoint`, `graph: GraphDocument`, `graph_names: tuple[str, ...]`, `graphs: Mapping[str, GraphDocument]`, `name: str`, `object_references: tuple[str, ...]`, `reason: str`, `reference: str`, `relationship_id: str`, `schemas: tuple[SchemaReference, ...]`, `source_reference: str` …
+- **Input:** parameters `description: str | None`, `endpoint: WorkspaceRelationshipEndpoint`, `graph: GraphDocument`, `graph_names: tuple[str, ...]`, `graphs: Mapping[str, GraphDocument]`, `name: str`, `object_references: tuple[str, ...]`, `reason: str`, `reference: str`, `relationship_id: str`, `schemas: tuple[SchemaReference, ...]`, `source_reference: str | tuple[str, ...]` …
 - **Processing:**
     - `ResolvedZoneObject`: record with fields graph, area, namespace, name, label, type, object_id.
     - `ResolvedZoneObject.to_dict`: to dict; returns `dict[str, str]`.
@@ -5875,7 +5918,8 @@ Pure workspace transformations and graph-reference validation.
     - `define_system`: define system; returns `WorkspaceDocument`. Calls `WorkspaceSystem`, `validate_workspace`.
     - `define_area`: define area; returns `WorkspaceDocument`. Calls `Area`, `validate_workspace`.
     - `define_zone`: define zone; returns `WorkspaceDocument`. Calls `Zone`, `validate_workspace`.
-    - `add_workspace_relationship`: Persist one explicit join whose endpoints may belong to different graphs. Calls `WorkspaceRelationship`, `validate_workspace`; raises `WorkspaceFailure`.
+    - `add_workspace_relationship`: Persist one explicit join whose endpoints may belong to different graphs.
+    - `add_workspace_relationship_fields`: Persist one explicit single- or multi-field join across workspace graphs. Calls `WorkspaceRelationship`, `validate_workspace`; raises `WorkspaceFailure`.
     - `decide_workspace_relationship`: decide workspace relationship; returns `tuple[WorkspaceDocument, WorkspaceRelationship]`. Calls `validate_workspace`; raises `WorkspaceFailure`.
     - `parse_schema_reference`: parse schema reference; returns `SchemaReference`. Calls `SchemaReference`; raises `WorkspaceFailure`.
     - `require_system`: require system; returns `WorkspaceSystem`. Raises `WorkspaceFailure`.
@@ -5922,10 +5966,10 @@ Deterministic in-memory graph projection for one resolved workspace scope.
 - **Processing:**
     - `workspace_graph_name`: workspace graph name; returns `str`.
     - `scoped_node_id`: scoped node id; returns `str`.
-    - `project_workspace_scope`: Combine selected graph fragments without changing their persisted documents. Calls `GraphDocument`, `GraphEdge`, `GraphNode`.
+    - `project_workspace_scope`: Combine selected graph fragments without changing their persisted documents. Calls `GraphDocument`, `GraphEdge`, `GraphNode`; raises `WorkspaceFailure`.
 - **Output:** returns `GraphDocument`, `str`
 - **Uses:** `tarel.graph.contracts`, `tarel.workspaces.contracts`, `tarel.workspaces.core`, `tarel.workspaces.scope`
-- **Used by:** `tarel.context.application`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.expansion.application`, `tarel.object_families.search`, `tarel.workspaces.retrieval`
+- **Used by:** `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.expansion.application`, `tarel.object_families.search`, `tarel.workspaces.retrieval`
 
 ### `src/tarel/workspaces/retrieval.py`
 

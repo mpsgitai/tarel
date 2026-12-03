@@ -121,8 +121,8 @@ class WorkspaceAPI(RuntimeAPI):
         self,
         name: str,
         *,
-        source: str,
-        target: str,
+        source: str | tuple[str, ...],
+        target: str | tuple[str, ...],
         reason: str,
         validated: bool = False,
     ) -> WorkspaceRelationshipChangeResult:

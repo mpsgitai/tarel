@@ -67,7 +67,9 @@ _COMMAND_TO_MODULE: dict[str, str] = {
     for command_name in command_names
 }
 
-_CONTEXT_SUBCOMMANDS = {"build", "prefix", "brief", "diff", "impact", "expand", "-h", "--help"}
+_CONTEXT_SUBCOMMANDS = {
+    "bootstrap", "build", "prefix", "brief", "diff", "impact", "expand", "-h", "--help",
+}
 
 
 def _load_command_module(module_name: str) -> ModuleType:

@@ -6,6 +6,9 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from tarel.context.application import (
+    DEFAULT_BOOTSTRAP_BUDGET_TOKENS,
+    ContextBootstrapResult,
+    bootstrap_context_use_case,
     compare_context_use_case,
     compile_context_prefix_use_case,
     compile_context_use_case,
@@ -17,7 +20,13 @@ from tarel.context.application import (
     diff_context_packets_use_case,
 )
 from tarel.context.caching import ContextCacheParts, split_context_packet
-from tarel.context.compiler import ContextResult
+from tarel.context.compiler import (
+    DEFAULT_PREFIX_MAX_CHARACTERS,
+    DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT,
+    DEFAULT_PREFIX_MAX_JOINS,
+    DEFAULT_PREFIX_MAX_OBJECTS,
+    ContextResult,
+)
 from tarel.context.guidance import ContextBrief, ContextDelta
 from tarel.context.output import DEFAULT_MAX_CONTEXT_CHARACTERS
 from tarel.context.packets import ContextPacketDiff, ContextPacketImpact, ContextPacketSnapshot
@@ -41,15 +50,76 @@ class ContextAPI(RuntimeAPI):
             runtime=self._runtime,
         )
 
+    def bootstrap(
+        self,
+        *,
+        graph: str | None = None,
+        workspace: str | None = None,
+        task: str = "",
+        budget_tokens: int = DEFAULT_BOOTSTRAP_BUDGET_TOKENS,
+        namespace: str | None = None,
+        selection: ScopeSelection | None = None,
+        systems: tuple[str, ...] = (),
+        graphs: tuple[str, ...] = (),
+        areas: tuple[str, ...] = (),
+        schemas: tuple[str, ...] = (),
+        zones: tuple[str, ...] = (),
+        focuses: tuple[str, ...] = (),
+        scope_objects: tuple[str, ...] = (),
+        mode: str = "bm25",
+        model_path: str | Path | None = None,
+        n_threads: int | None = None,
+        bm25_weight: float | None = None,
+        annotation_states: frozenset[str] | None = None,
+        validated_only: bool = False,
+        logical_hints: str | None = None,
+        include_anomaly: bool = False,
+        anomaly_dir: str | Path | None = None,
+    ) -> ContextBootstrapResult:
+        """Select full, focus, workspace_scope, or retrieval context automatically."""
+        focus_names = workspace_focuses(selection, focuses)
+        systems, graphs, areas, schemas, zones = workspace_scope_arguments(
+            selection,
+            systems=systems,
+            graphs=graphs,
+            areas=areas,
+            schemas=schemas,
+            zones=zones,
+        )
+        return bootstrap_context_use_case(
+            graph=graph,
+            workspace=workspace,
+            task=task,
+            budget_tokens=budget_tokens,
+            namespace=namespace,
+            systems=systems,
+            graphs=graphs,
+            areas=areas,
+            schemas=schemas,
+            zones=zones,
+            focuses=focus_names,
+            scope_objects=workspace_objects(selection, scope_objects),
+            mode=mode,
+            model_path=optional_path(model_path),
+            n_threads=n_threads,
+            bm25_weight=bm25_weight,
+            annotation_states=annotation_states,
+            validated_only=validated_only,
+            logical_hints=logical_hints,
+            include_anomaly=include_anomaly,
+            anomaly_dir=optional_path(anomaly_dir),
+            runtime=self._runtime,
+        )
+
     def prefix_graph(
         self,
         name: str,
         *,
         namespace: str | None = None,
-        max_objects: int = 250,
-        max_joins: int = 500,
-        max_fields_per_object: int = 50,
-        max_characters: int = 500_000,
+        max_objects: int = DEFAULT_PREFIX_MAX_OBJECTS,
+        max_joins: int = DEFAULT_PREFIX_MAX_JOINS,
+        max_fields_per_object: int = DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT,
+        max_characters: int = DEFAULT_PREFIX_MAX_CHARACTERS,
         annotation_states: frozenset[str] | None = None,
         validated_only: bool = False,
         logical_hints: str | None = None,
@@ -83,10 +153,10 @@ class ContextAPI(RuntimeAPI):
         zones: tuple[str, ...] = (),
         focuses: tuple[str, ...] = (),
         scope_objects: tuple[str, ...] = (),
-        max_objects: int = 250,
-        max_joins: int = 500,
-        max_fields_per_object: int = 50,
-        max_characters: int = 500_000,
+        max_objects: int = DEFAULT_PREFIX_MAX_OBJECTS,
+        max_joins: int = DEFAULT_PREFIX_MAX_JOINS,
+        max_fields_per_object: int = DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT,
+        max_characters: int = DEFAULT_PREFIX_MAX_CHARACTERS,
         annotation_states: frozenset[str] | None = None,
         validated_only: bool = False,
         logical_hints: str | None = None,

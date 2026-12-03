@@ -275,8 +275,8 @@ def define_workspace_zone_use_case(
 def add_workspace_relationship_use_case(
     workspace_name: str,
     *,
-    source_reference: str,
-    target_reference: str,
+    source_reference: str | tuple[str, ...],
+    target_reference: str | tuple[str, ...],
     reason: str,
     validated: bool = False,
     runtime: TarelRuntime | None = None,

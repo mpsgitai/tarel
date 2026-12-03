@@ -56,6 +56,7 @@ You may also supply the state root via `TAREL_STATE_ROOT=/path/to/.tarel`.
 | `tarel_graph_inspect` | `meta`, `meta-write` | `mode="header"`, paginated `mode="objects"` (`offset`, `limit`, `namespace`), or `mode="slice"` (`object_ids`: labels or ids). |
 | `tarel_search` | `meta`, `meta-write` | Unified search (`lexical` \| `bm25` \| `hybrid`) over a graph or workspace; workspace searches take `exclude_graphs`, `diversity`, `max_per_graph`, `collapse_duplicates`. |
 | `tarel_context` | `meta`, `meta-write` | Budgeted semantic context packet (`max_objects`, `max_characters`). |
+| `tarel_context_bootstrap` | `meta`, `meta-write` | Adaptive context bootstrap (`full`, `lineage_focus`, `workspace_scope`, or `retrieval`) under `budget_tokens`, with explicit completeness and `next_actions`. |
 | `tarel_grounding` | `meta`, `meta-write` | Exact schema/key/annotation grounding for concrete `object_ids`, or a question grounding bundle. |
 | `tarel_lineage_trace` | `meta`, `meta-write` | One `reference` with `direction` `up` \| `down` \| `both`, a batch of `references`, or `mode="tables"`. Sources (`lineages`, `graphs`, `sources`, `workspace`) resolve automatically when omitted. |
 | `tarel_focus` | `meta`, `meta-write` | `action="list"` or `action="show"` for curated focus scopes. |
