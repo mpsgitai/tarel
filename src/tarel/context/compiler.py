@@ -31,6 +31,16 @@ class ContextFailure(TarelError):
     """Raised when a context operation is rejected."""
 
 
+DEFAULT_PREFIX_MAX_OBJECTS = 2_000
+DEFAULT_PREFIX_MAX_JOINS = 5_000
+DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT = 200
+DEFAULT_PREFIX_MAX_CHARACTERS = 2_000_000
+MAX_PREFIX_OBJECTS = 10_000
+MAX_PREFIX_JOINS = 20_000
+MAX_PREFIX_FIELDS_PER_OBJECT = 1_000
+MAX_PREFIX_CHARACTERS = 20_000_000
+
+
 @dataclass(frozen=True, slots=True)
 class _Selection:
     kind: str
@@ -299,10 +309,10 @@ def compile_context_prefix(
     graph: GraphDocument,
     *,
     namespace: str | None = None,
-    max_objects: int = 250,
-    max_joins: int = 500,
-    max_fields_per_object: int = 50,
-    max_characters: int = 500_000,
+    max_objects: int = DEFAULT_PREFIX_MAX_OBJECTS,
+    max_joins: int = DEFAULT_PREFIX_MAX_JOINS,
+    max_fields_per_object: int = DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT,
+    max_characters: int = DEFAULT_PREFIX_MAX_CHARACTERS,
     annotation_states: frozenset[str] = DEFAULT_CONTEXT_ANNOTATION_STATES,
     scope: ContextScope | None = None,
 ) -> ContextResult:
@@ -434,25 +444,25 @@ def _validate_prefix_budgets(
     max_fields_per_object: int,
     max_characters: int,
 ) -> None:
-    if not 1 <= max_objects <= 5_000:
+    if not 1 <= max_objects <= MAX_PREFIX_OBJECTS:
         raise ContextFailure(
             "invalid_context_budget",
-            "Prefix object budget must be between 1 and 5000.",
+            f"Prefix object budget must be between 1 and {MAX_PREFIX_OBJECTS}.",
         )
-    if not 0 <= max_joins <= 10_000:
+    if not 0 <= max_joins <= MAX_PREFIX_JOINS:
         raise ContextFailure(
             "invalid_context_budget",
-            "Prefix join budget must be between 0 and 10000.",
+            f"Prefix join budget must be between 0 and {MAX_PREFIX_JOINS}.",
         )
-    if not 1 <= max_fields_per_object <= 100:
+    if not 1 <= max_fields_per_object <= MAX_PREFIX_FIELDS_PER_OBJECT:
         raise ContextFailure(
             "invalid_context_budget",
-            "Prefix field budget must be between 1 and 100 per object.",
+            f"Prefix field budget must be between 1 and {MAX_PREFIX_FIELDS_PER_OBJECT} per object.",
         )
-    if not 1_000 <= max_characters <= 10_000_000:
+    if not 1_000 <= max_characters <= MAX_PREFIX_CHARACTERS:
         raise ContextFailure(
             "invalid_context_budget",
-            "Prefix character budget must be between 1000 and 10000000.",
+            f"Prefix character budget must be between 1000 and {MAX_PREFIX_CHARACTERS}.",
         )
 
 

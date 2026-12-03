@@ -20,6 +20,9 @@ from tarel.cli._args import (
 from tarel.cli._output import print_json
 from tarel.cli._pretty_catalog import render_context
 from tarel.context.application import (
+    DEFAULT_BOOTSTRAP_BUDGET_TOKENS,
+    ContextBootstrapResult,
+    bootstrap_context_use_case,
     compile_context_prefix_use_case,
     compile_context_use_case,
     compile_workspace_context_prefix_use_case,
@@ -29,7 +32,14 @@ from tarel.context.application import (
     context_packet_impact_use_case,
     describe_context_use_case,
 )
-from tarel.context.compiler import DEFAULT_MAX_CONTEXT_CHARACTERS, ContextResult
+from tarel.context.compiler import (
+    DEFAULT_MAX_CONTEXT_CHARACTERS,
+    DEFAULT_PREFIX_MAX_CHARACTERS,
+    DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT,
+    DEFAULT_PREFIX_MAX_JOINS,
+    DEFAULT_PREFIX_MAX_OBJECTS,
+    ContextResult,
+)
 from tarel.context.guidance import ContextBrief, ContextDelta
 from tarel.context.output import canonical_json
 
@@ -107,10 +117,14 @@ def register(subcommands: Subcommands) -> None:
         help="Graph name; omit it with --workspace NAME.",
     )
     context_prefix.add_argument("--namespace", "--schema", dest="namespace")
-    context_prefix.add_argument("--max-objects", type=int, default=250)
-    context_prefix.add_argument("--max-joins", type=int, default=500)
-    context_prefix.add_argument("--max-fields-per-object", type=int, default=50)
-    context_prefix.add_argument("--max-characters", type=int, default=500_000)
+    context_prefix.add_argument("--max-objects", type=int, default=DEFAULT_PREFIX_MAX_OBJECTS)
+    context_prefix.add_argument("--max-joins", type=int, default=DEFAULT_PREFIX_MAX_JOINS)
+    context_prefix.add_argument(
+        "--max-fields-per-object", type=int, default=DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT
+    )
+    context_prefix.add_argument(
+        "--max-characters", type=int, default=DEFAULT_PREFIX_MAX_CHARACTERS
+    )
     add_workspace_retrieval_scope_arguments(context_prefix)
     add_annotation_state_arguments(context_prefix)
     add_logical_hint_arguments(context_prefix)
@@ -119,6 +133,57 @@ def register(subcommands: Subcommands) -> None:
         help="Print only compact orientation, coverage, gaps, and continuity identity.",
     )
     add_format_argument(context_prefix)
+
+    context_bootstrap = context_commands.add_parser(
+        "bootstrap",
+        help=(
+            "Automatically pick full, focus, workspace_scope, or retrieval context "
+            "under a token budget."
+        ),
+    )
+    context_bootstrap.add_argument(
+        "name",
+        nargs="?",
+        help="Graph name; omit it with --workspace NAME.",
+    )
+    context_bootstrap.add_argument(
+        "--task",
+        "--query",
+        dest="task",
+        default="",
+        help="Analytical task or search query; used when falling back to retrieval.",
+    )
+    context_bootstrap.add_argument(
+        "--budget-tokens",
+        type=int,
+        default=DEFAULT_BOOTSTRAP_BUDGET_TOKENS,
+        help="Target token budget for the initial bootstrapped context.",
+    )
+    context_bootstrap.add_argument("--namespace", "--schema", dest="namespace")
+    context_bootstrap.add_argument(
+        "--mode",
+        choices=("lexical", "bm25", "vector", "hybrid"),
+        default="bm25",
+    )
+    context_bootstrap.add_argument("--model", type=Path, dest="model_path")
+    context_bootstrap.add_argument("--threads", type=int, dest="n_threads")
+    context_bootstrap.add_argument(
+        "--bm25-weight", type=float, help="Hybrid BM25 weight; default 1.0."
+    )
+    add_workspace_retrieval_scope_arguments(context_bootstrap)
+    add_annotation_state_arguments(context_bootstrap)
+    add_logical_hint_arguments(context_bootstrap)
+    context_bootstrap.add_argument(
+        "--include-anomaly",
+        action="store_true",
+        help="Attach opt-in anomaly signals from .tarel/anomaly/.",
+    )
+    context_bootstrap.add_argument(
+        "--anomaly-dir",
+        type=Path,
+        help="Explicit directory of <graph>.signals.json sidecars (implies --include-anomaly).",
+    )
+    add_format_argument(context_bootstrap)
 
     context_brief = context_commands.add_parser(
         "brief",
@@ -428,7 +493,65 @@ def _run_impact(args: argparse.Namespace) -> int:
     return 0 if result.status != "unknown" else 1
 
 
+def _render_bootstrap(result: ContextBootstrapResult, *, output_format: str) -> None:
+    if output_format == "json":
+        print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+        return
+    print(result.text())
+
+
+def _run_bootstrap(args: argparse.Namespace) -> int:
+    require_graph_or_workspace(args)
+    if args.workspace:
+        result = bootstrap_context_use_case(
+            workspace=args.workspace,
+            task=args.task,
+            budget_tokens=args.budget_tokens,
+            systems=tuple(args.systems or ()),
+            graphs=tuple(args.graphs or ()),
+            areas=tuple(args.areas or ()),
+            schemas=tuple(args.schemas or ()),
+            zones=tuple(args.zones or ()),
+            focuses=tuple(args.focuses or ()),
+            scope_objects=tuple(args.scope_objects or ()),
+            mode=args.mode,
+            model_path=args.model_path,
+            n_threads=args.n_threads,
+            bm25_weight=args.bm25_weight,
+            annotation_states=(
+                frozenset(args.annotation_states) if args.annotation_states else None
+            ),
+            validated_only=args.validated_only,
+            logical_hints=args.logical_hints,
+            include_anomaly=bool(args.include_anomaly or args.anomaly_dir is not None),
+            anomaly_dir=args.anomaly_dir,
+        )
+    else:
+        result = bootstrap_context_use_case(
+            graph=args.name,
+            task=args.task,
+            budget_tokens=args.budget_tokens,
+            namespace=args.namespace,
+            focuses=tuple(args.focuses or ()),
+            scope_objects=graph_scope_object_ids(args.name, tuple(args.scope_objects or ())),
+            mode=args.mode,
+            model_path=args.model_path,
+            n_threads=args.n_threads,
+            bm25_weight=args.bm25_weight,
+            annotation_states=(
+                frozenset(args.annotation_states) if args.annotation_states else None
+            ),
+            validated_only=args.validated_only,
+            logical_hints=args.logical_hints,
+            include_anomaly=bool(args.include_anomaly or args.anomaly_dir is not None),
+            anomaly_dir=args.anomaly_dir,
+        )
+    _render_bootstrap(result, output_format=args.format)
+    return 0
+
+
 _HANDLERS = {
+    "bootstrap": _run_bootstrap,
     "build": _run_build,
     "prefix": _run_prefix,
     "brief": _run_brief,

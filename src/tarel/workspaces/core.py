@@ -173,21 +173,59 @@ def define_zone(
 def add_workspace_relationship(
     workspace: WorkspaceDocument,
     *,
-    source_reference: str,
-    target_reference: str,
+    source_reference: str | tuple[str, ...],
+    target_reference: str | tuple[str, ...],
     graphs: Mapping[str, GraphDocument],
     reason: str,
     validated: bool = False,
 ) -> tuple[WorkspaceDocument, WorkspaceRelationship]:
     """Persist one explicit join whose endpoints may belong to different graphs."""
+    source_references = (
+        (source_reference,) if isinstance(source_reference, str) else tuple(source_reference)
+    )
+    target_references = (
+        (target_reference,) if isinstance(target_reference, str) else tuple(target_reference)
+    )
+    return add_workspace_relationship_fields(
+        workspace,
+        source_references=source_references,
+        target_references=target_references,
+        graphs=graphs,
+        reason=reason,
+        validated=validated,
+    )
+
+
+def add_workspace_relationship_fields(
+    workspace: WorkspaceDocument,
+    *,
+    source_references: tuple[str, ...],
+    target_references: tuple[str, ...],
+    graphs: Mapping[str, GraphDocument],
+    reason: str,
+    validated: bool = False,
+) -> tuple[WorkspaceDocument, WorkspaceRelationship]:
+    """Persist one explicit single- or multi-field join across workspace graphs."""
     if not reason.strip():
         raise WorkspaceFailure(
             "missing_relationship_reason",
             "A workspace relationship requires a non-empty reason.",
         )
-    source = _resolve_workspace_field(source_reference, graphs)
-    target = _resolve_workspace_field(target_reference, graphs)
-    if source == target:
+    if not 1 <= len(source_references) <= 8 or len(source_references) != len(target_references):
+        raise WorkspaceFailure(
+            "invalid_relationship_fields",
+            "A workspace relationship requires one to eight ordered source/target field pairs.",
+        )
+    source = _resolve_workspace_fields(source_references, graphs)
+    target = _resolve_workspace_fields(target_references, graphs)
+    if source == target or (
+        source.graph == target.graph
+        and source.object_id == target.object_id
+        and any(
+            src_field.casefold() == tgt_field.casefold()
+            for src_field, tgt_field in zip(source.fields, target.fields, strict=True)
+        )
+    ):
         raise WorkspaceFailure(
             "invalid_relationship_pair",
             "Workspace relationship endpoints must be different fields.",
@@ -508,6 +546,30 @@ def _resolve_object_reference(
             f"Table or view not found in graph {graph_name}: {label}",
         )
     return ZoneMember(graph=graph_name, object_id=matches[0].id)
+
+
+def _resolve_workspace_fields(
+    references: tuple[str, ...],
+    graphs: Mapping[str, GraphDocument],
+) -> WorkspaceRelationshipEndpoint:
+    resolved = tuple(_resolve_workspace_field(reference, graphs) for reference in references)
+    owners = {(item.graph, item.object_id) for item in resolved}
+    if len(owners) != 1:
+        raise WorkspaceFailure(
+            "invalid_relationship_fields",
+            "All fields on one side of a workspace relationship must belong to one object.",
+        )
+    fields = tuple(item.fields[0] for item in resolved)
+    if len({field.casefold() for field in fields}) != len(fields):
+        raise WorkspaceFailure(
+            "invalid_relationship_fields",
+            "Workspace relationship field lists cannot contain duplicates.",
+        )
+    return WorkspaceRelationshipEndpoint(
+        graph=resolved[0].graph,
+        object_id=resolved[0].object_id,
+        fields=fields,
+    )
 
 
 def _resolve_workspace_field(

@@ -9,6 +9,7 @@ import importlib
 import json
 from typing import Any
 
+from tarel.context.bootstrap import DEFAULT_BOOTSTRAP_BUDGET_TOKENS
 from tarel.mcp.contracts import (
     DEFAULT_CONTEXT_MAX_CHARS,
     DEFAULT_CONTEXT_MAX_OBJECTS,
@@ -156,6 +157,41 @@ def create_mcp_server(
                 max_characters=max_characters,
                 mode=mode,
                 namespace=namespace,
+                validated_only=validated_only,
+            )
+        )
+
+    @server.tool()
+    def tarel_context_bootstrap(
+        task: str = "",
+        graph: str | None = None,
+        workspace: str | None = None,
+        budget_tokens: int = DEFAULT_BOOTSTRAP_BUDGET_TOKENS,
+        mode: str = "bm25",
+        namespace: str | None = None,
+        systems: list[str] | None = None,
+        graphs: list[str] | None = None,
+        areas: list[str] | None = None,
+        schemas: list[str] | None = None,
+        zones: list[str] | None = None,
+        focuses: list[str] | None = None,
+        validated_only: bool = False,
+    ) -> str:
+        """Select full, lineage_focus, workspace_scope, or retrieval context under budget_tokens."""
+        return _dump(
+            dispatcher.context_bootstrap(
+                task=task,
+                graph=graph,
+                workspace=workspace,
+                budget_tokens=budget_tokens,
+                mode=mode,
+                namespace=namespace,
+                systems=systems,
+                graphs=graphs,
+                areas=areas,
+                schemas=schemas,
+                zones=zones,
+                focuses=focuses,
                 validated_only=validated_only,
             )
         )

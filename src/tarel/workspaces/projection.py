@@ -91,8 +91,25 @@ def project_workspace_scope(
             continue
         if _is_dangling(graphs, relationship.source) or _is_dangling(graphs, relationship.target):
             continue
-        _field_id(graphs, relationship.source)
-        _field_id(graphs, relationship.target)
+        if len(relationship.source.fields) != len(relationship.target.fields):
+            raise WorkspaceFailure(
+                "invalid_workspace",
+                f"Workspace relationship field counts do not match: {relationship.id}",
+            )
+        _field_ids(graphs, relationship.source)
+        _field_ids(graphs, relationship.target)
+        metadata: dict[str, object] = {
+            "candidate_kind": "cross_graph_join",
+            "from_fields": list(relationship.source.fields),
+            "origin": relationship.origin,
+            "reason": relationship.reason,
+            "state": relationship.state,
+            "to_fields": list(relationship.target.fields),
+            "workspace": workspace.name,
+        }
+        if len(relationship.source.fields) == 1:
+            metadata["from_field"] = relationship.source.fields[0]
+            metadata["to_field"] = relationship.target.fields[0]
         edges.append(
             GraphEdge(
                 id=f"workspace::{relationship.id}",
@@ -105,15 +122,7 @@ def project_workspace_scope(
                     relationship.target.object_id,
                 ),
                 type="relationship_candidate",
-                metadata={
-                    "candidate_kind": "cross_graph_join",
-                    "from_field": relationship.source.fields[0],
-                    "origin": relationship.origin,
-                    "reason": relationship.reason,
-                    "state": relationship.state,
-                    "to_field": relationship.target.fields[0],
-                    "workspace": workspace.name,
-                },
+                metadata=metadata,
             )
         )
 
@@ -136,24 +145,26 @@ def _is_dangling(
     return graph.sync_origin() is not None and bool(missing_fields(graph, endpoint))
 
 
-def _field_id(
+def _field_ids(
     graphs: Mapping[str, GraphDocument],
     endpoint: WorkspaceRelationshipEndpoint,
-) -> str:
+) -> tuple[str, ...]:
     graph_name = endpoint.graph
     object_id = endpoint.object_id
-    fields = endpoint.fields
     graph = graphs[graph_name]
-    matches = [
-        node.id
-        for node in graph.nodes
-        if node.type == "field"
-        and node.metadata.get("object_id") == object_id
-        and node.label.casefold() == fields[0].casefold()
-    ]
-    if len(matches) != 1:
-        raise WorkspaceFailure(
-            "relationship_field_not_found",
-            f"Could not resolve workspace relationship field in {graph_name}: {fields[0]}",
-        )
-    return matches[0]
+    resolved: list[str] = []
+    for field_name in endpoint.fields:
+        matches = [
+            node.id
+            for node in graph.nodes
+            if node.type == "field"
+            and node.metadata.get("object_id") == object_id
+            and node.label.casefold() == field_name.casefold()
+        ]
+        if len(matches) != 1:
+            raise WorkspaceFailure(
+                "relationship_field_not_found",
+                f"Could not resolve workspace relationship field in {graph_name}: {field_name}",
+            )
+        resolved.append(matches[0])
+    return tuple(resolved)

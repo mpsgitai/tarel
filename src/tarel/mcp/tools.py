@@ -13,6 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from tarel.budget import MIN_BUDGET_TOKENS
+from tarel.context.bootstrap import (
+    DEFAULT_BOOTSTRAP_BUDGET_TOKENS,
+    MAX_BOOTSTRAP_BUDGET_TOKENS,
+    MIN_BOOTSTRAP_BUDGET_TOKENS,
+)
 from tarel.graph.contracts import GraphNode
 from tarel.mcp.contracts import (
     DEFAULT_BUDGET_TOKENS,
@@ -53,6 +58,7 @@ READ_ONLY_TOOL_NAMES: tuple[str, ...] = (
     "tarel_graph_inspect",
     "tarel_search",
     "tarel_context",
+    "tarel_context_bootstrap",
     "tarel_grounding",
     "tarel_lineage_trace",
     "tarel_focus",
@@ -560,6 +566,81 @@ class TarelMcpDispatcher:
             "truncated": truncated,
             "context": packet_dict,
         }
+
+    # ------------------------------------------------------------------
+    # Tool 4b: tarel_context_bootstrap
+    # ------------------------------------------------------------------
+    def context_bootstrap(
+        self,
+        *,
+        task: str = "",
+        graph: str | None = None,
+        workspace: str | None = None,
+        budget_tokens: int = DEFAULT_BOOTSTRAP_BUDGET_TOKENS,
+        mode: str = "bm25",
+        namespace: str | None = None,
+        systems: Sequence[str] | None = None,
+        graphs: Sequence[str] | None = None,
+        areas: Sequence[str] | None = None,
+        schemas: Sequence[str] | None = None,
+        zones: Sequence[str] | None = None,
+        focuses: Sequence[str] | None = None,
+        validated_only: bool = False,
+    ) -> dict[str, Any]:
+        return self._execute(
+            "tarel_context_bootstrap",
+            {
+                "task": task,
+                "graph": graph,
+                "workspace": workspace,
+                "budget_tokens": budget_tokens,
+                "mode": mode,
+                "namespace": namespace,
+                "systems": list(systems) if systems is not None else None,
+                "graphs": list(graphs) if graphs is not None else None,
+                "areas": list(areas) if areas is not None else None,
+                "schemas": list(schemas) if schemas is not None else None,
+                "zones": list(zones) if zones is not None else None,
+                "focuses": list(focuses) if focuses is not None else None,
+                "validated_only": validated_only,
+            },
+            self._handle_context_bootstrap,
+        )
+
+    def _handle_context_bootstrap(self, args: dict[str, Any]) -> dict[str, Any]:
+        task = str(args.get("task") or "")
+        mode = str(args.get("mode") or "bm25").strip().lower()
+        if mode not in _VALID_SEARCH_MODES:
+            raise McpFailure(
+                "invalid_mode",
+                f"Unsupported context search mode: {mode!r}.",
+                hint=f"Use one of: {', '.join(sorted(_VALID_SEARCH_MODES))}.",
+            )
+        budget, _budget_clamped = clamp_int(
+            args.get("budget_tokens", DEFAULT_BOOTSTRAP_BUDGET_TOKENS),
+            minimum=MIN_BOOTSTRAP_BUDGET_TOKENS,
+            maximum=MAX_BOOTSTRAP_BUDGET_TOKENS,
+            field_name="budget_tokens",
+        )
+        graph_name, ws_name = self._resolve_scope(args.get("graph"), args.get("workspace"))
+        namespace = _optional_str(args.get("namespace"))
+        validated_only = bool(args.get("validated_only", False))
+        result = self._client.context.bootstrap(
+            graph=graph_name,
+            workspace=ws_name,
+            task=task,
+            budget_tokens=budget,
+            namespace=namespace,
+            systems=_string_tuple_arg(args.get("systems"), "systems"),
+            graphs=_string_tuple_arg(args.get("graphs"), "graphs"),
+            areas=_string_tuple_arg(args.get("areas"), "areas"),
+            schemas=_string_tuple_arg(args.get("schemas"), "schemas"),
+            zones=_string_tuple_arg(args.get("zones"), "zones"),
+            focuses=_string_tuple_arg(args.get("focuses"), "focuses"),
+            mode=mode,
+            validated_only=validated_only,
+        )
+        return {"status": "ok", **result.to_dict()}
 
     # ------------------------------------------------------------------
     # Tool 5: tarel_grounding

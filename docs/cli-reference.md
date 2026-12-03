@@ -4,7 +4,7 @@ Command reference for the CLI shipped in this source tree. Regenerate with `pyth
 
 Syntax, choices, defaults, required flags, and mutually exclusive groups are generated from the CLI parser. The command notes describe behavior; the linked contracts define structured inputs and outputs. Resource names in examples must be replaced with resources in your environment.
 
-**Coverage:** 183 executable commands in 34 groups.
+**Coverage:** 184 executable commands in 34 groups.
 
 ## Reading this reference
 
@@ -66,7 +66,7 @@ Read commands with a human layout accept --format pretty: workspace show, graph 
 | [reference-mapping](#reference-mapping) | 5 | Record and retrieve evidence about caller-owned field correspondences. |
 | [focus](#focus) | 3 | Persist an upstream selection starting at one exact reference. |
 | [search](#search) | 1 | Find graph anchors by technical names and business meaning. |
-| [context](#context) | 6 | Build a bounded context packet, prepare a stable prefix, compare packets, or expand pinned metadata. |
+| [context](#context) | 7 | Build a bounded context packet, prepare a stable prefix, compare packets, or expand pinned metadata. |
 | [grounding](#grounding) | 1 | Combine a context packet with source identity, dialects, and selected lineage information. |
 | [annotation](#annotation) | 10 | Plan knowledge work, hand a task to the harness, apply a proposal, and review its meaning. |
 | [relationship](#relationship) | 6 | Propose, probe, discover, and review physical field relationships. |
@@ -1088,8 +1088,8 @@ Add a human-authored cross-graph relationship candidate.
 **Syntax**
 
 ```text
-tarel workspace relationship add [-h] --from SOURCE_REFERENCE --to TARGET_REFERENCE --reason
-                                        REASON [--validated] [--format {text,json}]
+tarel workspace relationship add [-h] --from SOURCE_REFERENCES --to TARGET_REFERENCES
+                                        --reason REASON [--validated] [--format {text,json}]
                                         workspace_name
 ```
 
@@ -1099,8 +1099,8 @@ tarel workspace relationship add [-h] --from SOURCE_REFERENCE --to TARGET_REFERE
 | --- | --- | --- | --- | --- |
 | `-h, --help` | flag | optional | — | show this help message and exit |
 | `workspace_name` | text | required | not set | Workspace name. |
-| `--from` | text | required | not set | Source field as GRAPH:NAMESPACE.OBJECT.FIELD. |
-| `--to` | text | required | not set | Target field as GRAPH:NAMESPACE.OBJECT.FIELD. |
+| `--from` | text | required; repeatable | not set | Source field as GRAPH:NAMESPACE.OBJECT.FIELD; repeat in order for composite joins. |
+| `--to` | text | required; repeatable | not set | Target field as GRAPH:NAMESPACE.OBJECT.FIELD; repeat in order for composite joins. |
 | `--reason` | text | required | not set | Human-readable reason for the decision or mutation. |
 | `--validated` | flag | optional | `False` | Persist as human-validated instead of draft. |
 | `--format` | text; `text`, `json` | optional | `text` | Output format (default: text). |
@@ -1841,7 +1841,8 @@ Import one local reference document into private TAREL state.
 
 ```text
 tarel knowledge add [-h] --scope SCOPE [--title TITLE] [--state {draft,validated}]
-                           [--workspace WORKSPACE] [--replace] [--format {text,json}]
+                           [--workspace WORKSPACE] [--lineage-ref LINEAGE_REFS] [--replace]
+                           [--format {text,json}]
                            id path
 ```
 
@@ -1856,6 +1857,7 @@ tarel knowledge add [-h] --scope SCOPE [--title TITLE] [--state {draft,validated
 | `--title` | text | optional | not set | Document title. |
 | `--state` | text; `draft`, `validated` | optional | `draft` | Selected review state. |
 | `--workspace` | text | optional | not set | Validate a system scope. |
+| `--lineage-ref` | text | optional; repeatable | not set | Link to lineage:NAME, definition:LINEAGE:DEF, or step:LINEAGE:STEP; repeatable. |
 | `--replace` | flag | optional | `False` | Replace an existing named definition/document where supported. |
 | `--format` | text; `text`, `json` | optional | `text` | Output format (default: text). |
 
@@ -1914,8 +1916,8 @@ Preview the exact bounded knowledge context for one object.
 
 ```text
 tarel knowledge resolve [-h] [--workspace WORKSPACE] [--mode {none,scoped}]
-                               [--document DOCUMENTS] [--max-characters MAX_CHARACTERS]
-                               [--format {text,json}]
+                               [--document DOCUMENTS] [--query QUERY]
+                               [--max-characters MAX_CHARACTERS] [--format {text,json}]
                                graph object
 ```
 
@@ -1929,6 +1931,7 @@ tarel knowledge resolve [-h] [--workspace WORKSPACE] [--mode {none,scoped}]
 | `--workspace` | text | optional | not set | Workspace identifier or mode switch; see the parameter syntax. |
 | `--mode` | text; `none`, `scoped` | optional | `scoped` | Mode for this command; allowed values are listed separately. |
 | `--document` | text | optional; repeatable | not set | Knowledge document selection. |
+| `--query` | text | optional | `` | Optional task or procedure terms to rank document sections under budget. |
 | `--max-characters` | int | optional | `12000` | Character budget; not a tokenizer-based token limit. |
 | `--format` | text; `text`, `json` | optional | `text` | Output format (default: text). |
 
@@ -4985,6 +4988,7 @@ tarel context build warehouse "customer revenue" --mode bm25 --validated-only --
  | [`tarel context expand`](#tarel-context-expand) | Expand pinned metadata using an existing context scope. |
  | [`tarel context build`](#tarel-context-build) | Compile bounded context from search and reviewed graph relationships. |
  | [`tarel context prefix`](#tarel-context-prefix) | Compile a query-independent graph or workspace scope for prompt caching. |
+ | [`tarel context bootstrap`](#tarel-context-bootstrap) | Automatically pick full, focus, workspace_scope, or retrieval context under a token budget. |
  | [`tarel context brief`](#tarel-context-brief) | Summarize one saved context packet for a continuing conversation. |
  | [`tarel context diff`](#tarel-context-diff) | Validate and compare two serialized context packets. |
  | [`tarel context impact`](#tarel-context-impact) | Check whether one saved context packet is affected by the latest graph refresh. |
@@ -5111,10 +5115,10 @@ tarel context prefix [-h] [--namespace NAMESPACE] [--max-objects MAX_OBJECTS]
 | `-h, --help` | flag | optional | — | show this help message and exit |
 | `name` | text | optional; optional positional | not set | Graph name; omit it with --workspace NAME. |
 | `--namespace, --schema` | text | optional | not set | Namespace/schema filter. |
-| `--max-objects` | int | optional | `250` | Maximum selected objects. |
-| `--max-joins` | int | optional | `500` | Maximum selected joins. |
-| `--max-fields-per-object` | int | optional | `50` | Maximum fields per object. |
-| `--max-characters` | int | optional | `500000` | Character budget; not a tokenizer-based token limit. |
+| `--max-objects` | int | optional | `2000` | Maximum selected objects. |
+| `--max-joins` | int | optional | `5000` | Maximum selected joins. |
+| `--max-fields-per-object` | int | optional | `200` | Maximum fields per object. |
+| `--max-characters` | int | optional | `2000000` | Character budget; not a tokenizer-based token limit. |
 | `--workspace` | text | optional | not set | Use this workspace's resolved scope instead of a single graph. |
 | `--system` | text | optional; repeatable | not set | System scope selection. |
 | `--graph` | text | optional; repeatable | not set | Graph names to include. |
@@ -5127,6 +5131,59 @@ tarel context prefix [-h] [--namespace NAMESPACE] [--max-objects MAX_OBJECTS]
 | `--validated-only` | flag | optional | `False` | Include only human-validated semantic annotations. |
 | `--logical-hints` | text; `confirmed_only`, `confirmed_then_candidates`, `include_candidates` | optional | not set | Include bounded logical hints for selected objects; disabled by default. |
 | `--brief` | flag | optional | `False` | Print only compact orientation, coverage, gaps, and continuity identity. |
+| `--format` | text; `text`, `json` | optional | `text` | Output format (default: text). |
+
+**Result:** Context packet, metadata expansion, packet diff, or impact result. Inspect identities, budgets, and omissions; expand can return partial output with status 1.
+
+CLI entry point and delegated output renderers: [src/tarel/cli/context.py](../src/tarel/cli/context.py).
+
+### tarel context bootstrap
+
+Automatically pick full, focus, workspace_scope, or retrieval context under a token budget.
+
+**Syntax**
+
+```text
+tarel context bootstrap [-h] [--task TASK] [--budget-tokens BUDGET_TOKENS]
+                               [--namespace NAMESPACE] [--mode {lexical,bm25,vector,hybrid}]
+                               [--model MODEL_PATH] [--threads N_THREADS]
+                               [--bm25-weight BM25_WEIGHT] [--workspace NAME] [--system SYSTEMS]
+                               [--graph GRAPHS] [--area AREAS] [--scope-schema SCHEMAS]
+                               [--zone ZONES] [--scope-object SCOPE_OBJECTS] [--focus FOCUSES]
+                               [--annotation-state {draft,validated,rejected,deferred,review_required}]
+                               [--validated-only]
+                               [--logical-hints {confirmed_only,confirmed_then_candidates,include_candidates}]
+                               [--include-anomaly] [--anomaly-dir ANOMALY_DIR]
+                               [--format {text,json}]
+                               [name]
+```
+
+**Arguments and options**
+
+| Parameter | Type / accepted values | Required / repetition | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `-h, --help` | flag | optional | — | show this help message and exit |
+| `name` | text | optional; optional positional | not set | Graph name; omit it with --workspace NAME. |
+| `--task, --query` | text | optional | `` | Analytical task or search query; used when falling back to retrieval. |
+| `--budget-tokens` | int | optional | `12000` | Target token budget for the initial bootstrapped context. |
+| `--namespace, --schema` | text | optional | not set | Namespace/schema filter. |
+| `--mode` | text; `lexical`, `bm25`, `vector`, `hybrid` | optional | `bm25` | Mode for this command; allowed values are listed separately. |
+| `--model` | Path | optional | not set | Local embedding model path. |
+| `--threads` | int | optional | not set | Local model thread count. |
+| `--bm25-weight` | float | optional | not set | Hybrid BM25 weight; default 1.0. |
+| `--workspace` | text | optional | not set | Use this workspace's resolved scope instead of a single graph. |
+| `--system` | text | optional; repeatable | not set | System scope selection. |
+| `--graph` | text | optional; repeatable | not set | Graph names to include. |
+| `--area` | text | optional; repeatable | not set | Area scope selection. |
+| `--scope-schema` | text | optional; repeatable | not set | Workspace schema as GRAPH:NAMESPACE; repeat for a union. |
+| `--zone` | text | optional; repeatable | not set | Zone scope selection. |
+| `--scope-object` | text | optional; repeatable | not set | Hard workspace boundary as GRAPH:OBJECT_ID; repeat for a union. |
+| `--focus` | text | optional; repeatable | not set | Limit a workspace operation to a current saved focus; repeat for a union. |
+| `--annotation-state` | text; `draft`, `validated`, `rejected`, `deferred`, `review_required` | optional; repeatable | not set | Include semantic annotations in one or more review states. |
+| `--validated-only` | flag | optional | `False` | Include only human-validated semantic annotations. |
+| `--logical-hints` | text; `confirmed_only`, `confirmed_then_candidates`, `include_candidates` | optional | not set | Include bounded logical hints for selected objects; disabled by default. |
+| `--include-anomaly` | flag | optional | `False` | Attach opt-in anomaly signals from .tarel/anomaly/. |
+| `--anomaly-dir` | Path | optional | not set | Explicit directory of <graph>.signals.json sidecars (implies --include-anomaly). |
 | `--format` | text; `text`, `json` | optional | `text` | Output format (default: text). |
 
 **Result:** Context packet, metadata expansion, packet diff, or impact result. Inspect identities, budgets, and omissions; expand can return partial output with status 1.
@@ -5996,7 +6053,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `ambiguous_lineage_reference` | [lineage/traversal.py](../src/tarel/lineage/traversal.py#L894), [lineage/traversal.py](../src/tarel/lineage/traversal.py#L931) |
 | `ambiguous_logical_joins` | [logical_joins/application.py](../src/tarel/logical_joins/application.py#L240) |
 | `ambiguous_retrieval_plugin` | [retrieval/plugins.py](../src/tarel/retrieval/plugins.py#L140) |
-| `ambiguous_scope` | [mcp/tools.py](../src/tarel/mcp/tools.py#L1014) |
+| `ambiguous_scope` | [mcp/tools.py](../src/tarel/mcp/tools.py#L1095) |
 | `ambiguous_scope_selector` | [workspaces/scope.py](../src/tarel/workspaces/scope.py#L298) |
 | `ambiguous_source` | [lineage/trace_application.py](../src/tarel/lineage/trace_application.py#L241) |
 | `ambiguous_source_mapping` | [context/grounding_application.py](../src/tarel/context/grounding_application.py#L369) |
@@ -6057,9 +6114,9 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `conflicting_annotation_samples` | [annotations/application.py](../src/tarel/annotations/application.py#L360) |
 | `conflicting_workspace_scope` | [sdk/_scope.py](../src/tarel/sdk/_scope.py#L59), [sdk/_scope.py](../src/tarel/sdk/_scope.py#L79), [sdk/_scope.py](../src/tarel/sdk/_scope.py#L93) |
 | `connection_failed` | [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L48), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L249) |
-| `context_character_budget_too_small` | [context/compiler.py](../src/tarel/context/compiler.py#L489) |
+| `context_character_budget_too_small` | [context/compiler.py](../src/tarel/context/compiler.py#L499) |
 | `context_graph_mismatch` | [context/packets.py](../src/tarel/context/packets.py#L215) |
-| `context_object_not_found` | [context/compiler.py](../src/tarel/context/compiler.py#L257) |
+| `context_object_not_found` | [context/compiler.py](../src/tarel/context/compiler.py#L267) |
 | `context_packet_hash_mismatch` | [context/packets.py](../src/tarel/context/packets.py#L162) |
 | `context_packet_not_found` | [context/packets.py](../src/tarel/context/packets.py#L122) |
 | `database_not_found` | [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L251) |
@@ -6090,8 +6147,8 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `duplicate_source_name` | [context/grounding_application.py](../src/tarel/context/grounding_application.py#L350) |
 | `embedding_failed` | [retrieval/index.py](../src/tarel/retrieval/index.py#L346), [retrieval/index.py](../src/tarel/retrieval/index.py#L353), [retrieval/index.py](../src/tarel/retrieval/index.py#L879), [retrieval/vectors.py](../src/tarel/retrieval/vectors.py#L103), [retrieval/vectors.py](../src/tarel/retrieval/vectors.py#L106), [retrieval/vectors.py](../src/tarel/retrieval/vectors.py#L108) |
 | `embedding_input_too_long` | [retrieval/remote.py](../src/tarel/retrieval/remote.py#L150) |
-| `empty_context_scope` | [context/compiler.py](../src/tarel/context/compiler.py#L329) |
-| `empty_context_selection` | [context/compiler.py](../src/tarel/context/compiler.py#L240) |
+| `empty_context_scope` | [context/compiler.py](../src/tarel/context/compiler.py#L339) |
+| `empty_context_selection` | [context/compiler.py](../src/tarel/context/compiler.py#L250) |
 | `empty_query` | [tarel/search.py](../src/tarel/search.py#L267) |
 | `empty_refresh_observation` | [graph/application.py](../src/tarel/graph/application.py#L280) |
 | `empty_zone` | [ui/backend.py](../src/tarel/ui/backend.py#L1145) |
@@ -6135,9 +6192,9 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `graph_conflict` | [graph/application.py](../src/tarel/graph/application.py#L161), [graph/store.py](../src/tarel/graph/store.py#L66) |
 | `graph_exists` | [graph/application.py](../src/tarel/graph/application.py#L83), [graph/store.py](../src/tarel/graph/store.py#L72) |
 | `graph_in_multiple_systems` | [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L285) |
-| `graph_mismatch` | [context/compiler.py](../src/tarel/context/compiler.py#L105) |
-| `graph_name_mismatch` | [workspaces/core.py](../src/tarel/workspaces/core.py#L336) |
-| `graph_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L334), [workspaces/core.py](../src/tarel/workspaces/core.py#L391), [workspaces/core.py](../src/tarel/workspaces/core.py#L501), [workspaces/core.py](../src/tarel/workspaces/core.py#L525) |
+| `graph_mismatch` | [context/compiler.py](../src/tarel/context/compiler.py#L115) |
+| `graph_name_mismatch` | [workspaces/core.py](../src/tarel/workspaces/core.py#L374) |
+| `graph_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L372), [workspaces/core.py](../src/tarel/workspaces/core.py#L429), [workspaces/core.py](../src/tarel/workspaces/core.py#L539), [workspaces/core.py](../src/tarel/workspaces/core.py#L587) |
 | `graph_object_not_found` | [graph/reads.py](../src/tarel/graph/reads.py#L140), [graph/selective.py](../src/tarel/graph/selective.py#L162), [graph/selective.py](../src/tarel/graph/selective.py#L202) |
 | `graph_outside_focus` | [relationships/application.py](../src/tarel/relationships/application.py#L117) |
 | `graph_outside_scope` | [ui/backend.py](../src/tarel/ui/backend.py#L1134), [ui/backend.py](../src/tarel/ui/backend.py#L1242), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L101), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L320) |
@@ -6173,7 +6230,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `index_checkpoint_failed` | [retrieval/checkpoint.py](../src/tarel/retrieval/checkpoint.py#L56), [retrieval/checkpoint.py](../src/tarel/retrieval/checkpoint.py#L148) |
 | `index_not_found` | [retrieval/index.py](../src/tarel/retrieval/index.py#L525) |
 | `index_policy_mismatch` | [retrieval/index.py](../src/tarel/retrieval/index.py#L549), [retrieval/index.py](../src/tarel/retrieval/index.py#L567) |
-| `invalid_action` | [mcp/tools.py](../src/tarel/mcp/tools.py#L866), [mcp/tools.py](../src/tarel/mcp/tools.py#L942) |
+| `invalid_action` | [mcp/tools.py](../src/tarel/mcp/tools.py#L947), [mcp/tools.py](../src/tarel/mcp/tools.py#L1023) |
 | `invalid_annotation_limit` | [annotations/application.py](../src/tarel/annotations/application.py#L120) |
 | `invalid_annotation_mode` | [annotations/tasks.py](../src/tarel/annotations/tasks.py#L117) |
 | `invalid_annotation_patch` | [annotations/review.py](../src/tarel/annotations/review.py#L92), [annotations/review.py](../src/tarel/annotations/review.py#L97), [annotations/review.py](../src/tarel/annotations/review.py#L99), [annotations/review.py](../src/tarel/annotations/review.py#L104), [annotations/review.py](../src/tarel/annotations/review.py#L109), [annotations/review.py](../src/tarel/annotations/review.py#L375), [annotations/review.py](../src/tarel/annotations/review.py#L386), [annotations/review.py](../src/tarel/annotations/review.py#L395) |
@@ -6182,7 +6239,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_annotation_scope` | [annotations/review.py](../src/tarel/annotations/review.py#L211), [annotations/tasks.py](../src/tarel/annotations/tasks.py#L142), [annotations/tasks.py](../src/tarel/annotations/tasks.py#L151), [cli/annotation.py](../src/tarel/cli/annotation.py#L166) |
 | `invalid_annotation_state` | [annotations/review.py](../src/tarel/annotations/review.py#L185), [annotations/review.py](../src/tarel/annotations/review.py#L410), [annotations/states.py](../src/tarel/annotations/states.py#L29) |
 | `invalid_annotation_target` | [annotations/review.py](../src/tarel/annotations/review.py#L69) |
-| `invalid_argument` | [mcp/contracts.py](../src/tarel/mcp/contracts.py#L112), [mcp/contracts.py](../src/tarel/mcp/contracts.py#L118), [mcp/tools.py](../src/tarel/mcp/tools.py#L615), [mcp/tools.py](../src/tarel/mcp/tools.py#L629), [mcp/tools.py](../src/tarel/mcp/tools.py#L815), [mcp/tools.py](../src/tarel/mcp/tools.py#L1040), [mcp/tools.py](../src/tarel/mcp/tools.py#L1062), [mcp/tools.py](../src/tarel/mcp/tools.py#L1069) |
+| `invalid_argument` | [mcp/contracts.py](../src/tarel/mcp/contracts.py#L112), [mcp/contracts.py](../src/tarel/mcp/contracts.py#L118), [mcp/tools.py](../src/tarel/mcp/tools.py#L696), [mcp/tools.py](../src/tarel/mcp/tools.py#L710), [mcp/tools.py](../src/tarel/mcp/tools.py#L896), [mcp/tools.py](../src/tarel/mcp/tools.py#L1121), [mcp/tools.py](../src/tarel/mcp/tools.py#L1143), [mcp/tools.py](../src/tarel/mcp/tools.py#L1150) |
 | `invalid_batch` | [annotations/runner.py](../src/tarel/annotations/runner.py#L44), [annotations/runner.py](../src/tarel/annotations/runner.py#L46) |
 | `invalid_batch_size` | [retrieval/application.py](../src/tarel/retrieval/application.py#L92), [retrieval/index.py](../src/tarel/retrieval/index.py#L196), [retrieval/remote.py](../src/tarel/retrieval/remote.py#L158) |
 | `invalid_binding_input` | [cli/binding.py](../src/tarel/cli/binding.py#L122) |
@@ -6190,8 +6247,9 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_binding_scope` | [object_bindings/application.py](../src/tarel/object_bindings/application.py#L191), [object_bindings/application.py](../src/tarel/object_bindings/application.py#L196) |
 | `invalid_binding_values` | [cli/binding.py](../src/tarel/cli/binding.py#L84), [object_bindings/application.py](../src/tarel/object_bindings/application.py#L185) |
 | `invalid_bm25_weight` | [retrieval/ranking.py](../src/tarel/retrieval/ranking.py#L120), [retrieval/ranking.py](../src/tarel/retrieval/ranking.py#L130) |
+| `invalid_bootstrap_target` | [context/bootstrap.py](../src/tarel/context/bootstrap.py#L165) |
 | `invalid_budget` | [tarel/budget.py](../src/tarel/budget.py#L70), [tarel/budget.py](../src/tarel/budget.py#L80) |
-| `invalid_budget_option` | [cli/_args.py](../src/tarel/cli/_args.py#L100), [mcp/tools.py](../src/tarel/mcp/tools.py#L1182), [mcp/tools.py](../src/tarel/mcp/tools.py#L1199) |
+| `invalid_budget_option` | [cli/_args.py](../src/tarel/cli/_args.py#L100), [mcp/tools.py](../src/tarel/mcp/tools.py#L1263), [mcp/tools.py](../src/tarel/mcp/tools.py#L1280) |
 | `invalid_catalog` | [connectors/catalog.py](../src/tarel/connectors/catalog.py#L53), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L55), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L62), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L82), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L88), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L93), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L97), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L104), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L109), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L118), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L123), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L132), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L138), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L144), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L159), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L186), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L188), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L215), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L224), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L229), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L237), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L246), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L253), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L260), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L265), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L272), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L280), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L285), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L291), [connectors/catalog.py](../src/tarel/connectors/catalog.py#L297) |
 | `invalid_change_report` | [graph/change_store.py](../src/tarel/graph/change_store.py#L58), [graph/change_store.py](../src/tarel/graph/change_store.py#L63), [graph/changes.py](../src/tarel/graph/changes.py#L46), [graph/changes.py](../src/tarel/graph/changes.py#L335), [graph/changes.py](../src/tarel/graph/changes.py#L343), [graph/refresh.py](../src/tarel/graph/refresh.py#L52), [graph/refresh.py](../src/tarel/graph/refresh.py#L54), [graph/refresh.py](../src/tarel/graph/refresh.py#L57), [graph/refresh.py](../src/tarel/graph/refresh.py#L128), [graph/refresh.py](../src/tarel/graph/refresh.py#L132), [graph/refresh.py](../src/tarel/graph/refresh.py#L509), [graph/refresh.py](../src/tarel/graph/refresh.py#L516) |
 | `invalid_completeness` | [sync/publish_application.py](../src/tarel/sync/publish_application.py#L141), [sync/publish_application.py](../src/tarel/sync/publish_application.py#L145) |
@@ -6199,7 +6257,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_config_reference` | [sources/application.py](../src/tarel/sources/application.py#L410), [sources/application.py](../src/tarel/sources/application.py#L426), [sources/contracts.py](../src/tarel/sources/contracts.py#L177), [sources/contracts.py](../src/tarel/sources/contracts.py#L193) |
 | `invalid_connector_name` | [connectors/authoring.py](../src/tarel/connectors/authoring.py#L22) |
 | `invalid_content_type` | [ui/server.py](../src/tarel/ui/server.py#L92) |
-| `invalid_context_budget` | [context/compiler.py](../src/tarel/context/compiler.py#L409), [context/compiler.py](../src/tarel/context/compiler.py#L411), [context/compiler.py](../src/tarel/context/compiler.py#L413), [context/compiler.py](../src/tarel/context/compiler.py#L415), [context/compiler.py](../src/tarel/context/compiler.py#L417), [context/compiler.py](../src/tarel/context/compiler.py#L419), [context/compiler.py](../src/tarel/context/compiler.py#L424), [context/compiler.py](../src/tarel/context/compiler.py#L438), [context/compiler.py](../src/tarel/context/compiler.py#L443), [context/compiler.py](../src/tarel/context/compiler.py#L448), [context/compiler.py](../src/tarel/context/compiler.py#L453) |
+| `invalid_context_budget` | [context/bootstrap.py](../src/tarel/context/bootstrap.py#L173), [context/compiler.py](../src/tarel/context/compiler.py#L419), [context/compiler.py](../src/tarel/context/compiler.py#L421), [context/compiler.py](../src/tarel/context/compiler.py#L423), [context/compiler.py](../src/tarel/context/compiler.py#L425), [context/compiler.py](../src/tarel/context/compiler.py#L427), [context/compiler.py](../src/tarel/context/compiler.py#L429), [context/compiler.py](../src/tarel/context/compiler.py#L434), [context/compiler.py](../src/tarel/context/compiler.py#L448), [context/compiler.py](../src/tarel/context/compiler.py#L453), [context/compiler.py](../src/tarel/context/compiler.py#L458), [context/compiler.py](../src/tarel/context/compiler.py#L463) |
 | `invalid_context_expansion` | [cli/context_expand.py](../src/tarel/cli/context_expand.py#L47), [cli/context_expand.py](../src/tarel/cli/context_expand.py#L50), [expansion/contracts.py](../src/tarel/expansion/contracts.py#L179), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L315), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L318), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L327), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L336), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L338), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L340), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L346), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L356), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L359), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L380) |
 | `invalid_context_kind` | [ui/query_tools.py](../src/tarel/ui/query_tools.py#L214) |
 | `invalid_context_packet` | [context/guidance.py](../src/tarel/context/guidance.py#L572), [context/guidance.py](../src/tarel/context/guidance.py#L624), [context/guidance.py](../src/tarel/context/guidance.py#L640), [context/guidance.py](../src/tarel/context/guidance.py#L673), [context/guidance.py](../src/tarel/context/guidance.py#L715), [context/guidance.py](../src/tarel/context/guidance.py#L723), [context/guidance.py](../src/tarel/context/guidance.py#L731), [context/guidance.py](../src/tarel/context/guidance.py#L739), [context/packets.py](../src/tarel/context/packets.py#L127), [context/packets.py](../src/tarel/context/packets.py#L132), [context/packets.py](../src/tarel/context/packets.py#L294), [context/packets.py](../src/tarel/context/packets.py#L304), [context/packets.py](../src/tarel/context/packets.py#L311), [context/packets.py](../src/tarel/context/packets.py#L317), [context/packets.py](../src/tarel/context/packets.py#L322), [context/packets.py](../src/tarel/context/packets.py#L351), [context/packets.py](../src/tarel/context/packets.py#L355), [context/packets.py](../src/tarel/context/packets.py#L369), [context/packets.py](../src/tarel/context/packets.py#L375) |
@@ -6229,7 +6287,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_expansion_input` | [cli/context_expand.py](../src/tarel/cli/context_expand.py#L88), [expansion/projections.py](../src/tarel/expansion/projections.py#L61), [expansion/projections.py](../src/tarel/expansion/projections.py#L173) |
 | `invalid_expansion_stdin` | [cli/context_expand.py](../src/tarel/cli/context_expand.py#L42) |
 | `invalid_family_proposals` | [object_families/proposal_contracts.py](../src/tarel/object_families/proposal_contracts.py#L33), [object_families/proposals.py](../src/tarel/object_families/proposals.py#L177) |
-| `invalid_field_reference` | [workspaces/core.py](../src/tarel/workspaces/core.py#L519) |
+| `invalid_field_reference` | [workspaces/core.py](../src/tarel/workspaces/core.py#L581) |
 | `invalid_focus` | [focus/contracts.py](../src/tarel/focus/contracts.py#L158), [focus/contracts.py](../src/tarel/focus/contracts.py#L173), [focus/contracts.py](../src/tarel/focus/contracts.py#L179), [focus/contracts.py](../src/tarel/focus/contracts.py#L181), [focus/contracts.py](../src/tarel/focus/contracts.py#L183), [focus/contracts.py](../src/tarel/focus/contracts.py#L189), [focus/contracts.py](../src/tarel/focus/contracts.py#L192), [focus/contracts.py](../src/tarel/focus/contracts.py#L196), [focus/contracts.py](../src/tarel/focus/contracts.py#L198), [focus/contracts.py](../src/tarel/focus/contracts.py#L201), [focus/contracts.py](../src/tarel/focus/contracts.py#L203), [focus/contracts.py](../src/tarel/focus/contracts.py#L210), [focus/contracts.py](../src/tarel/focus/contracts.py#L215), [focus/contracts.py](../src/tarel/focus/contracts.py#L253), [focus/contracts.py](../src/tarel/focus/contracts.py#L275), [focus/contracts.py](../src/tarel/focus/contracts.py#L289), [focus/contracts.py](../src/tarel/focus/contracts.py#L294), [focus/contracts.py](../src/tarel/focus/contracts.py#L300), [focus/contracts.py](../src/tarel/focus/contracts.py#L306), [focus/contracts.py](../src/tarel/focus/contracts.py#L312), [focus/contracts.py](../src/tarel/focus/contracts.py#L318), [focus/contracts.py](../src/tarel/focus/contracts.py#L324), [focus/store.py](../src/tarel/focus/store.py#L43), [focus/store.py](../src/tarel/focus/store.py#L45), [focus/store.py](../src/tarel/focus/store.py#L48) |
 | `invalid_focus_name` | [focus/store.py](../src/tarel/focus/store.py#L60) |
 | `invalid_focus_scope` | [relationships/application.py](../src/tarel/relationships/application.py#L106) |
@@ -6237,7 +6295,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_graph_cache` | [graph/selective.py](../src/tarel/graph/selective.py#L616) |
 | `invalid_graph_limit` | [retrieval/application.py](../src/tarel/retrieval/application.py#L334) |
 | `invalid_graph_name` | [graph/change_store.py](../src/tarel/graph/change_store.py#L73), [graph/store.py](../src/tarel/graph/store.py#L87), [graph/store.py](../src/tarel/graph/store.py#L237), [retrieval/index.py](../src/tarel/retrieval/index.py#L780) |
-| `invalid_graph_object` | [workspaces/core.py](../src/tarel/workspaces/core.py#L552) |
+| `invalid_graph_object` | [workspaces/core.py](../src/tarel/workspaces/core.py#L614) |
 | `invalid_graph_page` | [graph/selective.py](../src/tarel/graph/selective.py#L268) |
 | `invalid_graph_revision` | [graph/change_store.py](../src/tarel/graph/change_store.py#L75) |
 | `invalid_graph_selection` | [graph/selective.py](../src/tarel/graph/selective.py#L147), [graph/selective.py](../src/tarel/graph/selective.py#L184), [graph/selective.py](../src/tarel/graph/selective.py#L189), [graph/selective.py](../src/tarel/graph/selective.py#L519), [graph/selective.py](../src/tarel/graph/selective.py#L521) |
@@ -6253,14 +6311,15 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_index_checkpoint` | [retrieval/checkpoint.py](../src/tarel/retrieval/checkpoint.py#L86), [retrieval/checkpoint.py](../src/tarel/retrieval/checkpoint.py#L104), [retrieval/checkpoint.py](../src/tarel/retrieval/checkpoint.py#L124), [retrieval/index.py](../src/tarel/retrieval/index.py#L810), [retrieval/index.py](../src/tarel/retrieval/index.py#L830) |
 | `invalid_index_namespace` | [retrieval/index.py](../src/tarel/retrieval/index.py#L179) |
 | `invalid_index_request` | [ui/backend.py](../src/tarel/ui/backend.py#L574) |
-| `invalid_knowledge` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L142), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L154), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L160), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L192), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L196), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L198), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L201), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L259), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L261), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L317), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L325), [knowledge/store.py](../src/tarel/knowledge/store.py#L56), [knowledge/store.py](../src/tarel/knowledge/store.py#L61) |
-| `invalid_knowledge_budget` | [knowledge/core.py](../src/tarel/knowledge/core.py#L38) |
+| `invalid_knowledge` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L201), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L208), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L227), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L233), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L272), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L276), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L278), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L281), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L361), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L363), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L439), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L447), [knowledge/store.py](../src/tarel/knowledge/store.py#L56), [knowledge/store.py](../src/tarel/knowledge/store.py#L61) |
+| `invalid_knowledge_budget` | [knowledge/core.py](../src/tarel/knowledge/core.py#L42) |
 | `invalid_knowledge_evidence` | [annotations/apply.py](../src/tarel/annotations/apply.py#L175), [annotations/apply.py](../src/tarel/annotations/apply.py#L180) |
-| `invalid_knowledge_id` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L254), [knowledge/store.py](../src/tarel/knowledge/store.py#L73) |
-| `invalid_knowledge_mode` | [knowledge/core.py](../src/tarel/knowledge/core.py#L33) |
-| `invalid_knowledge_scope` | [knowledge/application.py](../src/tarel/knowledge/application.py#L210), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L40), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L47), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L51), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L280), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L283), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L290), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L295), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L301), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L306), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L311) |
-| `invalid_knowledge_source` | [knowledge/application.py](../src/tarel/knowledge/application.py#L61) |
-| `invalid_knowledge_state` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L266) |
+| `invalid_knowledge_id` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L356), [knowledge/store.py](../src/tarel/knowledge/store.py#L73) |
+| `invalid_knowledge_lineage_ref` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L101), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L110), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L384), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L389), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L394) |
+| `invalid_knowledge_mode` | [knowledge/core.py](../src/tarel/knowledge/core.py#L37) |
+| `invalid_knowledge_scope` | [knowledge/application.py](../src/tarel/knowledge/application.py#L229), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L42), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L49), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L53), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L402), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L405), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L412), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L417), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L423), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L428), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L433) |
+| `invalid_knowledge_source` | [knowledge/application.py](../src/tarel/knowledge/application.py#L64) |
+| `invalid_knowledge_state` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L368) |
 | `invalid_limit` | [retrieval/ranking.py](../src/tarel/retrieval/ranking.py#L59), [retrieval/search_application.py](../src/tarel/retrieval/search_application.py#L67), [retrieval/search_application.py](../src/tarel/retrieval/search_application.py#L149), [tarel/search.py](../src/tarel/search.py#L264) |
 | `invalid_lineage` | [lineage/contracts.py](../src/tarel/lineage/contracts.py#L367), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L414), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L438), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L443), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L459), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L462), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L475), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L478), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L480), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L490), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L496), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L507), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L526), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L528), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L535), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L537), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L541), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L562), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L570), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L597), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L599), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L602), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L607), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L609), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L620), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L672), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L694), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L791), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L809), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L811), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L824), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L826), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L830), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L839), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L841), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L846), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L852), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L858), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L871), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L879), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L889), [lineage/contracts.py](../src/tarel/lineage/contracts.py#L898), [lineage/core.py](../src/tarel/lineage/core.py#L714), [lineage/store.py](../src/tarel/lineage/store.py#L56), [lineage/store.py](../src/tarel/lineage/store.py#L58), [lineage/store.py](../src/tarel/lineage/store.py#L61) |
 | `invalid_lineage_analysis_cache` | [lineage/analysis_application.py](../src/tarel/lineage/analysis_application.py#L449), [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L64), [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L70), [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L81), [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L89), [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L117), [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L126), [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L138), [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L143), [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L201), [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L212) |
@@ -6300,7 +6359,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_manual_hop` | [lineage/manual.py](../src/tarel/lineage/manual.py#L150), [lineage/manual.py](../src/tarel/lineage/manual.py#L155), [lineage/manual.py](../src/tarel/lineage/manual.py#L164) |
 | `invalid_manual_job` | [lineage/manual.py](../src/tarel/lineage/manual.py#L62) |
 | `invalid_manual_lineage` | [lineage/manual.py](../src/tarel/lineage/manual.py#L258) |
-| `invalid_mode` | [mcp/tools.py](../src/tarel/mcp/tools.py#L266), [mcp/tools.py](../src/tarel/mcp/tools.py#L397), [mcp/tools.py](../src/tarel/mcp/tools.py#L493), [mcp/tools.py](../src/tarel/mcp/tools.py#L761) |
+| `invalid_mode` | [mcp/tools.py](../src/tarel/mcp/tools.py#L272), [mcp/tools.py](../src/tarel/mcp/tools.py#L403), [mcp/tools.py](../src/tarel/mcp/tools.py#L499), [mcp/tools.py](../src/tarel/mcp/tools.py#L614), [mcp/tools.py](../src/tarel/mcp/tools.py#L842) |
 | `invalid_model` | [retrieval/local.py](../src/tarel/retrieval/local.py#L68) |
 | `invalid_model_source` | [retrieval/local.py](../src/tarel/retrieval/local.py#L149) |
 | `invalid_model_target` | [retrieval/local.py](../src/tarel/retrieval/local.py#L83) |
@@ -6315,7 +6374,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_object_family_page` | [object_families/application.py](../src/tarel/object_families/application.py#L348) |
 | `invalid_object_family_path` | [object_families/store.py](../src/tarel/object_families/store.py#L98), [object_families/store.py](../src/tarel/object_families/store.py#L102), [object_families/store.py](../src/tarel/object_families/store.py#L109) |
 | `invalid_object_family_scope` | [object_families/application.py](../src/tarel/object_families/application.py#L339), [object_families/application.py](../src/tarel/object_families/application.py#L344) |
-| `invalid_object_reference` | [cli/_args.py](../src/tarel/cli/_args.py#L220), [context/application.py](../src/tarel/context/application.py#L403), [graph/reads.py](../src/tarel/graph/reads.py#L114), [workspaces/core.py](../src/tarel/workspaces/core.py#L495), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L179) |
+| `invalid_object_reference` | [cli/_args.py](../src/tarel/cli/_args.py#L220), [context/application.py](../src/tarel/context/application.py#L416), [graph/reads.py](../src/tarel/graph/reads.py#L114), [workspaces/core.py](../src/tarel/workspaces/core.py#L533), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L179) |
 | `invalid_observation` | [graph/store.py](../src/tarel/graph/store.py#L132) |
 | `invalid_optional_edge` | [ui/optional_metadata.py](../src/tarel/ui/optional_metadata.py#L97) |
 | `invalid_optional_endpoint` | [ui/optional_metadata.py](../src/tarel/ui/optional_metadata.py#L192) |
@@ -6333,7 +6392,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_previous_context` | [ui/query_tools.py](../src/tarel/ui/query_tools.py#L238), [ui/query_tools.py](../src/tarel/ui/query_tools.py#L301) |
 | `invalid_profile` | [mcp/contracts.py](../src/tarel/mcp/contracts.py#L90) |
 | `invalid_profile_row_limit` | [annotations/application.py](../src/tarel/annotations/application.py#L365), [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L205), [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L377), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L517), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L823), [sources/application.py](../src/tarel/sources/application.py#L248) |
-| `invalid_proposal` | [annotations/apply.py](../src/tarel/annotations/apply.py#L74), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L87), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L116), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L119), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L126), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L132), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L137), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L143), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L170), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L187), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L191), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L206), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L214), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L220), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L229), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L232), [cli/annotation.py](../src/tarel/cli/annotation.py#L265), [cli/annotation.py](../src/tarel/cli/annotation.py#L267), [mcp/tools.py](../src/tarel/mcp/tools.py#L986) |
+| `invalid_proposal` | [annotations/apply.py](../src/tarel/annotations/apply.py#L74), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L87), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L116), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L119), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L126), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L132), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L137), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L143), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L170), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L187), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L191), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L206), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L214), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L220), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L229), [annotations/contracts.py](../src/tarel/annotations/contracts.py#L232), [cli/annotation.py](../src/tarel/cli/annotation.py#L265), [cli/annotation.py](../src/tarel/cli/annotation.py#L267), [mcp/tools.py](../src/tarel/mcp/tools.py#L1067) |
 | `invalid_provider_adapter` | [providers/application.py](../src/tarel/providers/application.py#L62), [providers/config.py](../src/tarel/providers/config.py#L106), [providers/config.py](../src/tarel/providers/config.py#L198), [providers/config.py](../src/tarel/providers/config.py#L352), [providers/host.py](../src/tarel/providers/host.py#L61), [providers/host.py](../src/tarel/providers/host.py#L66) |
 | `invalid_provider_config` | [providers/application.py](../src/tarel/providers/application.py#L90), [providers/config.py](../src/tarel/providers/config.py#L121), [providers/config.py](../src/tarel/providers/config.py#L161), [providers/config.py](../src/tarel/providers/config.py#L315), [providers/config.py](../src/tarel/providers/config.py#L361), [providers/config.py](../src/tarel/providers/config.py#L370), [providers/config.py](../src/tarel/providers/config.py#L379), [providers/config.py](../src/tarel/providers/config.py#L389), [providers/config.py](../src/tarel/providers/config.py#L419) |
 | `invalid_provider_name` | [providers/authoring.py](../src/tarel/providers/authoring.py#L22), [providers/config.py](../src/tarel/providers/config.py#L342) |
@@ -6352,11 +6411,11 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_reference_mapping_id` | [reference_mapping/store.py](../src/tarel/reference_mapping/store.py#L95) |
 | `invalid_reference_mapping_import` | [reference_mapping/application.py](../src/tarel/reference_mapping/application.py#L140) |
 | `invalid_reference_mapping_mode` | [reference_mapping/application.py](../src/tarel/reference_mapping/application.py#L213) |
-| `invalid_relationship` | [context/compiler.py](../src/tarel/context/compiler.py#L713), [context/compiler.py](../src/tarel/context/compiler.py#L746), [context/compiler.py](../src/tarel/context/compiler.py#L757), [context/compiler.py](../src/tarel/context/compiler.py#L780) |
-| `invalid_relationship_fields` | [relationships/core.py](../src/tarel/relationships/core.py#L122), [relationships/core.py](../src/tarel/relationships/core.py#L131), [relationships/core.py](../src/tarel/relationships/core.py#L138), [relationships/core.py](../src/tarel/relationships/core.py#L146) |
-| `invalid_relationship_pair` | [relationships/core.py](../src/tarel/relationships/core.py#L80), [workspaces/core.py](../src/tarel/workspaces/core.py#L191) |
+| `invalid_relationship` | [context/compiler.py](../src/tarel/context/compiler.py#L723), [context/compiler.py](../src/tarel/context/compiler.py#L756), [context/compiler.py](../src/tarel/context/compiler.py#L767), [context/compiler.py](../src/tarel/context/compiler.py#L790) |
+| `invalid_relationship_fields` | [relationships/core.py](../src/tarel/relationships/core.py#L122), [relationships/core.py](../src/tarel/relationships/core.py#L131), [relationships/core.py](../src/tarel/relationships/core.py#L138), [relationships/core.py](../src/tarel/relationships/core.py#L146), [workspaces/core.py](../src/tarel/workspaces/core.py#L215), [workspaces/core.py](../src/tarel/workspaces/core.py#L558), [workspaces/core.py](../src/tarel/workspaces/core.py#L564) |
+| `invalid_relationship_pair` | [relationships/core.py](../src/tarel/relationships/core.py#L80), [workspaces/core.py](../src/tarel/workspaces/core.py#L229) |
 | `invalid_relationship_probe` | [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L200), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L512) |
-| `invalid_relationship_state` | [relationships/core.py](../src/tarel/relationships/core.py#L423), [workspaces/core.py](../src/tarel/workspaces/core.py#L234) |
+| `invalid_relationship_state` | [relationships/core.py](../src/tarel/relationships/core.py#L423), [workspaces/core.py](../src/tarel/workspaces/core.py#L272) |
 | `invalid_request` | [ui/_parse.py](../src/tarel/ui/_parse.py#L13), [ui/_parse.py](../src/tarel/ui/_parse.py#L21), [ui/_parse.py](../src/tarel/ui/_parse.py#L28), [ui/_parse.py](../src/tarel/ui/_parse.py#L37), [ui/_parse.py](../src/tarel/ui/_parse.py#L44), [ui/_parse.py](../src/tarel/ui/_parse.py#L58), [ui/backend.py](../src/tarel/ui/backend.py#L713), [ui/backend.py](../src/tarel/ui/backend.py#L725), [ui/backend.py](../src/tarel/ui/backend.py#L1249), [ui/backend.py](../src/tarel/ui/backend.py#L1254), [ui/server.py](../src/tarel/ui/server.py#L106), [ui/server.py](../src/tarel/ui/server.py#L330) |
 | `invalid_rerank_candidate` | [retrieval/rerank.py](../src/tarel/retrieval/rerank.py#L62) |
 | `invalid_response` | [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L263) |
@@ -6369,12 +6428,12 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_runtime_lineage_graph` | [lineage/runtime_application.py](../src/tarel/lineage/runtime_application.py#L242) |
 | `invalid_runtime_lineage_name` | [lineage/runtime_store.py](../src/tarel/lineage/runtime_store.py#L107) |
 | `invalid_sample_limit` | [annotations/application.py](../src/tarel/annotations/application.py#L358), [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L97), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L344), [sources/application.py](../src/tarel/sources/application.py#L253) |
-| `invalid_schema_reference` | [workspaces/core.py](../src/tarel/workspaces/core.py#L267), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L315) |
+| `invalid_schema_reference` | [workspaces/core.py](../src/tarel/workspaces/core.py#L305), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L315) |
 | `invalid_scope` | [sync/contracts.py](../src/tarel/sync/contracts.py#L459), [sync/publish_application.py](../src/tarel/sync/publish_application.py#L66), [sync/publish_application.py](../src/tarel/sync/publish_application.py#L100) |
 | `invalid_scope_target` | [cli/_args.py](../src/tarel/cli/_args.py#L234) |
 | `invalid_search_diversity` | [workspaces/retrieval.py](../src/tarel/workspaces/retrieval.py#L104), [workspaces/retrieval.py](../src/tarel/workspaces/retrieval.py#L111) |
 | `invalid_search_filter` | [tarel/search.py](../src/tarel/search.py#L57), [tarel/search.py](../src/tarel/search.py#L62) |
-| `invalid_search_option` | [cli/search.py](../src/tarel/cli/search.py#L93), [mcp/tools.py](../src/tarel/mcp/tools.py#L422) |
+| `invalid_search_option` | [cli/search.py](../src/tarel/cli/search.py#L93), [mcp/tools.py](../src/tarel/mcp/tools.py#L428) |
 | `invalid_semantic_concept_mode` | [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L188) |
 | `invalid_semantic_concept_query` | [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L142), [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L193), [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L214) |
 | `invalid_semantic_concepts` | [cli/concept.py](../src/tarel/cli/concept.py#L120), [cli/concept.py](../src/tarel/cli/concept.py#L122), [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L68), [semantic_concepts/contracts.py](../src/tarel/semantic_concepts/contracts.py#L239), [semantic_concepts/store.py](../src/tarel/semantic_concepts/store.py#L41), [semantic_concepts/store.py](../src/tarel/semantic_concepts/store.py#L46), [semantic_concepts/store.py](../src/tarel/semantic_concepts/store.py#L52) |
@@ -6401,21 +6460,22 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `invalid_transport` | [mcp/contracts.py](../src/tarel/mcp/contracts.py#L96) |
 | `invalid_url` | [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L606), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L617), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L636) |
 | `invalid_vector_backend` | [retrieval/index.py](../src/tarel/retrieval/index.py#L668) |
-| `invalid_view` | [mcp/tools.py](../src/tarel/mcp/tools.py#L1175) |
-| `invalid_workspace` | [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L99), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L276), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L299), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L309), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L332), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L342), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L358), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L363), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L375), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L381), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L390), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L401), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L416), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L426), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L443), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L453), [workspaces/store.py](../src/tarel/workspaces/store.py#L59), [workspaces/store.py](../src/tarel/workspaces/store.py#L64) |
+| `invalid_view` | [mcp/tools.py](../src/tarel/mcp/tools.py#L1256) |
+| `invalid_workspace` | [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L99), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L276), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L299), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L309), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L332), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L342), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L358), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L363), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L375), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L381), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L386), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L391), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L400), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L411), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L426), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L436), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L453), [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L463), [workspaces/projection.py](../src/tarel/workspaces/projection.py#L95), [workspaces/store.py](../src/tarel/workspaces/store.py#L59), [workspaces/store.py](../src/tarel/workspaces/store.py#L64) |
 | `invalid_workspace_depth` | [workspaces/overview.py](../src/tarel/workspaces/overview.py#L41) |
-| `invalid_workspace_identifier` | [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L435) |
+| `invalid_workspace_identifier` | [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L445) |
 | `invalid_workspace_name` | [workspaces/store.py](../src/tarel/workspaces/store.py#L81) |
 | `invalid_workspace_scope` | [cli/_args.py](../src/tarel/cli/_args.py#L238) |
 | `invalid_write_coverage` | [lineage/core.py](../src/tarel/lineage/core.py#L674) |
-| `knowledge_document_too_large` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L271) |
-| `knowledge_exists` | [knowledge/application.py](../src/tarel/knowledge/application.py#L43) |
-| `knowledge_graph_outside_workspace` | [knowledge/application.py](../src/tarel/knowledge/application.py#L224) |
-| `knowledge_not_found` | [knowledge/core.py](../src/tarel/knowledge/core.py#L45), [knowledge/store.py](../src/tarel/knowledge/store.py#L51) |
+| `knowledge_document_too_large` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L373) |
+| `knowledge_exists` | [knowledge/application.py](../src/tarel/knowledge/application.py#L46) |
+| `knowledge_graph_outside_workspace` | [knowledge/application.py](../src/tarel/knowledge/application.py#L346) |
+| `knowledge_lineage_not_found` | [knowledge/application.py](../src/tarel/knowledge/application.py#L245), [knowledge/application.py](../src/tarel/knowledge/application.py#L259), [knowledge/application.py](../src/tarel/knowledge/application.py#L272) |
+| `knowledge_not_found` | [knowledge/core.py](../src/tarel/knowledge/core.py#L49), [knowledge/store.py](../src/tarel/knowledge/store.py#L51) |
 | `knowledge_save_failed` | [knowledge/store.py](../src/tarel/knowledge/store.py#L40) |
-| `knowledge_scope_not_found` | [knowledge/application.py](../src/tarel/knowledge/application.py#L178), [knowledge/application.py](../src/tarel/knowledge/application.py#L203) |
-| `knowledge_source_not_found` | [knowledge/application.py](../src/tarel/knowledge/application.py#L56) |
-| `knowledge_workspace_required` | [knowledge/application.py](../src/tarel/knowledge/application.py#L170) |
+| `knowledge_scope_not_found` | [knowledge/application.py](../src/tarel/knowledge/application.py#L197), [knowledge/application.py](../src/tarel/knowledge/application.py#L222) |
+| `knowledge_source_not_found` | [knowledge/application.py](../src/tarel/knowledge/application.py#L59) |
+| `knowledge_workspace_required` | [knowledge/application.py](../src/tarel/knowledge/application.py#L189) |
 | `lineage_analysis_cache_save_failed` | [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L188) |
 | `lineage_change_report_conflict` | [lineage/change_store.py](../src/tarel/lineage/change_store.py#L26) |
 | `lineage_change_report_not_found` | [lineage/change_store.py](../src/tarel/lineage/change_store.py#L52) |
@@ -6457,18 +6517,18 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `missing_api_key` | [cli/provider.py](../src/tarel/cli/provider.py#L120), [providers/application.py](../src/tarel/providers/application.py#L67), [providers/config.py](../src/tarel/providers/config.py#L126) |
 | `missing_config` | [connectors/application.py](../src/tarel/connectors/application.py#L189) |
 | `missing_database` | [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L612) |
-| `missing_dependency` | [connectors/host.py](../src/tarel/connectors/host.py#L109), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L227), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L284), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L349), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L427), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L525), [mcp/server.py](../src/tarel/mcp/server.py#L46) |
+| `missing_dependency` | [connectors/host.py](../src/tarel/connectors/host.py#L109), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L227), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L284), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L349), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L427), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L525), [mcp/server.py](../src/tarel/mcp/server.py#L47) |
 | `missing_embedding_backend` | [lineage/traversal.py](../src/tarel/lineage/traversal.py#L215), [retrieval/index.py](../src/tarel/retrieval/index.py#L80), [retrieval/index.py](../src/tarel/retrieval/index.py#L201), [retrieval/index.py](../src/tarel/retrieval/index.py#L287), [retrieval/ranking.py](../src/tarel/retrieval/ranking.py#L76) |
 | `missing_focus_sources` | [focus/application.py](../src/tarel/focus/application.py#L34) |
-| `missing_graph` | [mcp/tools.py](../src/tarel/mcp/tools.py#L622) |
-| `missing_grounding_input` | [mcp/tools.py](../src/tarel/mcp/tools.py#L674) |
-| `missing_lineage` | [mcp/tools.py](../src/tarel/mcp/tools.py#L774) |
+| `missing_graph` | [mcp/tools.py](../src/tarel/mcp/tools.py#L703) |
+| `missing_grounding_input` | [mcp/tools.py](../src/tarel/mcp/tools.py#L755) |
+| `missing_lineage` | [mcp/tools.py](../src/tarel/mcp/tools.py#L855) |
 | `missing_lineage_scope` | [context/grounding_application.py](../src/tarel/context/grounding_application.py#L245) |
 | `missing_local_rag_dependency` | [retrieval/local.py](../src/tarel/retrieval/local.py#L45), [retrieval/plugins.py](../src/tarel/retrieval/plugins.py#L132) |
-| `missing_object_ids` | [mcp/tools.py](../src/tarel/mcp/tools.py#L318), [mcp/tools.py](../src/tarel/mcp/tools.py#L328) |
+| `missing_object_ids` | [mcp/tools.py](../src/tarel/mcp/tools.py#L324), [mcp/tools.py](../src/tarel/mcp/tools.py#L334) |
 | `missing_provider_adapter` | [providers/application.py](../src/tarel/providers/application.py#L56) |
-| `missing_relationship_reason` | [relationships/core.py](../src/tarel/relationships/core.py#L115), [relationships/core.py](../src/tarel/relationships/core.py#L425), [workspaces/core.py](../src/tarel/workspaces/core.py#L184), [workspaces/core.py](../src/tarel/workspaces/core.py#L239) |
-| `missing_scope` | [mcp/tools.py](../src/tarel/mcp/tools.py#L1027) |
+| `missing_relationship_reason` | [relationships/core.py](../src/tarel/relationships/core.py#L115), [relationships/core.py](../src/tarel/relationships/core.py#L425), [workspaces/core.py](../src/tarel/workspaces/core.py#L210), [workspaces/core.py](../src/tarel/workspaces/core.py#L277) |
+| `missing_scope` | [mcp/tools.py](../src/tarel/mcp/tools.py#L1108) |
 | `missing_sqlite_vec_dependency` | [retrieval/index.py](../src/tarel/retrieval/index.py#L730) |
 | `missing_state_root` | [cli/mcp.py](../src/tarel/cli/mcp.py#L70) |
 | `model_changed_during_hash` | [tarel/runtime.py](../src/tarel/runtime.py#L143) |
@@ -6499,9 +6559,9 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `object_family_schema_mismatch` | [object_families/application.py](../src/tarel/object_families/application.py#L174), [object_families/application.py](../src/tarel/object_families/application.py#L423) |
 | `object_family_schema_unavailable` | [object_families/application.py](../src/tarel/object_families/application.py#L463), [object_families/application.py](../src/tarel/object_families/application.py#L468), [topology/endpoints.py](../src/tarel/topology/endpoints.py#L194) |
 | `object_family_source_unreadable` | [cli/family.py](../src/tarel/cli/family.py#L141) |
-| `object_not_found` | [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L339), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L448), [workspaces/core.py](../src/tarel/workspaces/core.py#L506) |
+| `object_not_found` | [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L339), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L448), [workspaces/core.py](../src/tarel/workspaces/core.py#L544) |
 | `object_outside_focus` | [relationships/core.py](../src/tarel/relationships/core.py#L208) |
-| `object_outside_scope` | [context/application.py](../src/tarel/context/application.py#L408), [retrieval/search_application.py](../src/tarel/retrieval/search_application.py#L358), [retrieval/search_application.py](../src/tarel/retrieval/search_application.py#L394), [ui/backend.py](../src/tarel/ui/backend.py#L1030), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L188) |
+| `object_outside_scope` | [context/application.py](../src/tarel/context/application.py#L421), [retrieval/search_application.py](../src/tarel/retrieval/search_application.py#L358), [retrieval/search_application.py](../src/tarel/retrieval/search_application.py#L394), [ui/backend.py](../src/tarel/ui/backend.py#L1030), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L188) |
 | `observation_failed` | [sync/publish_application.py](../src/tarel/sync/publish_application.py#L232) |
 | `observation_missing` | [sync/publish_application.py](../src/tarel/sync/publish_application.py#L227) |
 | `optional_metadata_too_large` | [ui/optional_metadata.py](../src/tarel/ui/optional_metadata.py#L168) |
@@ -6519,7 +6579,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `package_too_large` | [packages/application.py](../src/tarel/packages/application.py#L406), [packages/application.py](../src/tarel/packages/application.py#L415), [packages/archive.py](../src/tarel/packages/archive.py#L76), [packages/archive.py](../src/tarel/packages/archive.py#L108), [packages/archive.py](../src/tarel/packages/archive.py#L121), [packages/archive.py](../src/tarel/packages/archive.py#L182), [packages/archive.py](../src/tarel/packages/archive.py#L203), [packages/archive.py](../src/tarel/packages/archive.py#L206) |
 | `package_write_failed` | [packages/application.py](../src/tarel/packages/application.py#L135) |
 | `partial_refresh_scope` | [graph/application.py](../src/tarel/graph/application.py#L293) |
-| `profile_read_only` | [mcp/tools.py](../src/tarel/mcp/tools.py#L106) |
+| `profile_read_only` | [mcp/tools.py](../src/tarel/mcp/tools.py#L112) |
 | `profiling_failed` | [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L180), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L465), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L484), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L909) |
 | `proposal_not_found` | [cli/annotation.py](../src/tarel/cli/annotation.py#L260) |
 | `provider_http_error` | [providers/openai_compatible.py](../src/tarel/providers/openai_compatible.py#L92), [providers/openrouter.py](../src/tarel/providers/openrouter.py#L71) |
@@ -6547,10 +6607,10 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `reference_mapping_source_not_found` | [cli/reference_mapping.py](../src/tarel/cli/reference_mapping.py#L97) |
 | `refresh_mismatch` | [graph/refresh.py](../src/tarel/graph/refresh.py#L156), [graph/refresh.py](../src/tarel/graph/refresh.py#L158) |
 | `refresh_scope_mismatch` | [graph/application.py](../src/tarel/graph/application.py#L303) |
-| `relationship_exists` | [relationships/core.py](../src/tarel/relationships/core.py#L566), [workspaces/core.py](../src/tarel/workspaces/core.py#L200) |
-| `relationship_field_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L413), [workspaces/projection.py](../src/tarel/workspaces/projection.py#L155) |
-| `relationship_not_found` | [relationships/core.py](../src/tarel/relationships/core.py#L438), [workspaces/core.py](../src/tarel/workspaces/core.py#L248) |
-| `relationship_object_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L401) |
+| `relationship_exists` | [relationships/core.py](../src/tarel/relationships/core.py#L566), [workspaces/core.py](../src/tarel/workspaces/core.py#L238) |
+| `relationship_field_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L451), [workspaces/projection.py](../src/tarel/workspaces/projection.py#L165) |
+| `relationship_not_found` | [relationships/core.py](../src/tarel/relationships/core.py#L438), [workspaces/core.py](../src/tarel/workspaces/core.py#L286) |
+| `relationship_object_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L439) |
 | `relationship_probe_failed` | [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L218), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L548), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L566) |
 | `request_too_large` | [ui/server.py](../src/tarel/ui/server.py#L103) |
 | `reranking_failed` | [retrieval/rerank.py](../src/tarel/retrieval/rerank.py#L89) |
@@ -6573,10 +6633,10 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `sampling_failed` | [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L130), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L395) |
 | `scaffold_failed` | [connectors/authoring.py](../src/tarel/connectors/authoring.py#L40), [providers/authoring.py](../src/tarel/providers/authoring.py#L41) |
 | `schema_in_multiple_areas` | [workspaces/contracts.py](../src/tarel/workspaces/contracts.py#L323) |
-| `schema_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L350), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L330) |
+| `schema_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L388), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L330) |
 | `scope_namespace_missing` | [sync/export.py](../src/tarel/sync/export.py#L226) |
 | `secret_not_resolved` | [connectors/credentials.py](../src/tarel/connectors/credentials.py#L71), [connectors/credentials.py](../src/tarel/connectors/credentials.py#L84), [connectors/credentials.py](../src/tarel/connectors/credentials.py#L88), [connectors/credentials.py](../src/tarel/connectors/credentials.py#L92) |
-| `selected_objects_exceed_budget` | [context/compiler.py](../src/tarel/context/compiler.py#L242), [context/compiler.py](../src/tarel/context/compiler.py#L247), [context/compiler.py](../src/tarel/context/compiler.py#L291) |
+| `selected_objects_exceed_budget` | [context/compiler.py](../src/tarel/context/compiler.py#L252), [context/compiler.py](../src/tarel/context/compiler.py#L257), [context/compiler.py](../src/tarel/context/compiler.py#L301) |
 | `semantic_concept_already_reviewed` | [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L153) |
 | `semantic_concept_not_found` | [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L151) |
 | `semantic_concept_policy_excluded` | [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L112), [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L161) |
@@ -6620,7 +6680,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `stale_graph` | [ui/backend.py](../src/tarel/ui/backend.py#L1090) |
 | `stale_index` | [retrieval/index.py](../src/tarel/retrieval/index.py#L599), [retrieval/index.py](../src/tarel/retrieval/index.py#L713) |
 | `stale_index_checkpoint` | [retrieval/checkpoint.py](../src/tarel/retrieval/checkpoint.py#L67) |
-| `stale_knowledge_reference` | [knowledge/application.py](../src/tarel/knowledge/application.py#L248) |
+| `stale_knowledge_reference` | [knowledge/application.py](../src/tarel/knowledge/application.py#L370) |
 | `stale_lineage` | [lineage/application.py](../src/tarel/lineage/application.py#L319) |
 | `stale_lineage_proposal` | [lineage/core.py](../src/tarel/lineage/core.py#L235) |
 | `stale_logical_endpoint` | [topology/endpoints.py](../src/tarel/topology/endpoints.py#L128), [topology/endpoints.py](../src/tarel/topology/endpoints.py#L273) |
@@ -6643,10 +6703,10 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `stream_not_found` | [sync/admin_application.py](../src/tarel/sync/admin_application.py#L99), [sync/admin_application.py](../src/tarel/sync/admin_application.py#L201), [sync/store.py](../src/tarel/sync/store.py#L90) |
 | `sync_busy` | [sync/inbox.py](../src/tarel/sync/inbox.py#L49), [sync/store.py](../src/tarel/sync/store.py#L47), [sync/store.py](../src/tarel/sync/store.py#L56) |
 | `sync_save_failed` | [sync/store.py](../src/tarel/sync/store.py#L178), [sync/store.py](../src/tarel/sync/store.py#L241) |
-| `system_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L277), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L268) |
+| `system_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L315), [workspaces/scope.py](../src/tarel/workspaces/scope.py#L268) |
 | `target_exists` | [connectors/authoring.py](../src/tarel/connectors/authoring.py#L30), [providers/authoring.py](../src/tarel/providers/authoring.py#L32) |
 | `target_not_found` | [annotations/tasks.py](../src/tarel/annotations/tasks.py#L120), [annotations/tasks.py](../src/tarel/annotations/tasks.py#L139) |
-| `too_many_objects` | [mcp/tools.py](../src/tarel/mcp/tools.py#L339) |
+| `too_many_objects` | [mcp/tools.py](../src/tarel/mcp/tools.py#L345) |
 | `trust_exists` | [sync/admin_application.py](../src/tarel/sync/admin_application.py#L78), [sync/admin_application.py](../src/tarel/sync/admin_application.py#L80), [sync/admin_application.py](../src/tarel/sync/admin_application.py#L137) |
 | `ui_operation_failed` | [ui/server.py](../src/tarel/ui/server.py#L331) |
 | `ui_source_required` | [ui/backend.py](../src/tarel/ui/backend.py#L1118), [ui/server.py](../src/tarel/ui/server.py#L220) |
@@ -6673,8 +6733,8 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `unsupported_focus` | [focus/contracts.py](../src/tarel/focus/contracts.py#L142) |
 | `unsupported_graph` | [graph/contracts.py](../src/tarel/graph/contracts.py#L220) |
 | `unsupported_index` | [retrieval/index.py](../src/tarel/retrieval/index.py#L540) |
-| `unsupported_knowledge` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L136), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L252) |
-| `unsupported_knowledge_format` | [knowledge/application.py](../src/tarel/knowledge/application.py#L49) |
+| `unsupported_knowledge` | [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L195), [knowledge/contracts.py](../src/tarel/knowledge/contracts.py#L354) |
+| `unsupported_knowledge_format` | [knowledge/application.py](../src/tarel/knowledge/application.py#L52) |
 | `unsupported_lineage` | [lineage/contracts.py](../src/tarel/lineage/contracts.py#L292) |
 | `unsupported_lineage_analysis_cache` | [lineage/analysis_cache.py](../src/tarel/lineage/analysis_cache.py#L131) |
 | `unsupported_lineage_change` | [lineage/refresh.py](../src/tarel/lineage/refresh.py#L174) |
@@ -6695,13 +6755,13 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `untrusted_host` | [ui/server.py](../src/tarel/ui/server.py#L120) |
 | `untrusted_publisher` | [sync/authorization.py](../src/tarel/sync/authorization.py#L16) |
 | `workspace_exists` | [workspaces/application.py](../src/tarel/workspaces/application.py#L61) |
-| `workspace_not_found` | [mcp/tools.py](../src/tarel/mcp/tools.py#L165) |
+| `workspace_not_found` | [mcp/tools.py](../src/tarel/mcp/tools.py#L171) |
 | `workspace_required` | [ui/backend.py](../src/tarel/ui/backend.py#L1099) |
 | `workspace_save_failed` | [workspaces/store.py](../src/tarel/workspaces/store.py#L43) |
-| `zone_member_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L367) |
-| `zone_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L295) |
+| `zone_member_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L405) |
+| `zone_not_found` | [workspaces/core.py](../src/tarel/workspaces/core.py#L333) |
 | `zone_object_not_found` | [ui/backend.py](../src/tarel/ui/backend.py#L1265) |
-| `zone_schema_unassigned` | [workspaces/core.py](../src/tarel/workspaces/core.py#L374) |
+| `zone_schema_unassigned` | [workspaces/core.py](../src/tarel/workspaces/core.py#L412) |
 
 ## Python SDK
 
@@ -6845,6 +6905,9 @@ tarel.connector.sample(name: 'str', *, config: 'str | Path', namespace: 'str', o
 #### SDK context
 
 ```python
+tarel.context.bootstrap(*, graph: 'str | None' = None, workspace: 'str | None' = None, task: 'str' = '', budget_tokens: 'int' = 12000, namespace: 'str | None' = None, selection: 'ScopeSelection | None' = None, systems: 'tuple[str, ...]' = (), graphs: 'tuple[str, ...]' = (), areas: 'tuple[str, ...]' = (), schemas: 'tuple[str, ...]' = (), zones: 'tuple[str, ...]' = (), focuses: 'tuple[str, ...]' = (), scope_objects: 'tuple[str, ...]' = (), mode: 'str' = 'bm25', model_path: 'str | Path | None' = None, n_threads: 'int | None' = None, bm25_weight: 'float | None' = None, annotation_states: 'frozenset[str] | None' = None, validated_only: 'bool' = False, logical_hints: 'str | None' = None, include_anomaly: 'bool' = False, anomaly_dir: 'str | Path | None' = None) -> 'ContextBootstrapResult'
+```
+```python
 tarel.context.brief(packet: 'ContextResult | ContextPacketSnapshot | dict[str, object] | str | Path') -> 'ContextBrief'
 ```
 ```python
@@ -6863,10 +6926,10 @@ tarel.context.graph(name: 'str', query: 'str', *, namespace: 'str | None' = None
 tarel.context.impact(packet: 'str | Path', *, graph: 'str') -> 'ContextPacketImpact'
 ```
 ```python
-tarel.context.prefix_graph(name: 'str', *, namespace: 'str | None' = None, max_objects: 'int' = 250, max_joins: 'int' = 500, max_fields_per_object: 'int' = 50, max_characters: 'int' = 500000, annotation_states: 'frozenset[str] | None' = None, validated_only: 'bool' = False, logical_hints: 'str | None' = None, scope_object_ids: 'tuple[str, ...]' = (), focuses: 'tuple[str, ...]' = ()) -> 'ContextResult'
+tarel.context.prefix_graph(name: 'str', *, namespace: 'str | None' = None, max_objects: 'int' = 2000, max_joins: 'int' = 5000, max_fields_per_object: 'int' = 200, max_characters: 'int' = 2000000, annotation_states: 'frozenset[str] | None' = None, validated_only: 'bool' = False, logical_hints: 'str | None' = None, scope_object_ids: 'tuple[str, ...]' = (), focuses: 'tuple[str, ...]' = ()) -> 'ContextResult'
 ```
 ```python
-tarel.context.prefix_workspace(name: 'str', *, selection: 'ScopeSelection | None' = None, systems: 'tuple[str, ...]' = (), graphs: 'tuple[str, ...]' = (), areas: 'tuple[str, ...]' = (), schemas: 'tuple[str, ...]' = (), zones: 'tuple[str, ...]' = (), focuses: 'tuple[str, ...]' = (), scope_objects: 'tuple[str, ...]' = (), max_objects: 'int' = 250, max_joins: 'int' = 500, max_fields_per_object: 'int' = 50, max_characters: 'int' = 500000, annotation_states: 'frozenset[str] | None' = None, validated_only: 'bool' = False, logical_hints: 'str | None' = None) -> 'ContextResult'
+tarel.context.prefix_workspace(name: 'str', *, selection: 'ScopeSelection | None' = None, systems: 'tuple[str, ...]' = (), graphs: 'tuple[str, ...]' = (), areas: 'tuple[str, ...]' = (), schemas: 'tuple[str, ...]' = (), zones: 'tuple[str, ...]' = (), focuses: 'tuple[str, ...]' = (), scope_objects: 'tuple[str, ...]' = (), max_objects: 'int' = 2000, max_joins: 'int' = 5000, max_fields_per_object: 'int' = 200, max_characters: 'int' = 2000000, annotation_states: 'frozenset[str] | None' = None, validated_only: 'bool' = False, logical_hints: 'str | None' = None) -> 'ContextResult'
 ```
 ```python
 tarel.context.split(packet: 'ContextResult') -> 'ContextCacheParts'
@@ -7061,7 +7124,7 @@ tarel.index.status_workspace(workspace: 'str', *, systems: 'tuple[str, ...]' = (
 #### SDK knowledge
 
 ```python
-tarel.knowledge.add(document_id: 'str', path: 'str | Path', *, scope: 'str', title: 'str | None' = None, state: 'str' = 'draft', workspace: 'str | None' = None, replace: 'bool' = False) -> 'KnowledgeChangeResult'
+tarel.knowledge.add(document_id: 'str', path: 'str | Path', *, scope: 'str', title: 'str | None' = None, state: 'str' = 'draft', workspace: 'str | None' = None, lineage_refs: 'tuple[str, ...]' = (), replace: 'bool' = False) -> 'KnowledgeChangeResult'
 ```
 ```python
 tarel.knowledge.list() -> 'tuple[KnowledgeDocument, ...]'
@@ -7070,7 +7133,7 @@ tarel.knowledge.list() -> 'tuple[KnowledgeDocument, ...]'
 tarel.knowledge.load(document_id: 'str') -> 'KnowledgeDocument'
 ```
 ```python
-tarel.knowledge.resolve(graph: 'str', object_reference: 'str', *, mode: 'str' = 'scoped', documents: 'tuple[str, ...]' = (), workspace: 'str | None' = None, max_characters: 'int' = 12000) -> 'KnowledgeContext'
+tarel.knowledge.resolve(graph: 'str', object_reference: 'str', *, mode: 'str' = 'scoped', documents: 'tuple[str, ...]' = (), workspace: 'str | None' = None, max_characters: 'int' = 12000, query: 'str' = '') -> 'KnowledgeContext'
 ```
 
 #### SDK lineage
@@ -7382,7 +7445,7 @@ tarel.view.workspace(name: 'str', *, lineages: 'tuple[str, ...]' = (), selection
 #### SDK workspace
 
 ```python
-tarel.workspace.add_relationship(name: 'str', *, source: 'str', target: 'str', reason: 'str', validated: 'bool' = False) -> 'WorkspaceRelationshipChangeResult'
+tarel.workspace.add_relationship(name: 'str', *, source: 'str | tuple[str, ...]', target: 'str | tuple[str, ...]', reason: 'str', validated: 'bool' = False) -> 'WorkspaceRelationshipChangeResult'
 ```
 ```python
 tarel.workspace.create(name: 'str', *, description: 'str | None' = None) -> 'WorkspaceChangeResult'

@@ -377,6 +377,16 @@ def validate_workspace(workspace: WorkspaceDocument) -> None:
                     f"Workspace relationship endpoint is incomplete: {relationship.id}",
                 )
             _require_unique(endpoint.fields, f"field in relationship {relationship.id}")
+        if len(relationship.source.fields) != len(relationship.target.fields):
+            raise WorkspaceFailure(
+                "invalid_workspace",
+                f"Workspace relationship field counts must match: {relationship.id}",
+            )
+        if len(relationship.source.fields) > 8:
+            raise WorkspaceFailure(
+                "invalid_workspace",
+                f"Workspace relationship supports at most 8 field pairs: {relationship.id}",
+            )
         if relationship.source == relationship.target:
             raise WorkspaceFailure(
                 "invalid_workspace",

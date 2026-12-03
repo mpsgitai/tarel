@@ -9,10 +9,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from tarel.errors import TarelError
+from tarel.knowledge.sections import SelectedKnowledgeSection
 
 KNOWLEDGE_CONTRACT_VERSION = "tarel.knowledge.v0.1"
 KNOWLEDGE_STATES = frozenset({"draft", "validated"})
 KNOWLEDGE_SCOPE_KINDS = frozenset({"global", "system", "graph", "schema", "object"})
+KNOWLEDGE_LINEAGE_REF_KINDS = frozenset({"lineage", "definition", "step"})
 DEFAULT_MAX_KNOWLEDGE_CHARACTERS = 12_000
 MAX_KNOWLEDGE_CHARACTERS = 100_000
 MAX_KNOWLEDGE_DOCUMENT_BYTES = 256 * 1024
@@ -84,6 +86,57 @@ class KnowledgeScope:
 
 
 @dataclass(frozen=True, slots=True)
+class KnowledgeLineageRef:
+    """Typed link from a knowledge document to a lineage workflow, definition, or step."""
+
+    lineage: str
+    kind: str
+    reference: str
+
+    @classmethod
+    def parse(cls, value: str) -> KnowledgeLineageRef:
+        clean = value.strip()
+        kind, sep, remainder = clean.partition(":")
+        if not sep or kind not in KNOWLEDGE_LINEAGE_REF_KINDS or not remainder.strip():
+            raise KnowledgeFailure(
+                "invalid_knowledge_lineage_ref",
+                "Lineage reference must be lineage:NAME, definition:LINEAGE:DEF, "
+                "or step:LINEAGE:STEP.",
+            )
+        if kind == "lineage":
+            return cls(lineage=remainder.strip(), kind="lineage", reference="*")
+        lineage_name, ref_sep, target = remainder.partition(":")
+        if not ref_sep or not lineage_name.strip() or not target.strip():
+            raise KnowledgeFailure(
+                "invalid_knowledge_lineage_ref",
+                f"{kind} lineage reference requires LINEAGE and a target reference.",
+            )
+        return cls(lineage=lineage_name.strip(), kind=kind, reference=target.strip())
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "kind": self.kind,
+            "lineage": self.lineage,
+            "reference": self.reference,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> KnowledgeLineageRef:
+        ref = cls(
+            lineage=_required_string(data, "lineage"),
+            kind=_required_string(data, "kind"),
+            reference=_required_string(data, "reference"),
+        )
+        _validate_lineage_ref(ref)
+        return ref
+
+    def label(self) -> str:
+        if self.kind == "lineage":
+            return f"lineage:{self.lineage}"
+        return f"{self.kind}:{self.lineage}:{self.reference}"
+
+
+@dataclass(frozen=True, slots=True)
 class KnowledgeDocument:
     id: str
     title: str
@@ -91,6 +144,7 @@ class KnowledgeDocument:
     content: str
     source_name: str
     state: str = "draft"
+    lineage_refs: tuple[KnowledgeLineageRef, ...] = ()
     contract_version: str = KNOWLEDGE_CONTRACT_VERSION
 
     @property
@@ -99,15 +153,18 @@ class KnowledgeDocument:
 
     @property
     def revision(self) -> str:
+        body: dict[str, object] = {
+            "content_hash": self.content_hash,
+            "id": self.id,
+            "scope": self.scope.to_dict(),
+            "source_name": self.source_name,
+            "state": self.state,
+            "title": self.title,
+        }
+        if self.lineage_refs:
+            body["lineage_refs"] = [item.to_dict() for item in self.lineage_refs]
         payload = json.dumps(
-            {
-                "content_hash": self.content_hash,
-                "id": self.id,
-                "scope": self.scope.to_dict(),
-                "source_name": self.source_name,
-                "state": self.state,
-                "title": self.title,
-            },
+            body,
             ensure_ascii=False,
             separators=(",", ":"),
             sort_keys=True,
@@ -126,6 +183,8 @@ class KnowledgeDocument:
             "state": self.state,
             "title": self.title,
         }
+        if self.lineage_refs:
+            payload["lineage_refs"] = [item.to_dict() for item in self.lineage_refs]
         if include_content:
             payload["content"] = self.content
         return payload
@@ -140,6 +199,19 @@ class KnowledgeDocument:
         scope = data.get("scope")
         if not isinstance(scope, dict):
             raise KnowledgeFailure("invalid_knowledge", "Knowledge scope must be an object.")
+        raw_lineage_refs = data.get("lineage_refs")
+        lineage_refs: tuple[KnowledgeLineageRef, ...] = ()
+        if raw_lineage_refs is not None:
+            if not isinstance(raw_lineage_refs, list) or not all(
+                isinstance(item, dict) for item in raw_lineage_refs
+            ):
+                raise KnowledgeFailure(
+                    "invalid_knowledge",
+                    "Knowledge lineage_refs must be a list of objects.",
+                )
+            lineage_refs = tuple(
+                KnowledgeLineageRef.from_dict(item) for item in raw_lineage_refs
+            )
         document = cls(
             id=_required_string(data, "id"),
             title=_required_string(data, "title"),
@@ -147,6 +219,7 @@ class KnowledgeDocument:
             content=_required_string(data, "content", strip=False),
             source_name=_required_string(data, "source_name"),
             state=_required_string(data, "state"),
+            lineage_refs=lineage_refs,
         )
         validate_knowledge_document(document)
         expected_hash = data.get("content_hash")
@@ -173,9 +246,11 @@ class KnowledgeReference:
     revision: str
     characters: int
     truncated: bool
+    sections: tuple[SelectedKnowledgeSection, ...] = ()
+    lineage_refs: tuple[KnowledgeLineageRef, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "characters": self.characters,
             "id": self.id,
             "revision": self.revision,
@@ -184,6 +259,11 @@ class KnowledgeReference:
             "title": self.title,
             "truncated": self.truncated,
         }
+        if self.sections:
+            payload["sections"] = [item.to_dict() for item in self.sections]
+        if self.lineage_refs:
+            payload["lineage_refs"] = [item.to_dict() for item in self.lineage_refs]
+        return payload
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> KnowledgeReference:
@@ -199,6 +279,26 @@ class KnowledgeReference:
         state = _required_string(data, "state")
         if state not in KNOWLEDGE_STATES:
             raise KnowledgeFailure("invalid_knowledge", "Knowledge state is invalid.")
+        raw_sections = data.get("sections")
+        sections = (
+            tuple(
+                SelectedKnowledgeSection.from_dict(item)
+                for item in raw_sections
+                if isinstance(item, dict)
+            )
+            if isinstance(raw_sections, list)
+            else ()
+        )
+        raw_lineage_refs = data.get("lineage_refs")
+        lineage_refs = (
+            tuple(
+                KnowledgeLineageRef.from_dict(item)
+                for item in raw_lineage_refs
+                if isinstance(item, dict)
+            )
+            if isinstance(raw_lineage_refs, list)
+            else ()
+        )
         return cls(
             id=_required_string(data, "id"),
             title=_required_string(data, "title"),
@@ -207,6 +307,8 @@ class KnowledgeReference:
             revision=_required_string(data, "revision"),
             characters=characters,
             truncated=truncated,
+            sections=sections,
+            lineage_refs=lineage_refs,
         )
 
 
@@ -273,6 +375,26 @@ def validate_knowledge_document(document: KnowledgeDocument) -> None:
             f"Knowledge documents may contain at most {MAX_KNOWLEDGE_DOCUMENT_BYTES} bytes.",
         )
     _validate_scope(document.scope)
+    for ref in document.lineage_refs:
+        _validate_lineage_ref(ref)
+
+
+def _validate_lineage_ref(ref: KnowledgeLineageRef) -> None:
+    if ref.kind not in KNOWLEDGE_LINEAGE_REF_KINDS:
+        raise KnowledgeFailure(
+            "invalid_knowledge_lineage_ref",
+            "Unknown knowledge lineage reference kind.",
+        )
+    if not ref.lineage.strip() or not ref.reference.strip():
+        raise KnowledgeFailure(
+            "invalid_knowledge_lineage_ref",
+            "Knowledge lineage reference is incomplete.",
+        )
+    if ref.kind == "lineage" and ref.reference != "*":
+        raise KnowledgeFailure(
+            "invalid_knowledge_lineage_ref",
+            "Whole-lineage reference must use '*'.",
+        )
 
 
 def _validate_scope(scope: KnowledgeScope) -> None:

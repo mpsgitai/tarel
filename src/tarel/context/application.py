@@ -12,8 +12,21 @@ from tarel.anomaly_signals import (
     resolve_anomaly_dir,
     resolve_signal_object_graph,
 )
+from tarel.context.bootstrap import (
+    DEFAULT_BOOTSTRAP_BUDGET_TOKENS as DEFAULT_BOOTSTRAP_BUDGET_TOKENS,
+)
+from tarel.context.bootstrap import (
+    ContextBootstrapResult as ContextBootstrapResult,
+)
+from tarel.context.bootstrap import (
+    bootstrap_context_use_case as bootstrap_context_use_case,
+)
 from tarel.context.compiler import (
     DEFAULT_MAX_CONTEXT_CHARACTERS,
+    DEFAULT_PREFIX_MAX_CHARACTERS,
+    DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT,
+    DEFAULT_PREFIX_MAX_JOINS,
+    DEFAULT_PREFIX_MAX_OBJECTS,
     ContextResult,
     compile_context,
     compile_context_from_objects,
@@ -271,10 +284,10 @@ def compile_context_prefix_use_case(
     name: str,
     *,
     namespace: str | None = None,
-    max_objects: int = 250,
-    max_joins: int = 500,
-    max_fields_per_object: int = 50,
-    max_characters: int = 500_000,
+    max_objects: int = DEFAULT_PREFIX_MAX_OBJECTS,
+    max_joins: int = DEFAULT_PREFIX_MAX_JOINS,
+    max_fields_per_object: int = DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT,
+    max_characters: int = DEFAULT_PREFIX_MAX_CHARACTERS,
     annotation_states: frozenset[str] | None = None,
     validated_only: bool = False,
     logical_hints: str | None = None,
@@ -332,10 +345,10 @@ def compile_workspace_context_prefix_use_case(
     zones: tuple[str, ...] = (),
     focuses: tuple[str, ...] = (),
     scope_objects: tuple[str, ...] = (),
-    max_objects: int = 250,
-    max_joins: int = 500,
-    max_fields_per_object: int = 50,
-    max_characters: int = 500_000,
+    max_objects: int = DEFAULT_PREFIX_MAX_OBJECTS,
+    max_joins: int = DEFAULT_PREFIX_MAX_JOINS,
+    max_fields_per_object: int = DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT,
+    max_characters: int = DEFAULT_PREFIX_MAX_CHARACTERS,
     annotation_states: frozenset[str] | None = None,
     validated_only: bool = False,
     logical_hints: str | None = None,

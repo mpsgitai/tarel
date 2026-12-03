@@ -42,6 +42,12 @@ def register(subcommands: Subcommands) -> None:
     knowledge_add.add_argument("--title")
     knowledge_add.add_argument("--state", choices=("draft", "validated"), default="draft")
     knowledge_add.add_argument("--workspace", help="Validate a system scope.")
+    knowledge_add.add_argument(
+        "--lineage-ref",
+        action="append",
+        dest="lineage_refs",
+        help="Link to lineage:NAME, definition:LINEAGE:DEF, or step:LINEAGE:STEP; repeatable.",
+    )
     knowledge_add.add_argument("--replace", action="store_true")
     add_format_argument(knowledge_add)
 
@@ -67,6 +73,11 @@ def register(subcommands: Subcommands) -> None:
     knowledge_resolve.add_argument("--workspace")
     knowledge_resolve.add_argument("--mode", choices=("none", "scoped"), default="scoped")
     knowledge_resolve.add_argument("--document", action="append", dest="documents")
+    knowledge_resolve.add_argument(
+        "--query",
+        default="",
+        help="Optional task or procedure terms to rank document sections under budget.",
+    )
     knowledge_resolve.add_argument(
         "--max-characters",
         type=int,
@@ -141,6 +152,7 @@ def _run_add(args: argparse.Namespace) -> int:
         title=args.title,
         state=args.state,
         workspace_name=args.workspace,
+        lineage_references=tuple(args.lineage_refs or ()),
         replace_existing=args.replace,
     )
     payload = {**result.document.to_dict(include_content=False), "path": str(result.path)}
@@ -172,6 +184,7 @@ def _run_resolve(args: argparse.Namespace) -> int:
         document_ids=tuple(args.documents or ()),
         workspace_name=args.workspace,
         max_characters=args.max_characters,
+        query=args.query,
     )
     _render_knowledge(context.to_dict(), output_format=args.format)
     return 0

@@ -154,15 +154,17 @@ def register(subcommands: Subcommands) -> None:
     workspace_relationship_add.add_argument("workspace_name")
     workspace_relationship_add.add_argument(
         "--from",
+        action="append",
         required=True,
-        dest="source_reference",
-        help="Source field as GRAPH:NAMESPACE.OBJECT.FIELD.",
+        dest="source_references",
+        help="Source field as GRAPH:NAMESPACE.OBJECT.FIELD; repeat in order for composite joins.",
     )
     workspace_relationship_add.add_argument(
         "--to",
+        action="append",
         required=True,
-        dest="target_reference",
-        help="Target field as GRAPH:NAMESPACE.OBJECT.FIELD.",
+        dest="target_references",
+        help="Target field as GRAPH:NAMESPACE.OBJECT.FIELD; repeat in order for composite joins.",
     )
     workspace_relationship_add.add_argument("--reason", required=True)
     workspace_relationship_add.add_argument(
@@ -409,8 +411,8 @@ def _run_zone_show(args: argparse.Namespace) -> int:
 def _run_relationship_add(args: argparse.Namespace) -> int:
     result = add_workspace_relationship_use_case(
         args.workspace_name,
-        source_reference=args.source_reference,
-        target_reference=args.target_reference,
+        source_reference=tuple(args.source_references),
+        target_reference=tuple(args.target_references),
         reason=args.reason,
         validated=args.validated,
     )
