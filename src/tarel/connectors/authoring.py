@@ -48,9 +48,11 @@ def _scaffold_files(*, name: str, module_name: str) -> dict[Path, str]:
         Path("pyproject.toml"): _pyproject_template(name, module_name),
         Path(module_name) / "__init__.py": "",
         Path(module_name) / "connector.py": _connector_template(name),
+        Path(module_name) / "server.py": _server_template(name, module_name),
         Path(module_name) / "manifest.toml": _manifest_template(name, module_name),
         Path(module_name) / "references" / "authoring.md": _authoring_reference_template(name),
         Path(module_name) / "references" / "dialect.md": _dialect_reference_template(name),
+        Path("tests") / "test_contract.py": _contract_test_template(name, module_name),
     }
 
 
@@ -62,9 +64,12 @@ build-backend = "hatchling.build"
 [project]
 name = "tarel-connector-{name}"
 version = "0.0.1"
-description = "Private {name} connector adapter for TAREL."
+description = "Private {name} MCP source connector adapter for TAREL."
 requires-python = ">=3.11"
-dependencies = ["tarel>=0.0.2,<1"]
+dependencies = ["tarel>=0.0.6,<1"]
+
+[project.scripts]
+tarel-mcp-{name} = "{module_name}.server:main"
 
 [project.entry-points."tarel.connectors"]
 {name} = "{module_name}.connector:create_connector"
@@ -79,10 +84,14 @@ include = ["{module_name}/manifest.toml", "{module_name}/references/*.md"]
 
 def _manifest_template(name: str, module_name: str) -> str:
     return f'''[connector]
-contract_version = 1
+contract_version = 2
 name = "{name}"
 version = "0.0.1"
 source_type = "{name}"
+transport = "mcp"
+mcp_protocol = "tarel.source-mcp.v1"
+mcp_command = ["__python__", "-m", "{module_name}.server"]
+mcp_transports = ["stdio", "streamable-http"]
 entrypoint = "{module_name}.connector:create_connector"
 extra = "{name}"
 capabilities = ["probe", "discover_catalog"]
@@ -90,6 +99,66 @@ dependencies = []
 permissions = ["read"]
 dialect = "replace_me"
 references = ["references/authoring.md", "references/dialect.md"]
+'''
+
+
+def _server_template(name: str, module_name: str) -> str:
+    return f'''"""MCP server entrypoint (`tarel.source-mcp.v1`) for the {name} connector."""
+
+from __future__ import annotations
+
+import tomllib
+from collections.abc import Sequence
+from pathlib import Path
+
+from tarel.connectors.contracts import ConnectorManifest
+from tarel.connectors.mcp_runtime import serve_connector_cli
+
+from {module_name}.connector import create_connector
+
+_MANIFEST_PATH = Path(__file__).resolve().parent / "manifest.toml"
+
+
+def _load_local_manifest() -> ConnectorManifest:
+    with _MANIFEST_PATH.open("rb") as handle:
+        return ConnectorManifest.from_mapping(tomllib.load(handle))
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    connector = create_connector(_load_local_manifest())
+    serve_connector_cli(connector, argv)
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+def _contract_test_template(name: str, module_name: str) -> str:
+    return f'''"""Contract smoke test for the {name} MCP source connector."""
+
+from __future__ import annotations
+
+import tomllib
+from pathlib import Path
+from unittest import TestCase
+
+from tarel.connectors.contracts import ConnectorFailure, ConnectorManifest, ProbeRequest
+from tarel.connectors.mcp_bridge import McpSourceBridge
+
+
+class {name.replace("-", "_").title().replace("_", "")}ContractTest(TestCase):
+    def test_manifest_and_mcp_stdio_roundtrip(self) -> None:
+        manifest_path = Path(__file__).resolve().parent.parent / "{module_name}" / "manifest.toml"
+        with manifest_path.open("rb") as handle:
+            manifest = ConnectorManifest.from_mapping(tomllib.load(handle))
+
+        self.assertEqual(manifest.contract_version, 2)
+        self.assertEqual(manifest.transport, "mcp")
+        bridge = McpSourceBridge(manifest)
+        with self.assertRaises(ConnectorFailure) as raised:
+            bridge.probe(ProbeRequest(url="replace://example"))
+        self.assertEqual(raised.exception.code, "not_implemented")
 '''
 
 
@@ -129,10 +198,15 @@ def create_connector(manifest: ConnectorManifest) -> {class_name}:
 def _task_template(name: str) -> str:
     return f"""# TAREL Connector Task: {name}
 
-Create a connector that implements contract version 1 with exactly these first capabilities:
+Create an MCP source connector that implements contract version 2 (`tarel.source-mcp.v1`)
+with exactly these first capabilities:
 
 1. `probe`: establish a bounded connection and return source identity.
 2. `discover_catalog`: return namespaces, tables or equivalent objects, and fields in stable order.
+
+`server.py` already exposes your connector over MCP stdio and optional streamable-http via
+`tarel.connectors.mcp_runtime.serve_connector_cli`; implement your read-only source logic in
+`connector.py`.
 
 ## Boundaries
 

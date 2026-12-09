@@ -15,8 +15,8 @@
         }
       ],
       "extras": [],
-      "host_contract": "connector.v1",
-      "host_versions": "tarel>=0.0.3,<0.1",
+      "host_contract": "connector.v2-mcp",
+      "host_versions": "tarel>=0.0.6,<0.1",
       "id": "connector-oracle",
       "import_name": "tarel_connector_oracle",
       "install": "uv pip install \"git+https://github.com/mpsgitai/tarel-hub.git#subdirectory=packages/connector-oracle\"",
@@ -45,7 +45,7 @@
         }
       ],
       "extras": [],
-      "host_contract": "connector.v1",
+      "host_contract": "connector.v2-mcp",
       "host_versions": "part of the host",
       "id": "connector-sqlserver",
       "import_name": "tarel.connectors.sqlserver",
@@ -168,8 +168,8 @@
         }
       ],
       "extras": [],
-      "host_contract": "connector.v1",
-      "host_versions": "tarel>=0.0.3,<0.1",
+      "host_contract": "connector.v2-mcp",
+      "host_versions": "tarel>=0.0.6,<0.1",
       "id": "connector-duckdb",
       "import_name": "tarel_connector_duckdb",
       "install": "uv pip install \"git+https://github.com/mpsgitai/tarel-hub.git#subdirectory=packages/connector-duckdb\"",
@@ -202,8 +202,8 @@
       "extras": [
         "binary"
       ],
-      "host_contract": "connector.v1",
-      "host_versions": "tarel>=0.0.3,<0.1",
+      "host_contract": "connector.v2-mcp",
+      "host_versions": "tarel>=0.0.6,<0.1",
       "id": "connector-postgres",
       "import_name": "tarel_connector_postgres",
       "install": "uv pip install \"git+https://github.com/mpsgitai/tarel-hub.git#subdirectory=packages/connector-postgres[binary]\"",
@@ -234,8 +234,8 @@
         }
       ],
       "extras": [],
-      "host_contract": "connector.v1",
-      "host_versions": "tarel>=0.0.3,<0.1",
+      "host_contract": "connector.v2-mcp",
+      "host_versions": "tarel>=0.0.6,<0.1",
       "id": "connector-mysql",
       "import_name": "tarel_connector_mysql",
       "install": "uv pip install \"git+https://github.com/mpsgitai/tarel-hub.git#subdirectory=packages/connector-mysql\"",
@@ -264,8 +264,8 @@
         }
       ],
       "extras": [],
-      "host_contract": "connector.v1",
-      "host_versions": "tarel>=0.0.3,<0.1",
+      "host_contract": "connector.v2-mcp",
+      "host_versions": "tarel>=0.0.6,<0.1",
       "id": "connector-clickhouse",
       "import_name": "tarel_connector_clickhouse",
       "install": "uv pip install \"git+https://github.com/mpsgitai/tarel-hub.git#subdirectory=packages/connector-clickhouse\"",
@@ -296,8 +296,8 @@
         }
       ],
       "extras": [],
-      "host_contract": "connector.v1",
-      "host_versions": "tarel>=0.0.3,<0.1",
+      "host_contract": "connector.v2-mcp",
+      "host_versions": "tarel>=0.0.6,<0.1",
       "id": "connector-mongodb",
       "import_name": "tarel_connector_mongodb",
       "install": "uv pip install \"git+https://github.com/mpsgitai/tarel-hub.git#subdirectory=packages/connector-mongodb\"",

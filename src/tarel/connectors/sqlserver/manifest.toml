@@ -1,8 +1,12 @@
 [connector]
-contract_version = 1
+contract_version = 2
 name = "sqlserver"
-version = "0.0.1"
+version = "0.0.2"
 source_type = "sqlserver"
+transport = "mcp"
+mcp_protocol = "tarel.source-mcp.v1"
+mcp_command = ["__python__", "-m", "tarel.connectors.sqlserver.server"]
+mcp_transports = ["stdio", "streamable-http"]
 entrypoint = "tarel.connectors.sqlserver.connector:create_connector"
 extra = "sqlserver"
 capabilities = ["probe", "discover_catalog", "sample_rows", "profile_object", "probe_relationships"]

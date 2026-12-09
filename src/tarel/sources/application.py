@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
 from tarel.connectors.application import (
+    configured_connector,
     discover_catalog_use_case,
     probe_connector_use_case,
     profile_connector_use_case,
@@ -264,49 +266,66 @@ def enrich_source_use_case(
     profiles: dict[str, ObjectProfileResult] = {}
     samples: dict[str, SampleResult] = {}
     failures: dict[str, tuple[EnrichmentFailure, ...]] = {}
-    for object_node in _graph_objects(graph):
-        namespace = str(object_node.metadata["namespace"])
-        object_name = str(object_node.metadata["name"])
-        object_failures: list[EnrichmentFailure] = []
-        if source.allows_enrichment("aggregates"):
-            try:
-                profiles[object_node.id] = profile_connector_use_case(
-                    source.connector,
-                    config_path=config_path,
-                    database=graph.catalog,
-                    namespace=namespace,
-                    object_name=object_name,
-                    row_limit=profile_row_limit,
-                    include_values=source.allows_enrichment("small_domains"),
-                )
-            except ConnectorFailure as exc:
-                object_failures.append(
-                    EnrichmentFailure(
-                        operation="profile",
-                        code=exc.code,
-                        message=str(exc),
+    objects = _graph_objects(graph)
+    active_configured = None
+    if objects and (
+        source.allows_enrichment("aggregates") or source.allows_enrichment("raw_samples")
+    ):
+        try:
+            active_configured = configured_connector(
+                source.connector,
+                config_path=config_path,
+                database=graph.catalog,
+            )
+        except ConnectorFailure:
+            active_configured = None
+
+    with active_configured.session() if active_configured is not None else nullcontext():
+        for object_node in objects:
+            namespace = str(object_node.metadata["namespace"])
+            object_name = str(object_node.metadata["name"])
+            object_failures: list[EnrichmentFailure] = []
+            if source.allows_enrichment("aggregates"):
+                try:
+                    profiles[object_node.id] = profile_connector_use_case(
+                        source.connector,
+                        config_path=config_path,
+                        database=graph.catalog,
+                        namespace=namespace,
+                        object_name=object_name,
+                        row_limit=profile_row_limit,
+                        include_values=source.allows_enrichment("small_domains"),
+                        configured=active_configured,
                     )
-                )
-        if source.allows_enrichment("raw_samples"):
-            try:
-                samples[object_node.id] = sample_connector_use_case(
-                    source.connector,
-                    config_path=config_path,
-                    database=graph.catalog,
-                    namespace=namespace,
-                    object_name=object_name,
-                    limit=sample_limit,
-                )
-            except ConnectorFailure as exc:
-                object_failures.append(
-                    EnrichmentFailure(
-                        operation="sample",
-                        code=exc.code,
-                        message=str(exc),
+                except ConnectorFailure as exc:
+                    object_failures.append(
+                        EnrichmentFailure(
+                            operation="profile",
+                            code=exc.code,
+                            message=str(exc),
+                        )
                     )
-                )
-        if object_failures:
-            failures[object_node.id] = tuple(object_failures)
+            if source.allows_enrichment("raw_samples"):
+                try:
+                    samples[object_node.id] = sample_connector_use_case(
+                        source.connector,
+                        config_path=config_path,
+                        database=graph.catalog,
+                        namespace=namespace,
+                        object_name=object_name,
+                        limit=sample_limit,
+                        configured=active_configured,
+                    )
+                except ConnectorFailure as exc:
+                    object_failures.append(
+                        EnrichmentFailure(
+                            operation="sample",
+                            code=exc.code,
+                            message=str(exc),
+                        )
+                    )
+            if object_failures:
+                failures[object_node.id] = tuple(object_failures)
 
     workfile = compile_enrichment_workfile(
         graph,

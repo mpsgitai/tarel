@@ -15,7 +15,9 @@ from tarel.connectors.contracts import (
     ConnectorCheck,
     ConnectorFailure,
     ConnectorManifest,
+    McpEndpointConfig,
 )
+from tarel.connectors.mcp_bridge import McpSourceBridge, is_mcp_command_available
 
 _CONNECTOR_ROOT = Path(__file__).resolve().parent
 _BUILTIN_MANIFESTS = {
@@ -33,11 +35,18 @@ def list_connectors() -> tuple[ConnectorCheck, ...]:
 
 def check_connector(name: str) -> ConnectorCheck:
     manifest = load_manifest(name)
-    missing = tuple(
+    missing_list = [
         dependency
         for dependency in manifest.dependencies
         if importlib.util.find_spec(dependency) is None
-    )
+    ]
+    if (
+        manifest.transport == "mcp"
+        and "stdio" in manifest.mcp_transports
+        and not is_mcp_command_available(manifest.mcp_command)
+    ):
+        missing_list.append(f"command:{manifest.mcp_command[0]}")
+    missing = tuple(missing_list)
     return ConnectorCheck(
         name=manifest.name,
         version=manifest.version,
@@ -50,6 +59,9 @@ def check_connector(name: str) -> ConnectorCheck:
         dialect=manifest.dialect,
         references=manifest.references,
         auth=manifest.auth,
+        transport=manifest.transport,
+        mcp_protocol=manifest.mcp_protocol,
+        mcp_transports=manifest.mcp_transports,
     )
 
 
@@ -96,8 +108,33 @@ def load_manifest(name: str) -> ConnectorManifest:
     return manifest
 
 
-def load_connector(name: str) -> Connector:
+def load_connector(
+    name: str,
+    *,
+    endpoint_config: McpEndpointConfig | None = None,
+) -> Connector:
     manifest = load_manifest(name)
+    if manifest.transport == "mcp":
+        resolved_endpoint = endpoint_config or McpEndpointConfig()
+        if resolved_endpoint.transport not in manifest.mcp_transports:
+            raise ConnectorFailure(
+                "invalid_config",
+                f"Connector {name} does not support MCP transport {resolved_endpoint.transport}.",
+            )
+        if resolved_endpoint.transport == "stdio":
+            check = check_connector(name)
+            if not check.available:
+                missing = ", ".join(check.missing_dependencies)
+                hint = (
+                    f"Install with `pip install tarel[{manifest.extra}]`."
+                    if name in _BUILTIN_MANIFESTS
+                    else "Reinstall the package that provides this connector."
+                )
+                raise ConnectorFailure(
+                    "missing_dependency", f"Connector {name} requires {missing}. {hint}"
+                )
+        return cast(Connector, McpSourceBridge(manifest, endpoint_config=resolved_endpoint))
+
     check = check_connector(name)
     if not check.available:
         missing = ", ".join(check.missing_dependencies)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -16,6 +18,7 @@ from tarel.connectors.contracts import (
     ConnectorCheck,
     ConnectorFailure,
     Credential,
+    McpEndpointConfig,
     ObjectProfileConnector,
     ObjectProfileRequest,
     ObjectProfileResult,
@@ -45,6 +48,15 @@ class ConfiguredConnector:
     database: str | None
     credential: Credential | None = field(repr=False)
 
+    @contextmanager
+    def session(self) -> Iterator[ConfiguredConnector]:
+        session_fn = getattr(self.connector, "session", None)
+        if callable(session_fn):
+            with session_fn():
+                yield self
+            return
+        yield self
+
 
 def configured_connector(
     name: str,
@@ -56,9 +68,13 @@ def configured_connector(
     section = config.get(name, {})
     if not isinstance(section, dict):
         raise ConnectorFailure("invalid_config", f"Configuration section [{name}] must be a table.")
-    url = connection_url(name, section)
+    endpoint_config = _resolve_mcp_endpoint(name, section)
+    if endpoint_config is not None and endpoint_config.transport == "streamable-http":
+        url = _optional_connection_url(name, section)
+    else:
+        url = connection_url(name, section)
     selected_database = database or _optional_string(section.get("default_database"))
-    connector = load_connector(name)
+    connector = load_connector(name, endpoint_config=endpoint_config)
     config_dir = config_path.expanduser().resolve().parent if config_path is not None else None
     credential = resolve_credential(name, section, connector.manifest, config_dir=config_dir)
     return ConfiguredConnector(connector, url, selected_database, credential)
@@ -102,8 +118,9 @@ def sample_connector_use_case(
     namespace: str,
     object_name: str,
     limit: int,
+    configured: ConfiguredConnector | None = None,
 ) -> SampleResult:
-    source = configured_connector(name, config_path=config_path, database=database)
+    source = configured or configured_connector(name, config_path=config_path, database=database)
     return source.connector.sample_rows(
         SampleRequest(
             url=source.url,
@@ -126,8 +143,9 @@ def profile_connector_use_case(
     row_limit: int,
     small_domain_limit: int = 20,
     include_values: bool = False,
+    configured: ConfiguredConnector | None = None,
 ) -> ObjectProfileResult:
-    source = configured_connector(name, config_path=config_path, database=database)
+    source = configured or configured_connector(name, config_path=config_path, database=database)
     connector = source.connector
     if "profile_object" not in connector.manifest.capabilities or not hasattr(
         connector, "profile_object"
@@ -191,6 +209,68 @@ def connection_url(name: str, section: dict[str, Any]) -> str:
             f"No connection URL configured. Set {env_name} or [{name}].url in --config.",
         )
     return value.strip()
+
+
+def _optional_connection_url(name: str, section: dict[str, Any]) -> str:
+    env_name = f"TAREL_{name.upper()}_URL"
+    value = os.getenv(env_name) or section.get("url")
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ConnectorFailure("invalid_config", f"[{name}].url must be a string.")
+    return value.strip()
+
+
+def _resolve_mcp_endpoint(name: str, section: dict[str, Any]) -> McpEndpointConfig | None:
+    if "mcp_command" in section or "command" in section:
+        raise ConnectorFailure(
+            "unsafe_config",
+            f"[{name}] must not override executable MCP commands in configuration files.",
+            hint="MCP commands are declared only in installed connector manifests.",
+        )
+    raw_transport = section.get("transport")
+    raw_endpoint = section.get("endpoint")
+    raw_auth_header = section.get("auth_header")
+    raw_timeout = section.get("timeout_seconds")
+    if all(item is None for item in (raw_transport, raw_endpoint, raw_auth_header, raw_timeout)):
+        return None
+    transport = _optional_string(raw_transport) or (
+        "streamable-http" if raw_endpoint is not None else "stdio"
+    )
+    endpoint = _optional_string(raw_endpoint)
+    auth_header = _resolve_auth_header(name, raw_auth_header)
+    timeout_seconds = 60.0
+    if raw_timeout is not None:
+        if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, int | float):
+            raise ConnectorFailure("invalid_config", f"[{name}].timeout_seconds must be a number.")
+        timeout_seconds = float(raw_timeout)
+    return McpEndpointConfig(
+        transport=transport,
+        endpoint=endpoint,
+        auth_header=auth_header,
+        timeout_seconds=timeout_seconds,
+    )
+
+
+def _resolve_auth_header(name: str, value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ConnectorFailure(
+            "invalid_config", f"[{name}].auth_header must be an env:VARIABLE reference."
+        )
+    kind, sep, env_name = value.strip().partition(":")
+    if kind != "env" or not sep or not env_name:
+        raise ConnectorFailure(
+            "invalid_config", f"[{name}].auth_header must use env:VARIABLE."
+        )
+    resolved = os.getenv(env_name)
+    if not resolved:
+        raise ConnectorFailure(
+            "secret_not_resolved",
+            f"Environment variable for [{name}].auth_header is not set: {env_name}",
+        )
+    return resolved
 
 
 def _optional_string(value: Any) -> str | None:
