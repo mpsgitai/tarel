@@ -15,6 +15,37 @@ class ConnectorFailure(TarelError):
 # Login methods a connector may accept through a Credential. A connector that declares none
 # receives no Credential and reads its login from the URL alone.
 AUTH_METHODS = ("password", "integrated")
+SOURCE_MCP_PROTOCOL = "tarel.source-mcp.v1"
+CONNECTOR_TRANSPORTS = ("in_process", "mcp")
+MCP_TRANSPORTS = ("stdio", "streamable-http")
+
+
+@dataclass(frozen=True, slots=True)
+class McpEndpointConfig:
+    """Resolved transport override for a remote MCP source connector."""
+
+    transport: str = "stdio"
+    endpoint: str | None = None
+    auth_header: str | None = field(default=None, repr=False)
+    timeout_seconds: float = 60.0
+
+    def __post_init__(self) -> None:
+        if self.transport not in MCP_TRANSPORTS:
+            raise ConnectorFailure(
+                "invalid_config",
+                f"Unsupported MCP transport: {self.transport}. "
+                f"Expected one of: {', '.join(MCP_TRANSPORTS)}.",
+            )
+        if self.transport == "streamable-http" and not self.endpoint:
+            raise ConnectorFailure(
+                "invalid_config",
+                "Remote streamable-http MCP connectors require an endpoint URL.",
+            )
+        if self.timeout_seconds <= 0:
+            raise ConnectorFailure(
+                "invalid_config",
+                "MCP timeout_seconds must be greater than zero.",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +85,10 @@ class ConnectorManifest:
     dialect: str | None
     references: tuple[str, ...]
     auth: tuple[str, ...] = ()
+    transport: str = "in_process"
+    mcp_protocol: str | None = None
+    mcp_command: tuple[str, ...] = ()
+    mcp_transports: tuple[str, ...] = ()
 
     @classmethod
     def from_mapping(cls, data: dict[str, Any]) -> ConnectorManifest:
@@ -62,8 +97,17 @@ class ConnectorManifest:
             raise ConnectorFailure("invalid_manifest", "Manifest requires a [connector] table.")
 
         try:
+            contract_version = int(connector["contract_version"])
+            raw_transport = _optional_string(connector, "transport")
+            transport = raw_transport or ("mcp" if contract_version == 2 else "in_process")
+            raw_mcp_transports = _optional_string_tuple(connector, "mcp_transports")
+            mcp_transports = (
+                raw_mcp_transports
+                if raw_mcp_transports
+                else (("stdio",) if transport == "mcp" else ())
+            )
             manifest = cls(
-                contract_version=int(connector["contract_version"]),
+                contract_version=contract_version,
                 name=_required_string(connector, "name"),
                 version=_required_string(connector, "version"),
                 source_type=_required_string(connector, "source_type"),
@@ -75,15 +119,50 @@ class ConnectorManifest:
                 dialect=_optional_string(connector, "dialect"),
                 references=_optional_string_tuple(connector, "references"),
                 auth=_optional_string_tuple(connector, "auth"),
+                transport=transport,
+                mcp_protocol=_optional_string(connector, "mcp_protocol"),
+                mcp_command=_optional_string_tuple(connector, "mcp_command"),
+                mcp_transports=mcp_transports,
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ConnectorFailure("invalid_manifest", "Manifest contains invalid fields.") from exc
 
-        if manifest.contract_version != 1:
+        if manifest.contract_version not in (1, 2):
             raise ConnectorFailure(
                 "unsupported_contract",
                 f"Connector contract {manifest.contract_version} is not supported.",
             )
+        if manifest.transport not in CONNECTOR_TRANSPORTS:
+            raise ConnectorFailure(
+                "invalid_manifest",
+                f"Connector transport must be among: {', '.join(CONNECTOR_TRANSPORTS)}.",
+            )
+        if manifest.contract_version == 1 and manifest.transport != "in_process":
+            raise ConnectorFailure(
+                "invalid_manifest",
+                "Connector contract 1 supports only in_process transport.",
+            )
+        if manifest.contract_version == 2:
+            if manifest.transport != "mcp":
+                raise ConnectorFailure(
+                    "invalid_manifest",
+                    "Connector contract 2 requires transport = 'mcp'.",
+                )
+            if manifest.mcp_protocol != SOURCE_MCP_PROTOCOL:
+                raise ConnectorFailure(
+                    "unsupported_contract",
+                    f"Connector contract 2 requires mcp_protocol = '{SOURCE_MCP_PROTOCOL}'.",
+                )
+            if not manifest.mcp_command:
+                raise ConnectorFailure(
+                    "invalid_manifest",
+                    "MCP connector manifest requires a non-empty mcp_command.",
+                )
+            if any(item not in MCP_TRANSPORTS for item in manifest.mcp_transports):
+                raise ConnectorFailure(
+                    "invalid_manifest",
+                    f"Connector mcp_transports must be among: {', '.join(MCP_TRANSPORTS)}.",
+                )
         if "probe" not in manifest.capabilities:
             raise ConnectorFailure(
                 "invalid_manifest",
@@ -120,6 +199,9 @@ class ConnectorCheck:
     dialect: str | None
     references: tuple[str, ...]
     auth: tuple[str, ...] = ()
+    transport: str = "in_process"
+    mcp_protocol: str | None = None
+    mcp_transports: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -128,11 +210,14 @@ class ConnectorCheck:
             "capabilities": list(self.capabilities),
             "dialect": self.dialect,
             "extra": self.extra,
+            "mcp_protocol": self.mcp_protocol,
+            "mcp_transports": list(self.mcp_transports),
             "missing_dependencies": list(self.missing_dependencies),
             "name": self.name,
             "permissions": list(self.permissions),
             "references": list(self.references),
             "source_type": self.source_type,
+            "transport": self.transport,
             "version": self.version,
         }
 

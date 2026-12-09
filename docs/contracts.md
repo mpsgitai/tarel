@@ -7,6 +7,7 @@ Use the [CLI reference](cli-reference.md) for syntax and defaults and [Architect
 | Boundary | Producer and consumer | Definition |
 | --- | --- | --- |
 | Connector observations | Connector → graph builder | [CatalogRequest / CatalogResult](../src/tarel/connectors/contracts.py) |
+| Source MCP connectors | Host `McpSourceBridge` ↔ `tarel.source-mcp.v1` server | [Manifest v2](../src/tarel/connectors/contracts.py), [runtime](../src/tarel/connectors/mcp_runtime.py), [bridge](../src/tarel/connectors/mcp_bridge.py) |
 | Connector login | Private config section → host → connector request | [Credential and manifest `auth`](../src/tarel/connectors/contracts.py), [resolution](../src/tarel/connectors/credentials.py) |
 | Provider request and response | TAREL → configured structured provider → domain validator | [StructuredRequest / StructuredProvider](../src/tarel/providers/contracts.py) |
 | Graph and annotation | Catalog/proposal → persisted graph and review | [Graph records](../src/tarel/graph/contracts.py), [annotation records](../src/tarel/annotations/contracts.py) |
@@ -21,6 +22,7 @@ The linked Python definitions are authoritative for exact field types and valida
 ## Topics
 
 - [Connector login](#connector-login)
+- [Source MCP connectors](#source-mcp-connectors)
 - [Workspaces and scopes](#workspaces-and-scopes)
 - [Graph storage and selective reads](#graph-storage-and-selective-reads)
 - [Schema changes and stale claims](#schema-changes-and-stale-claims)
@@ -75,6 +77,48 @@ The built-in SQL Server connector accepts both methods. Integrated login lets py
 process identity; on Windows this was checked with SSPI against SQL Server 2025, while Kerberos on
 Linux depends on the FreeTDS build and a valid ticket. `tarel connector check NAME` lists the
 accepted methods under `auth`.
+
+## Source MCP connectors
+
+Source connectors using `contract_version = 2` speak the read-only **`tarel.source-mcp.v1`** MCP
+contract over `stdio` (zero-dependency JSON-RPC 2.0) or remote `streamable-http` (`tarel[mcp]`).
+Non-DB plugin groups (`tarel.lineage_analyzers`, `tarel.embeddings`, `tarel.rerankers`,
+`tarel.providers`) remain unchanged in-process Python entry points.
+
+```toml
+[connector]
+contract_version = 2
+name = "postgres"
+version = "0.1.0"
+source_type = "postgres"
+transport = "mcp"
+mcp_protocol = "tarel.source-mcp.v1"
+mcp_command = ["__python__", "-m", "tarel_connector_postgres.server"]
+mcp_transports = ["stdio", "streamable-http"]
+entrypoint = "tarel_connector_postgres.connector:create_connector"
+extra = "postgres"
+capabilities = ["probe", "discover_catalog", "sample_rows", "profile_object", "probe_relationships"]
+dependencies = ["psycopg"]
+permissions = ["read"]
+dialect = "postgres"
+```
+
+| Tool | Required | Output contract |
+| --- | --- | --- |
+| `tarel_source_probe` | Yes | `ProbeResult.to_dict()` + `contract_version: "tarel.source-mcp.v1"` |
+| `tarel_source_discover_catalog` | Yes | `CatalogResult.to_dict()` + optional `next_cursor` pagination |
+| `tarel_source_sample_rows` | Optional (`sample_rows`) | `SampleResult.to_dict()` |
+| `tarel_source_profile_object` | Optional (`profile_object`) | `ObjectProfileResult.to_dict()` |
+| `tarel_source_probe_relationships` | Optional (`probe_relationships`) | `RelationshipProbeResult.to_dict()` |
+
+- **Trust boundary:** `mcp_command` is read exclusively from the installed connector's
+  `manifest.toml` (never from `sources.toml`; setting `command` or `mcp_command` in `--config`
+  raises `unsafe_config`).
+- **Remote endpoints:** A `--config` section may set `transport = "streamable-http"`,
+  `endpoint = "https://..."`, and `auth_header = "env:VAR"` so database drivers and credentials stay
+  on the remote MCP host.
+- **Session reuse:** `McpSourceBridge.session()` reuses one `stdio` subprocess across multi-object
+  operations (for example `tarel source enrich`).
 
 ## Workspaces and scopes
 
