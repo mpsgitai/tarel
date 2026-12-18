@@ -751,16 +751,16 @@ def _retroactive_changes(
         if len(entries) < 2:
             continue
         b_day = date.fromisoformat(b_str)
-        # Only closed buckets: a month bucket is open until its month has ended, and a value
-        # recorded while it was still open is not a baseline (the month was still filling up).
+        # Only closed buckets, judged one day after they end (like daily buckets). A value
+        # recorded before the month ended is not a baseline: the month was still filling up.
         if encoding in MONTH_ENCODINGS:
-            closes = next_month(b_day) + timedelta(days=1)
-            if closes > day:
+            month_over = next_month(b_day)
+            if month_over + timedelta(days=1) > day:
                 continue
             entries = [
                 item
                 for item in entries
-                if (recorded := _run_day(item[0])) is not None and recorded >= closes
+                if (recorded := _run_day(item[0])) is not None and recorded >= month_over
             ]
             if len(entries) < 2:
                 continue

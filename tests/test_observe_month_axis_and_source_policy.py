@@ -387,6 +387,24 @@ class MonthGrainReviewTests(unittest.TestCase):
             digest = client.observe.digest(graphs=("mart",), as_of="2027-01-02")
             self.assertNotIn("retroactive_change", [a.rule for a in digest.anomalies])
 
+    def test_correction_after_an_observation_on_the_first_is_retroactive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            client = self._client(root, _make_year_db)
+            mart_id = _object_id(client, "main.mart_sales_monthly")
+            client.observe.set_policy("mart", mart_id, level="watch")
+            client.observe.run(graphs=("mart",), as_of="2027-01-01")  # December just closed
+            with closing(sqlite3.connect(root / "mart.sqlite")) as conn:
+                conn.execute(
+                    "DELETE FROM mart_sales_monthly WHERE rowid = "
+                    "(SELECT MIN(rowid) FROM mart_sales_monthly WHERE year_month = '2026-12')"
+                )
+                conn.commit()
+            client.observe.run(graphs=("mart",), as_of="2027-01-02")
+            digest = client.observe.digest(graphs=("mart",), as_of="2027-01-02")
+            retro = [a.summary for a in digest.anomalies if a.rule == "retroactive_change"]
+            self.assertTrue(any("2026-12-01" in summary for summary in retro), retro)
+
     def test_deleted_latest_month_outside_the_window_is_stale(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
