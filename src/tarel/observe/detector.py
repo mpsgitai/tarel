@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from tarel.connectors.observe_contracts import bucket_period_end
 from tarel.observe.contracts import (
     CADENCE_MAX_HOURS,
     CoverageEntry,
@@ -92,7 +93,9 @@ class ObservationSeries:
                 )
 
 
-def _effective_freshness_h(series: ObservationSeries, obj: str, day: date) -> float | None:
+def _effective_freshness_h(
+    series: ObservationSeries, obj: str, day: date, encoding: str | None = None
+) -> float | None:
     """Recompute staleness against `day` even when unchanged objects skipped Stage 2."""
     candidates: list[float] = []
     stored = series.freshness_h.get(obj)
@@ -111,7 +114,7 @@ def _effective_freshness_h(series: ObservationSeries, obj: str, day: date) -> fl
     nonzero_days = [b for b, v in row_buckets.items() if v > 0]
     if nonzero_days:
         try:
-            latest_b = date.fromisoformat(max(nonzero_days))
+            latest_b = bucket_period_end(date.fromisoformat(max(nonzero_days)), encoding, day)
             candidates.append(max(0.0, float((day - latest_b).days * 24)))
         except ValueError:
             pass
@@ -243,7 +246,7 @@ def evaluate_observations(
                 True,
             )
         cadence = cadences.get(obj)
-        fresh = _effective_freshness_h(series, obj, day)
+        fresh = _effective_freshness_h(series, obj, day, entry.time_encoding)
         if cadence and fresh is not None and cadence in CADENCE_MAX_HOURS:
             limit = CADENCE_MAX_HOURS[cadence]
             if fresh > limit:

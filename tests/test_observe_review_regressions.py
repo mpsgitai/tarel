@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -111,6 +112,38 @@ class ObserveReviewRegressionTests(unittest.TestCase):
                 res2 = sqlite_observe_metadata("sqlite", db, req)
                 tok2 = res2.snapshots[0].version_token
                 self.assertNotEqual(tok1, tok2)
+            finally:
+                writer.close()
+
+    def test_sqlite_wal_read_only_reader_keeps_version_token(self) -> None:
+        # Readers refresh the -shm mtime and their read marks; neither is a data change, so the
+        # change gate must still skip the object (TAREL's own Stage 2 reads included).
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "wal.sqlite"
+            writer = sqlite3.connect(db)
+            try:
+                writer.execute("PRAGMA journal_mode=WAL")
+                writer.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, amount REAL)")
+                writer.execute("INSERT INTO items VALUES (1, 10.0), (2, 20.0)")
+                writer.commit()
+                req = ObserveMetadataRequest(
+                    url=f"sqlite:///{db.resolve().as_posix()}",
+                    database=None,
+                    objects=(ObserveObjectRef("main", "items", "table"),),
+                    allow_aggregate_fallback=False,
+                )
+                tok1 = sqlite_observe_metadata("sqlite", db, req).snapshots[0].version_token
+                with closing(
+                    sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
+                ) as reader:
+                    reader.execute("SELECT SUM(amount) FROM items").fetchone()
+                # A reader's lock/read-mark traffic bumps the -shm mtime (mmap writes do so lazily).
+                shm = Path(f"{db}-shm")
+                later = shm.stat().st_mtime_ns + 5_000_000_000
+                os.utime(shm, ns=(later, later))
+
+                tok2 = sqlite_observe_metadata("sqlite", db, req).snapshots[0].version_token
+                self.assertEqual(tok1, tok2)
             finally:
                 writer.close()
 

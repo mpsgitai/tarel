@@ -23,6 +23,9 @@ from tarel.connectors.observe_contracts import (
     ObserveWindowRequest,
     ObserveWindowResult,
     WindowObservationPoint,
+    bucket_period_end,
+    next_month,
+    window_bucket_days,
 )
 
 _TOP_K = 8
@@ -51,10 +54,14 @@ def _sqlite_version_token(path: Path, st: os.stat_result) -> tuple[str, str]:
     try:
         shm_st = shm_path.stat()
         latest_mtime = max(latest_mtime, shm_st.st_mtime)
+        # Only the first wal-index header copy (bytes 0-47: iChange, mxFrame, nPage,
+        # checksums, salts) changes on commit. Readers update the read marks at
+        # offset 96+ and the file mtime, so neither may enter the token, or every
+        # read-only observation (including TAREL's own Stage 2) would defeat the gate.
         with shm_path.open("rb") as fh:
-            shm_hdr = fh.read(136)
+            shm_hdr = fh.read(48)
         shm_digest = hashlib.sha256(shm_hdr).hexdigest()[:12]
-        parts.append(f"s:{shm_st.st_mtime_ns}:{shm_digest}")
+        parts.append(f"s:{shm_digest}")
     except OSError:
         pass
     last_mod = datetime.fromtimestamp(latest_mtime, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -219,7 +226,6 @@ def sqlite_observe_window(
     as_of_date = date.fromisoformat(request.as_of)
     first_date = date.fromisoformat(axis.start_date)
     last_date = date.fromisoformat(axis.end_date)
-    lookback = max(1, (last_date - first_date).days + 1)
 
     eligible_cols = [c for c in request.columns if c.name != axis.field]
     sampled_cols = eligible_cols[: max(1, request.max_columns)] if eligible_cols else []
@@ -239,6 +245,7 @@ def sqlite_observe_window(
             if latest_raw is not None:
                 latest_day = _parse_day(latest_raw)
                 if latest_day is not None:
+                    latest_day = bucket_period_end(latest_day, axis.encoding, as_of_date)
                     observed_dt = datetime.combine(
                         as_of_date, datetime.max.time().replace(microsecond=0), tzinfo=UTC
                     )
@@ -289,8 +296,7 @@ def sqlite_observe_window(
             )
 
             min_k = max(1, request.min_cohort_size)
-            for offset in range(lookback):
-                b_str = (first_date + timedelta(days=offset)).isoformat()
+            for b_str in window_bucket_days(first_date, last_date, axis.encoding):
                 row = seen.get(b_str)
                 count = int(row[1]) if row is not None else 0
                 points.append(
@@ -402,6 +408,13 @@ def sqlite_observe_window(
 
 
 def _sqlite_bucket_expr(q_col: str, encoding: str) -> str:
+    if encoding == "yyyy_mm_text":
+        return f"substr(CAST({q_col} AS TEXT), 1, 7) || '-01'"
+    if encoding == "yyyymm_int":
+        return (
+            f"substr(CAST({q_col} AS TEXT), 1, 4) || '-' || "
+            f"substr(CAST({q_col} AS TEXT), 5, 2) || '-01'"
+        )
     if encoding == "yyyymmdd_int":
         return (
             f"substr(CAST({q_col} AS TEXT), 1, 4) || '-' || "
@@ -423,6 +436,11 @@ def _sqlite_range_predicate(
     last: date,
 ) -> tuple[str, tuple[object, object]]:
     """Return a sargable native range predicate (never wrapping q_col in a function)."""
+    if encoding == "yyyy_mm_text":
+        # Half-open on months: whole start month through the month of ``last``.
+        return f"{q_col} >= ? AND {q_col} < ?", (_as_yyyy_mm(first), _as_yyyy_mm(next_month(last)))
+    if encoding == "yyyymm_int":
+        return f"{q_col} >= ? AND {q_col} <= ?", (_as_yyyymm(first), _as_yyyymm(last))
     if encoding == "yyyymmdd_int":
         return f"{q_col} >= ? AND {q_col} <= ?", (_as_yyyymmdd(first), _as_yyyymmdd(last))
     if encoding == "epoch_s":
@@ -445,6 +463,10 @@ def _sqlite_upto_predicate(
     encoding: str,
     last: date,
 ) -> tuple[str, object]:
+    if encoding == "yyyy_mm_text":
+        return f"{q_col} < ?", _as_yyyy_mm(next_month(last))
+    if encoding == "yyyymm_int":
+        return f"{q_col} <= ?", _as_yyyymm(last)
     if encoding == "yyyymmdd_int":
         return f"{q_col} <= ?", _as_yyyymmdd(last)
     if encoding == "epoch_s":
@@ -693,6 +715,16 @@ def _connect_ro(path: Path) -> sqlite3.Connection:
 
 def _as_yyyymmdd(value: date) -> int:
     return value.year * 10_000 + value.month * 100 + value.day
+
+
+def _as_yyyymm(value: date) -> int:
+    return value.year * 100 + value.month
+
+
+def _as_yyyy_mm(value: date) -> str:
+    return f"{value.year:04d}-{value.month:02d}"
+
+
 
 
 def _parse_day(value: object) -> date | None:

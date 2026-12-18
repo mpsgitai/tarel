@@ -15,6 +15,7 @@ from tarel.connectors.application import ConfiguredConnector, configured_connect
 from tarel.connectors.contracts import ConnectorFailure
 from tarel.connectors.host import check_connector
 from tarel.connectors.observe_contracts import (
+    TIME_ENCODINGS,
     ObjectMetadataSnapshot,
     ObserveMetadataConnector,
     ObserveMetadataRequest,
@@ -181,6 +182,7 @@ def observe_run_use_case(
                         g_state_updates.append((p.object_id, None, None, entry))
                 else:
                     prev_tokens = store.load_version_tokens(sg.name)
+                    prev_coverage = store.load_latest_coverage([sg.name])
                     source_budget = ObservationPolicy.from_dict(source.observe).budget
                     max_s2_objs = source_budget.max_stage2_objects if source_budget else 50
                     max_src_secs = source_budget.max_source_seconds if source_budget else 60.0
@@ -312,8 +314,15 @@ def observe_run_use_case(
 
                             # Change-gate check
                             prev_token, _ = prev_tokens.get(p.object_id, (None, None))
+                            # A new time axis annotation needs fresh windows even on unchanged data.
+                            prev_cov = prev_coverage.get((sg.name, p.object_id), {})
+                            axis_changed = p.time_axis is not None and (
+                                prev_cov.get("time_axis"),
+                                prev_cov.get("time_encoding"),
+                            ) != (p.time_axis.field, p.time_axis.encoding)
                             if (
                                 not force_stage2
+                                and not axis_changed
                                 and token is not None
                                 and prev_token is not None
                                 and token == prev_token
@@ -746,6 +755,12 @@ def observe_set_policy_use_case(
     runtime: TarelRuntime | None = None,
 ) -> dict[str, object]:
     """Attach or update an annotation-driven ObservationPolicy on a graph object."""
+    if time_encoding is not None and time_encoding not in TIME_ENCODINGS:
+        raise ObserveError(
+            "invalid_time_encoding",
+            f"Unknown time encoding: {time_encoding!r}.",
+            hint=f"Use one of: {', '.join(sorted(TIME_ENCODINGS))}.",
+        )
     rt = resolve_runtime(runtime)
     gstore = rt.graph_store()
     doc = gstore.load(graph)
@@ -802,6 +817,44 @@ def observe_set_policy_use_case(
         "state": new_ann.state,
         "status": "ok",
     }
+
+
+def observe_set_source_policy_use_case(
+    *,
+    source: str,
+    default_level: str | None = None,
+    max_level: str | None = None,
+    cadence: str | None = None,
+    min_cohort_size: int | None = None,
+    budget: dict[str, float | int] | None = None,
+    clear: bool = False,
+    runtime: TarelRuntime | None = None,
+) -> dict[str, object]:
+    """Merge source-wide observation defaults and the cost budget into a source profile.
+
+    Only the given keys change; ``clear`` drops the stored source policy first. The source's
+    enrichment permissions are never touched: a policy cannot widen what TAREL may read.
+    """
+    rt = resolve_runtime(runtime)
+    store = rt.source_store()
+    profile = store.load(source)
+    raw: dict[str, Any] = {} if clear else dict(profile.observe or {})
+    for key, value in (
+        ("default_level", default_level),
+        ("max_level", max_level),
+        ("cadence", cadence),
+        ("min_cohort_size", min_cohort_size),
+    ):
+        if value is not None:
+            raw[key] = value
+    if budget:
+        merged_budget = dict(raw.get("budget") or {})
+        merged_budget.update(budget)
+        raw["budget"] = merged_budget
+    policy = ObservationPolicy.from_dict(raw)  # validates levels, cadence and budget values
+    observe = policy.to_dict() or None
+    store.save(replace(profile, observe=observe))
+    return {"observe": observe or {}, "source": source, "status": "ok"}
 
 
 def observe_add_conservation_use_case(

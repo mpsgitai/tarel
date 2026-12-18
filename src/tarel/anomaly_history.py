@@ -284,6 +284,8 @@ def _latest_buckets(
         params.append(metric)
     if table_level:
         filters.append("field_name IS NULL AND upstream_object_id IS NULL")
+    if _has_axis_since(connection):
+        filters.append(_SAME_AXIS_FILTER)
     rows: list[_Row] = connection.execute(
         "SELECT graph_name, object_id, field_name, upstream_object_id, metric, bucket_date, "
         "value, distribution_json, origin, is_estimate FROM observations WHERE id IN ("
@@ -320,6 +322,19 @@ def _snapshots(
         (*params, MAX_PULSE_ROWS + 1),
     ).fetchall()
     return rows[:MAX_PULSE_ROWS][::-1], len(rows) > MAX_PULSE_ROWS
+
+
+# Buckets recorded before an object's time axis changed (see ObservationStore) are not plotted.
+_SAME_AXIS_FILTER = (
+    "NOT EXISTS (SELECT 1 FROM object_state AS s WHERE s.graph_name = observations.graph_name "
+    "AND s.object_id = observations.object_id AND s.axis_since_id IS NOT NULL "
+    "AND observations.id <= s.axis_since_id)"
+)
+
+
+def _has_axis_since(connection: sqlite3.Connection) -> bool:
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(object_state)")}
+    return "axis_since_id" in columns
 
 
 # One JSON array parameter instead of thousands of bound variables; query_only forbids temp tables.
