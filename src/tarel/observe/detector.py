@@ -7,7 +7,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from tarel.connectors.observe_contracts import MONTH_ENCODINGS, bucket_period_end, next_month
+from tarel.connectors.observe_contracts import (
+    MONTH_ENCODINGS,
+    bucket_period_end,
+    month_end,
+    next_month,
+)
 from tarel.observe.contracts import (
     CADENCE_MAX_HOURS,
     CoverageEntry,
@@ -101,21 +106,20 @@ def _effective_freshness_h(
     candidates: list[float] = []
     row_buckets = series.values.get((obj, None, "rows", None), {})
     nonzero_days = [b for b, v in row_buckets.items() if v > 0]
-    # A month bucket covers its whole month, so the stored value (aged +24h per day) would
-    # outgrow it; month grains are measured from the bucket period end alone.
-    month_grain = encoding in MONTH_ENCODINGS and bool(nonzero_days)
-    stored = None if month_grain else series.freshness_h.get(obj)
+    stored = series.freshness_h.get(obj)
     if stored is not None:
-        recorded_day_str = series.freshness_as_of.get(obj)
-        extra_h = 0.0
-        if recorded_day_str:
-            try:
-                recorded_day = date.fromisoformat(recorded_day_str)
-                if day > recorded_day:
-                    extra_h = float((day - recorded_day).days * 24)
-            except ValueError:
-                pass
-        candidates.append(stored + extra_h)
+        recorded_day = _parse_day(series.freshness_as_of.get(obj))
+        if recorded_day is None:
+            candidates.append(stored)
+        elif encoding in MONTH_ENCODINGS:
+            # The stored hours run from the latest month's period end, clamped to the recording
+            # day; a month still running then stays fresh until it ends, not +24h per day.
+            period_end = recorded_day - timedelta(days=int(stored // 24))
+            if period_end >= recorded_day:
+                period_end = month_end(recorded_day)
+            candidates.append(max(0.0, float((day - min(period_end, day)).days * 24)))
+        else:
+            candidates.append(stored + max(0.0, float((day - recorded_day).days * 24)))
     if nonzero_days:
         try:
             latest_b = bucket_period_end(date.fromisoformat(max(nonzero_days)), encoding, day)
@@ -123,6 +127,39 @@ def _effective_freshness_h(
         except ValueError:
             pass
     return max(candidates) if candidates else None
+
+
+def _parse_day(raw: str | None) -> date | None:
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def _run_day(run_id: str) -> date | None:
+    """The as-of day encoded in a run id (`run_YYYYMMDD_...` or legacy `YYYYMMDDT...`)."""
+    digits = run_id[4:12] if run_id.startswith("run_") else run_id[:8]
+    if len(digits) != 8 or not digits.isdigit():
+        return None
+    return _parse_day(f"{digits[:4]}-{digits[4:6]}-{digits[6:8]}")
+
+
+def month_grained_objects(
+    series: ObservationSeries, entries: Sequence[CoverageEntry]
+) -> set[str]:
+    """Objects with a month encoding whose row buckets really are month starts.
+
+    The files connector observes whole-file snapshots under the observation day even for a
+    month-annotated column, so those objects stay on the daily evaluation path.
+    """
+    result: set[str] = set()
+    for entry in entries:
+        if entry.time_encoding not in MONTH_ENCODINGS:
+            continue
+        buckets = series.values.get((entry.object_id, None, "rows", None), {})
+        if buckets and all(b.endswith("-01") for b in buckets):
+            result.add(entry.object_id)
+    return result
 
 
 def build_coverage_ledger(entries: Sequence[CoverageEntry]) -> CoverageLedger:
@@ -222,6 +259,12 @@ def evaluate_observations(
 ) -> EvaluationOutput:
     """Evaluate all 4 axes and fold signals into per-object findings & pulse entries."""
     by_obj = {entry.object_id: entry for entry in coverage_entries}
+    month_objs = month_grained_objects(series, coverage_entries)
+
+    def grain(obj: str) -> str | None:
+        """The encoding that decides bucket semantics: month only for month-start series."""
+        encoding = by_obj[obj].time_encoding
+        return encoding if obj in month_objs or encoding not in MONTH_ENCODINGS else None
     alerts: list[Signal] = list(extra_signals)
     notable: list[Signal] = []
     noisy: set[str] = set()
@@ -262,7 +305,7 @@ def evaluate_observations(
                 True,
             )
         cadence = cadences.get(obj)
-        fresh = _effective_freshness_h(series, obj, day, entry.time_encoding)
+        fresh = _effective_freshness_h(series, obj, day, grain(obj))
         if cadence and fresh is not None and cadence in CADENCE_MAX_HOURS:
             limit = CADENCE_MAX_HOURS[cadence]
             if fresh > limit:
@@ -320,7 +363,7 @@ def evaluate_observations(
         obj, field_name, metric, upstream = key
         if obj not in by_obj:
             continue
-        encoding = by_obj[obj].time_encoding
+        encoding = grain(obj)
         monthly = encoding in MONTH_ENCODINGS
         eval_day = evaluation_bucket(day, encoding)
         bucket = eval_day.isoformat()
@@ -383,8 +426,8 @@ def evaluate_observations(
     for (obj, field_name, _, _), dists in series.dists.items():
         if obj not in by_obj:
             continue
-        monthly = by_obj[obj].time_encoding in MONTH_ENCODINGS
-        eval_day = evaluation_bucket(day, by_obj[obj].time_encoding)
+        monthly = grain(obj) in MONTH_ENCODINGS
+        eval_day = evaluation_bucket(day, grain(obj))
         bucket = eval_day.isoformat()
         if bucket not in dists:
             continue
@@ -708,9 +751,18 @@ def _retroactive_changes(
         if len(entries) < 2:
             continue
         b_day = date.fromisoformat(b_str)
-        # Only closed buckets: a month bucket is open until its month has ended.
+        # Only closed buckets: a month bucket is open until its month has ended, and a value
+        # recorded while it was still open is not a baseline (the month was still filling up).
         if encoding in MONTH_ENCODINGS:
-            if next_month(b_day) > day - timedelta(days=1):
+            closes = next_month(b_day) + timedelta(days=1)
+            if closes > day:
+                continue
+            entries = [
+                item
+                for item in entries
+                if (recorded := _run_day(item[0])) is not None and recorded >= closes
+            ]
+            if len(entries) < 2:
                 continue
         elif b_day >= day - timedelta(days=1):
             continue

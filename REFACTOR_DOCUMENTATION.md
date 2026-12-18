@@ -4149,13 +4149,15 @@ Pure-stdlib 4-axis detection over stored aggregate sketches (zero ML dependencie
     - `Baseline.band`: band; returns `tuple[float, float]`.
     - `Baseline.noisy`: noisy; returns `bool`.
     - `ObservationSeries`: In-memory index of stored observations per bucket and per run.
+    - `_run_day`: The as-of day encoded in a run id (`run_YYYYMMDD_...` or legacy `YYYYMMDDT...`).
+    - `month_grained_objects`: Objects with a month encoding whose row buckets really are month starts.
     - `build_coverage_ledger`: build coverage ledger; returns `CoverageLedger`. Calls `CoverageLedger`.
     - `evaluation_bucket`: The bucket judged on `day`: the day itself, or the last closed month for month grains.
     - `baseline`: baseline; returns `Baseline | None`.
     - `tvd`: tvd; returns `float`.
     - `EvaluationOutput`: record with fields findings, notable, pulse, edge_shifts, noisy.
     - `evaluate_observations`: Evaluate all 4 axes and fold signals into per-object findings & pulse entries. Calls `Signal`, `PulseEntry`.
-- **Output:** returns `Baseline | None`, `CoverageLedger`, `EvaluationOutput`, `bool`, `date`, `float`, `tuple[float, float]`
+- **Output:** returns `Baseline | None`, `CoverageLedger`, `EvaluationOutput`, `bool`, `date`, `float`, `set[str]`, `tuple[float, float]`
 - **Uses:** `tarel.connectors.observe_contracts`, `tarel.observe.contracts`
 - **Used by:** `tarel.observe.application`
 

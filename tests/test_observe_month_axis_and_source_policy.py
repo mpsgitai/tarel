@@ -370,6 +370,70 @@ class MonthGrainReviewTests(unittest.TestCase):
                 found = [a for a in digest.anomalies if a.category == "conservation"]
                 self.assertEqual(bool(found), breached, [a.summary for a in found])
 
+    def test_growth_recorded_while_the_month_was_open_is_not_retroactive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            client = self._client(root, _make_year_db)
+            mart_id = _object_id(client, "main.mart_sales_monthly")
+            client.observe.set_policy("mart", mart_id, level="watch")
+            client.observe.run(graphs=("mart",), as_of="2026-12-18")  # December: 30 rows
+            with closing(sqlite3.connect(root / "mart.sqlite")) as conn:
+                conn.executemany(
+                    "INSERT INTO mart_sales_monthly VALUES ('2026-12', 'EU', 100.0)",
+                    [()] * 20,
+                )
+                conn.commit()
+            client.observe.run(graphs=("mart",), as_of="2027-01-02")  # December closed: 50
+            digest = client.observe.digest(graphs=("mart",), as_of="2027-01-02")
+            self.assertNotIn("retroactive_change", [a.rule for a in digest.anomalies])
+
+    def test_deleted_latest_month_outside_the_window_is_stale(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            client = self._client(root, _make_year_db)
+            mart_id = _object_id(client, "main.mart_sales_monthly")
+            client.observe.set_policy("mart", mart_id, level="watch", cadence="monthly")
+            client.observe.run(graphs=("mart",), as_of="2026-12-18")
+            with closing(sqlite3.connect(root / "mart.sqlite")) as conn:
+                conn.execute("DELETE FROM mart_sales_monthly WHERE year_month = '2026-12'")
+                conn.commit()
+            client.observe.run(graphs=("mart",), as_of="2027-02-02")
+            digest = client.observe.digest(graphs=("mart",), as_of="2027-02-02")
+            self.assertIn("stale_cadence", [a.rule for a in digest.anomalies])
+
+    def test_month_annotated_file_snapshots_stay_on_the_daily_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_root = root / ".tarel"
+            folder = root / "exports"
+            folder.mkdir()
+            csv_path = folder / "monthly.csv"
+
+            def write(amount: str) -> None:
+                rows = [f"2026-{m:02d},{amount}" for m in range(1, 13) for _ in range(5)]
+                csv_path.write_text("year_month,amount\n" + "\n".join(rows) + "\n")
+
+            write("100")
+            client = Tarel(state_root)
+            cfg = state_root / "configs" / "files.toml"
+            cfg.parent.mkdir(parents=True, exist_ok=True)
+            cfg.write_text(f'[files]\nurl = "{folder.resolve().as_uri()}"\n', encoding="utf-8")
+            client.source.configure(
+                "files_src", connector="files", config_reference="state:configs/files.toml",
+                enrichment_permissions=("aggregates",),
+            )  # fmt: skip
+            client.source.build_graph("files_src", "files")
+            node = next(n for n in client.graph.load("files").nodes if n.type in {"table", "file"})
+            client.observe.set_policy("files", node.id, level="standard")
+            for offset in range(7):
+                day = date(2026, 12, 11) + timedelta(days=offset)
+                client.observe.run(graphs=("files",), as_of=day.isoformat(), force_stage2=True)
+            write("")
+            run = client.observe.run(graphs=("files",), as_of=AS_OF, force_stage2=True)
+            self.assertEqual(run.entries[0].time_encoding, "yyyy_mm_text")
+            digest = client.observe.digest(graphs=("files",), as_of=AS_OF)
+            self.assertTrue(digest.anomalies, "emptied amount column must be reported")
+
 
 class DigestExitStatusTests(unittest.TestCase):
     def test_blind_scope_is_not_a_clean_exit_and_min_observed_pct_gates(self) -> None:
