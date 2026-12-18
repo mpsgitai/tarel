@@ -268,7 +268,8 @@ declare optional capabilities in `manifest.toml` and implement the matching meth
   `system.parts`, Iceberg snapshot manifests, `_delta_log`, Graph API `eTag`).
   Never auto-`COUNT(*)` virtual SQL views; return `row_count=None, note="virtual_view"`.
 - `observe_window` (Stage 2, change-gated bounded sketch): compile sargable native range
-  predicates (`native_date`, `yyyymmdd_int`, `iso8601_text`, `epoch_s`/`epoch_ms`),
+  predicates (`native_date`, `yyyymmdd_int`, `iso8601_text`, `epoch_s`/`epoch_ms`; month
+  grains `yyyy_mm_text`/`yyyymm_int` bucket on the month start with one point per month),
   respect `min_cohort_size` and `max_file_bytes`, and label approximations honestly
   (`origin="approx_window_query", is_estimate=True`).
 - `observe_check` (Stage 3, L3 integrity): implement typed `measure_sum` and/or

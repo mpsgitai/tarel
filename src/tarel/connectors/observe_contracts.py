@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from typing import Any, Protocol
 
 from tarel.connectors.contracts import ConnectorFailure, Credential
 
+MONTH_ENCODINGS = frozenset({"yyyy_mm_text", "yyyymm_int"})
 TIME_ENCODINGS = frozenset(
-    {"native_date", "yyyymmdd_int", "iso8601_text", "epoch_s", "epoch_ms"}
+    {"native_date", "yyyymmdd_int", "iso8601_text", "epoch_s", "epoch_ms", *MONTH_ENCODINGS}
 )
 OBSERVATION_ORIGINS = frozenset(
     {
@@ -23,6 +25,56 @@ OBSERVATION_ORIGINS = frozenset(
         "window_query",
     }
 )
+
+
+def month_end(day: date) -> date:
+    """Return the last calendar day of ``day``'s month."""
+    return next_month(day) - timedelta(days=1)
+
+
+def next_month(day: date) -> date:
+    """Return the first day of the month after ``day``."""
+    return (day.replace(day=1) + timedelta(days=32)).replace(day=1)
+
+
+def window_start(first: date, last: date, encoding: str | None) -> date:
+    """Return the first day a Stage 2 window reads.
+
+    Month grains always include the last closed month, so a short daily lookback still re-reads
+    the month that baselines and retroactive-change checks evaluate.
+    """
+    if encoding not in MONTH_ENCODINGS:
+        return first
+    last_closed = (last.replace(day=1) - timedelta(days=1)).replace(day=1)
+    return min(first.replace(day=1), last_closed)
+
+
+def window_bucket_days(first: date, last: date, encoding: str | None) -> list[str]:
+    """Return the ISO bucket days a Stage 2 window reports for ``first``..``last``.
+
+    Daily encodings report every day (missing days count as zero rows). Month encodings report
+    one bucket per month start, so a monthly table never shows zero-row days between months.
+    """
+    if encoding not in MONTH_ENCODINGS:
+        span = max(1, (last - first).days + 1)
+        return [(first + timedelta(days=offset)).isoformat() for offset in range(span)]
+    months: list[str] = []
+    cursor = first.replace(day=1)
+    while cursor <= last:
+        months.append(cursor.isoformat())
+        cursor = next_month(cursor)
+    return months
+
+
+def bucket_period_end(bucket_day: date, encoding: str | None, as_of: date) -> date:
+    """Return the last day a bucket covers, never later than ``as_of``.
+
+    Month encodings (``yyyy_mm_text``, ``yyyymm_int``) bucket on the first day of the month, but
+    the bucket covers the whole month: a mart row for the running month is current, not weeks old.
+    """
+    if encoding in MONTH_ENCODINGS:
+        return min(month_end(bucket_day), as_of)
+    return bucket_day
 
 
 @dataclass(frozen=True, slots=True)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from tarel.observe.application import (
     observe_add_conservation_use_case,
@@ -11,6 +11,7 @@ from tarel.observe.application import (
     observe_ignore_use_case,
     observe_run_use_case,
     observe_set_policy_use_case,
+    observe_set_source_policy_use_case,
 )
 from tarel.observe.contracts import (
     ObserveCoverageResult,
@@ -129,6 +130,29 @@ class ObserveAPI(RuntimeAPI):
             time_encoding=time_encoding,
             min_cohort_size=min_cohort_size,
             validate=validate,
+            runtime=self._runtime,
+        )
+
+    def set_source_policy(
+        self,
+        source: str,
+        *,
+        default_level: str | None = None,
+        max_level: str | None = None,
+        cadence: str | None = None,
+        min_cohort_size: int | None = None,
+        budget: Mapping[str, float | int] | None = None,
+        clear: bool = False,
+    ) -> dict[str, object]:
+        """Merge source-wide defaults and the cost budget; permissions are never widened."""
+        return observe_set_source_policy_use_case(
+            source=source,
+            default_level=default_level,
+            max_level=max_level,
+            cadence=cadence,
+            min_cohort_size=min_cohort_size,
+            budget=dict(budget) if budget else None,
+            clear=clear,
             runtime=self._runtime,
         )
 

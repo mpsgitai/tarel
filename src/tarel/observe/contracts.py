@@ -150,7 +150,7 @@ class TimeAxisResolution:
     """Resolved semantic time axis for one table or view."""
 
     field: str
-    encoding: str  # native_date | yyyymmdd_int | iso8601_text | epoch_s | epoch_ms
+    encoding: str  # one of connectors.observe_contracts.TIME_ENCODINGS (incl. month grains)
     provenance: str  # explicit_annotation | semantic_annotation | heuristic
 
 

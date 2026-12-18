@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from contextlib import nullcontext
 from dataclasses import dataclass
+from dataclasses import replace as replace_fields
 from pathlib import Path
 
 from tarel.connectors.application import (
@@ -115,6 +116,8 @@ def configure_source_use_case(
     created = not store.exists(name)
     if not created:
         current = store.load(name)
+        # The observe policy is maintained by `tarel observe source`; reconfiguring keeps it.
+        source = replace_fields(source, observe=current.observe)
         if current == source:
             return SourceChangeResult(source=current, path=store.path(name), created=False)
         if not replace:

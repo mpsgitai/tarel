@@ -7,6 +7,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from tarel.connectors.observe_contracts import (
+    MONTH_ENCODINGS,
+    bucket_period_end,
+    month_end,
+    next_month,
+)
 from tarel.observe.contracts import (
     CADENCE_MAX_HOURS,
     CoverageEntry,
@@ -20,6 +26,7 @@ from tarel.observe.contracts import (
 SCORE_ALERT = 3.5
 SCORE_NOTABLE = 2.0
 BASELINE_DAYS = 28
+BASELINE_MONTHS_DAYS = 366  # month grains: up to 12 closed months of history
 MIN_WEEKDAY_POINTS = 4
 MIN_BASELINE_POINTS = 5
 NOISY_SPREAD = 0.3
@@ -92,30 +99,67 @@ class ObservationSeries:
                 )
 
 
-def _effective_freshness_h(series: ObservationSeries, obj: str, day: date) -> float | None:
+def _effective_freshness_h(
+    series: ObservationSeries, obj: str, day: date, encoding: str | None = None
+) -> float | None:
     """Recompute staleness against `day` even when unchanged objects skipped Stage 2."""
     candidates: list[float] = []
-    stored = series.freshness_h.get(obj)
-    if stored is not None:
-        recorded_day_str = series.freshness_as_of.get(obj)
-        extra_h = 0.0
-        if recorded_day_str:
-            try:
-                recorded_day = date.fromisoformat(recorded_day_str)
-                if day > recorded_day:
-                    extra_h = float((day - recorded_day).days * 24)
-            except ValueError:
-                pass
-        candidates.append(stored + extra_h)
     row_buckets = series.values.get((obj, None, "rows", None), {})
     nonzero_days = [b for b, v in row_buckets.items() if v > 0]
+    stored = series.freshness_h.get(obj)
+    if stored is not None:
+        recorded_day = _parse_day(series.freshness_as_of.get(obj))
+        if recorded_day is None:
+            candidates.append(stored)
+        elif encoding in MONTH_ENCODINGS:
+            # The stored hours run from the latest month's period end, clamped to the recording
+            # day; a month still running then stays fresh until it ends, not +24h per day.
+            period_end = recorded_day - timedelta(days=int(stored // 24))
+            if period_end >= recorded_day:
+                period_end = month_end(recorded_day)
+            candidates.append(max(0.0, float((day - min(period_end, day)).days * 24)))
+        else:
+            candidates.append(stored + max(0.0, float((day - recorded_day).days * 24)))
     if nonzero_days:
         try:
-            latest_b = date.fromisoformat(max(nonzero_days))
+            latest_b = bucket_period_end(date.fromisoformat(max(nonzero_days)), encoding, day)
             candidates.append(max(0.0, float((day - latest_b).days * 24)))
         except ValueError:
             pass
     return max(candidates) if candidates else None
+
+
+def _parse_day(raw: str | None) -> date | None:
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def _run_day(run_id: str) -> date | None:
+    """The as-of day encoded in a run id (`run_YYYYMMDD_...` or legacy `YYYYMMDDT...`)."""
+    digits = run_id[4:12] if run_id.startswith("run_") else run_id[:8]
+    if len(digits) != 8 or not digits.isdigit():
+        return None
+    return _parse_day(f"{digits[:4]}-{digits[4:6]}-{digits[6:8]}")
+
+
+def month_grained_objects(
+    series: ObservationSeries, entries: Sequence[CoverageEntry]
+) -> set[str]:
+    """Objects with a month encoding whose row buckets really are month starts.
+
+    The files connector observes whole-file snapshots under the observation day even for a
+    month-annotated column, so those objects stay on the daily evaluation path.
+    """
+    result: set[str] = set()
+    for entry in entries:
+        if entry.time_encoding not in MONTH_ENCODINGS:
+            continue
+        buckets = series.values.get((entry.object_id, None, "rows", None), {})
+        if buckets and all(b.endswith("-01") for b in buckets):
+            result.add(entry.object_id)
+    return result
 
 
 def build_coverage_ledger(entries: Sequence[CoverageEntry]) -> CoverageLedger:
@@ -145,12 +189,25 @@ def build_coverage_ledger(entries: Sequence[CoverageEntry]) -> CoverageLedger:
     )
 
 
-def baseline(points: dict[str, float], day: date, skip: set[str]) -> Baseline | None:
-    window = _window_buckets(points, day, skip)
+def evaluation_bucket(day: date, encoding: str | None) -> date:
+    """The bucket judged on `day`: the day itself, or the last closed month for month grains.
+
+    A running month is still filling up, so comparing it with complete months would report a
+    volume drop every day until the month ends.
+    """
+    if encoding in MONTH_ENCODINGS:
+        return (day.replace(day=1) - timedelta(days=1)).replace(day=1)
+    return day
+
+
+def baseline(
+    points: dict[str, float], day: date, skip: set[str], *, monthly: bool = False
+) -> Baseline | None:
+    window = _window_buckets(points, day, skip, monthly=monthly)
     groups: dict[int, list[float]] = {}
     for b in window:
         groups.setdefault(date.fromisoformat(b).weekday(), []).append(points[b])
-    same_weekday = groups.get(day.weekday(), [])
+    same_weekday = [] if monthly else groups.get(day.weekday(), [])
     weekly = len(same_weekday) >= MIN_WEEKDAY_POINTS
     if not weekly and len(window) < MIN_BASELINE_POINTS:
         return None
@@ -201,8 +258,13 @@ def evaluate_observations(
     extra_signals: Sequence[Signal] = (),
 ) -> EvaluationOutput:
     """Evaluate all 4 axes and fold signals into per-object findings & pulse entries."""
-    bucket = day.isoformat()
     by_obj = {entry.object_id: entry for entry in coverage_entries}
+    month_objs = month_grained_objects(series, coverage_entries)
+
+    def grain(obj: str) -> str | None:
+        """The encoding that decides bucket semantics: month only for month-start series."""
+        encoding = by_obj[obj].time_encoding
+        return encoding if obj in month_objs or encoding not in MONTH_ENCODINGS else None
     alerts: list[Signal] = list(extra_signals)
     notable: list[Signal] = []
     noisy: set[str] = set()
@@ -243,7 +305,7 @@ def evaluate_observations(
                 True,
             )
         cadence = cadences.get(obj)
-        fresh = _effective_freshness_h(series, obj, day)
+        fresh = _effective_freshness_h(series, obj, day, grain(obj))
         if cadence and fresh is not None and cadence in CADENCE_MAX_HOURS:
             limit = CADENCE_MAX_HOURS[cadence]
             if fresh > limit:
@@ -299,16 +361,22 @@ def evaluate_observations(
     # 2. Time-bucketed Liveness, Shape, and Flow signals
     for key, points in series.values.items():
         obj, field_name, metric, upstream = key
-        if obj not in by_obj or bucket not in points:
+        if obj not in by_obj:
             continue
+        encoding = grain(obj)
+        monthly = encoding in MONTH_ENCODINGS
+        eval_day = evaluation_bucket(day, encoding)
+        bucket = eval_day.isoformat()
         label = by_obj[obj].label
         name = f"{label}.{field_name}" if field_name else label
-        if metric == "rows" and field_name is None:
-            for retro in _retroactive_changes(series, key, day, latest_runs, name):
+        if metric == "rows" and field_name is None and (monthly or bucket in points):
+            for retro in _retroactive_changes(series, key, day, latest_runs, name, encoding):
                 add(retro, True)
+        if bucket not in points:
+            continue
         if metric == "lineage_ratio" and (upstream, obj) not in preserving_edges:
             continue
-        base = baseline(points, day, skip_for(obj, metric))
+        base = baseline(points, eval_day, skip_for(obj, metric), monthly=monthly)
         if base is None:
             continue
         value = points[bucket]
@@ -356,9 +424,15 @@ def evaluate_observations(
 
     # 3. Categorical distribution shift (TVD)
     for (obj, field_name, _, _), dists in series.dists.items():
-        if obj not in by_obj or bucket not in dists:
+        if obj not in by_obj:
             continue
-        past = [dists[b] for b in _window_buckets(dists, day, skip_for(obj, "category_dist"))]
+        monthly = grain(obj) in MONTH_ENCODINGS
+        eval_day = evaluation_bucket(day, grain(obj))
+        bucket = eval_day.isoformat()
+        if bucket not in dists:
+            continue
+        skip = skip_for(obj, "category_dist")
+        past = [dists[b] for b in _window_buckets(dists, eval_day, skip, monthly=monthly)]
         if len(past) < MIN_BASELINE_POINTS:
             continue
         keys = {k for d in past for k in d}
@@ -669,6 +743,7 @@ def _retroactive_changes(
     day: date,
     latest_runs: set[str],
     name: str,
+    encoding: str | None = None,
 ) -> list[Signal]:
     result: list[Signal] = []
     hist = series.history.get(key, {})
@@ -676,7 +751,20 @@ def _retroactive_changes(
         if len(entries) < 2:
             continue
         b_day = date.fromisoformat(b_str)
-        if b_day >= day - timedelta(days=1):
+        # Only closed buckets, judged one day after they end (like daily buckets). A value
+        # recorded before the month ended is not a baseline: the month was still filling up.
+        if encoding in MONTH_ENCODINGS:
+            month_over = next_month(b_day)
+            if month_over + timedelta(days=1) > day:
+                continue
+            entries = [
+                item
+                for item in entries
+                if (recorded := _run_day(item[0])) is not None and recorded >= month_over
+            ]
+            if len(entries) < 2:
+                continue
+        elif b_day >= day - timedelta(days=1):
             continue
         last_run, new_val = entries[-1]
         if latest_runs and last_run not in latest_runs:
@@ -719,8 +807,10 @@ def _preserving_edges(
     return preserving
 
 
-def _window_buckets(buckets: Iterable[str], day: date, skip: set[str]) -> list[str]:
-    start = day - timedelta(days=BASELINE_DAYS)
+def _window_buckets(
+    buckets: Iterable[str], day: date, skip: set[str], *, monthly: bool = False
+) -> list[str]:
+    start = day - timedelta(days=BASELINE_MONTHS_DAYS if monthly else BASELINE_DAYS)
     return sorted(
         b for b in buckets if start <= date.fromisoformat(b) < day and b not in skip
     )

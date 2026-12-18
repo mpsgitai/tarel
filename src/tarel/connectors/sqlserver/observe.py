@@ -19,6 +19,10 @@ from tarel.connectors.observe_contracts import (
     ObserveWindowRequest,
     ObserveWindowResult,
     WindowObservationPoint,
+    bucket_period_end,
+    next_month,
+    window_bucket_days,
+    window_start,
 )
 
 _TOP_K = 8
@@ -131,6 +135,14 @@ def build_tsql_range_predicate(
     last: date,
 ) -> tuple[str, tuple[object, object]]:
     """Build a sargable T-SQL predicate so clustered date indexes and keys prune cleanly."""
+    if encoding == "yyyy_mm_text":
+        lo_ym = f"{first.year:04d}-{first.month:02d}"
+        nxt = next_month(last)
+        return f"{q_col} >= %s AND {q_col} < %s", (lo_ym, f"{nxt.year:04d}-{nxt.month:02d}")
+    if encoding == "yyyymm_int":
+        lo_m = first.year * 100 + first.month
+        hi_m = last.year * 100 + last.month
+        return f"{q_col} >= %s AND {q_col} <= %s", (lo_m, hi_m)
     if encoding == "yyyymmdd_int":
         lo = first.year * 10_000 + first.month * 100 + first.day
         hi = last.year * 10_000 + last.month * 100 + last.day
@@ -150,6 +162,13 @@ def build_tsql_range_predicate(
 
 
 def build_tsql_bucket_expr(q_col: str, encoding: str) -> str:
+    if encoding == "yyyy_mm_text":
+        return f"LEFT(CAST({q_col} AS nvarchar(32)), 7) + '-01'"
+    if encoding == "yyyymm_int":
+        return (
+            f"CONVERT(char(10), DATEFROMPARTS(CAST({q_col} AS int) / 100, "
+            f"CAST({q_col} AS int) % 100, 1), 23)"
+        )
     if encoding == "yyyymmdd_int":
         return f"CONVERT(char(10), TRY_CONVERT(date, CAST({q_col} AS char(8)), 112), 23)"
     if encoding == "epoch_s":
@@ -219,9 +238,8 @@ def sqlserver_observe_window(
 
     axis = request.time_axis
     as_of_date = date.fromisoformat(request.as_of)
-    first = date.fromisoformat(axis.start_date)
     last = date.fromisoformat(axis.end_date)
-    lookback = max(1, (last - first).days + 1)
+    first = window_start(date.fromisoformat(axis.start_date), last, axis.encoding)
 
     eligible = [
         c
@@ -255,7 +273,7 @@ def sqlserver_observe_window(
         seen = {str(r[0])[:10]: r for r in rows if r[0] is not None}
 
         if seen:
-            latest_day = date.fromisoformat(max(seen))
+            latest_day = bucket_period_end(date.fromisoformat(max(seen)), axis.encoding, as_of_date)
             obs_dt = datetime.combine(
                 as_of_date, datetime.max.time().replace(microsecond=0), tzinfo=UTC
             )
@@ -282,8 +300,7 @@ def sqlserver_observe_window(
                     )
 
         min_k = max(1, request.min_cohort_size)
-        for offset in range(lookback):
-            b_str = (first + timedelta(days=offset)).isoformat()
+        for b_str in window_bucket_days(first, last, axis.encoding):
             row = seen.get(b_str)
             count = int(row[1]) if row is not None else 0
             points.append(

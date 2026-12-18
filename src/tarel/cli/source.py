@@ -51,6 +51,14 @@ def register(subcommands: Subcommands) -> None:
         help="Permit bounded aggregate column profiles for this source.",
     )
     source_configure.add_argument(
+        "--allow-metadata-stats",
+        action="store_true",
+        help=(
+            "Permit zero-scan catalog, manifest, and file statistics for `tarel observe` "
+            "(L0 pulse) without aggregate queries."
+        ),
+    )
+    source_configure.add_argument(
         "--allow-small-domains",
         action="store_true",
         help="Permit complete small-domain counts; requires aggregate permission.",
@@ -167,6 +175,8 @@ def _render_source(source: SourceProfile, *, output_format: str) -> None:
         "Enrichment permissions: "
         f"{', '.join(source.enrichment_permissions) or 'none'}"
     )
+    if source.observe:
+        print(f"Observe policy: {json.dumps(source.observe, sort_keys=True)}")
     print("Read only: yes")
     print(f"Revision: {source.revision}")
 
@@ -249,6 +259,7 @@ def _run_configure(args: argparse.Namespace) -> int:
             permission
             for permission, allowed in (
                 ("aggregates", args.allow_aggregates),
+                ("metadata_stats", args.allow_metadata_stats),
                 ("small_domains", args.allow_small_domains),
                 ("raw_samples", args.allow_raw_samples),
                 ("entity_aliases", args.allow_entity_aliases),
