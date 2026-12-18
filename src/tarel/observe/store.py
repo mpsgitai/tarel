@@ -106,6 +106,8 @@ _RUN_EXTRA_COLUMNS: tuple[tuple[str, str], ...] = (
 _OBJECT_STATE_EXTRA_COLUMNS: tuple[tuple[str, str], ...] = (
     ("axis_signature", "TEXT"),
     ("axis_since_id", "INTEGER"),
+    # As-of day of the last Stage 2 sketch: a month grain re-reads once after its month closed.
+    ("sketched_on", "TEXT"),
 )
 
 # The previous signature of rows written before `axis_signature` existed comes from coverage_json.
@@ -178,8 +180,11 @@ class ObservationStore:
             ).fetchall()
             return {str(r[0]): (r[1], r[2]) for r in rows}
 
-    def load_axis_signatures(self, graph_name: str) -> dict[str, str]:
-        """Return `{object_id: "time_field|time_encoding"}` of the last sketched Stage 2 windows."""
+    def load_sketch_state(self, graph_name: str) -> dict[str, tuple[str | None, str | None]]:
+        """Return `{object_id: (axis_signature, sketched_on)}` of the last Stage 2 windows.
+
+        `axis_signature` is `time_field|time_encoding`; `sketched_on` the as-of day they were read.
+        """
         conn = self._connect_ro()
         if conn is None:
             return {}
@@ -188,14 +193,18 @@ class ObservationStore:
             if not columns:
                 return {}
             stored = "axis_signature" if "axis_signature" in columns else "NULL"
+            sketched = "sketched_on" if "sketched_on" in columns else "NULL"
             rows = conn.execute(
                 f"SELECT object_id, COALESCE({stored}, "
                 "json_extract(coverage_json, '$.time_axis') || '|' || "
-                "json_extract(coverage_json, '$.time_encoding')) "
+                f"json_extract(coverage_json, '$.time_encoding')), {sketched} "
                 "FROM object_state WHERE graph_name = ?",
                 (graph_name,),
             ).fetchall()
-        return {str(r[0]): str(r[1]) for r in rows if r[1] is not None}
+        return {
+            str(r[0]): (str(r[1]) if r[1] is not None else None, r[2] and str(r[2]))
+            for r in rows
+        }
 
     def load_latest_coverage(self, graphs: Sequence[str]) -> dict[tuple[str, str], dict[str, Any]]:
         """Return the latest recorded CoverageEntry payload per `(graph, object_id)`."""
@@ -300,8 +309,8 @@ class ObservationStore:
                 conn.execute(
                     "INSERT INTO object_state ("
                     "graph_name, object_id, version_token, last_modified_at, "
-                    "last_observed_at, coverage_json, axis_signature"
-                    ") VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "last_observed_at, coverage_json, axis_signature, sketched_on"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT(graph_name, object_id) DO UPDATE SET "
                     "version_token = COALESCE(excluded.version_token, "
                     "object_state.version_token), "
@@ -313,6 +322,7 @@ class ObservationStore:
                     f"AND {_PREVIOUS_AXIS_SQL} IS NOT NULL "
                     f"AND excluded.axis_signature != {_PREVIOUS_AXIS_SQL} "
                     "THEN ? ELSE object_state.axis_since_id END, "
+                    "sketched_on = COALESCE(excluded.sketched_on, object_state.sketched_on), "
                     "axis_signature = COALESCE(excluded.axis_signature, "
                     f"{_PREVIOUS_AXIS_SQL})",
                     (
@@ -323,6 +333,7 @@ class ObservationStore:
                         observed_at,
                         json.dumps(cov.to_dict(), ensure_ascii=False, sort_keys=True),
                         _axis_signature(cov),
+                        observed_at[:10] if _axis_signature(cov) else None,
                         history_end_id,
                     ),
                 )

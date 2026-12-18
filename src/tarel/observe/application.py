@@ -57,6 +57,7 @@ from tarel.observe.detector import (
     ObservationSeries,
     build_coverage_ledger,
     evaluate_observations,
+    month_grained_objects,
 )
 from tarel.observe.policy import (
     FieldMetadata,
@@ -184,7 +185,7 @@ def observe_run_use_case(
                         g_state_updates.append((p.object_id, None, None, entry))
                 else:
                     prev_tokens = store.load_version_tokens(sg.name)
-                    prev_axes = store.load_axis_signatures(sg.name)
+                    sketch_state = store.load_sketch_state(sg.name)
                     source_budget = ObservationPolicy.from_dict(source.observe).budget
                     max_s2_objs = source_budget.max_stage2_objects if source_budget else 50
                     max_src_secs = source_budget.max_source_seconds if source_budget else 60.0
@@ -317,11 +318,16 @@ def observe_run_use_case(
                             # Change-gate check
                             prev_token, _ = prev_tokens.get(p.object_id, (None, None))
                             # A new time axis needs fresh windows even on unchanged data, until
-                            # Stage 2 has recorded them (a budget-capped run does not count).
-                            axis_changed = (
-                                p.time_axis is not None
-                                and prev_axes.get(p.object_id)
-                                != f"{p.time_axis.field}|{p.time_axis.encoding}"
+                            # Stage 2 has recorded them (a budget-capped run does not count). A
+                            # month grain also re-reads once after a sketched month has closed,
+                            # so the completed month is recorded as a baseline.
+                            prev_axis, sketched_on = sketch_state.get(p.object_id, (None, None))
+                            axis_changed = p.time_axis is not None and (
+                                prev_axis != f"{p.time_axis.field}|{p.time_axis.encoding}"
+                                or (
+                                    p.time_axis.encoding in MONTH_ENCODINGS
+                                    and (sketched_on or "")[:7] < as_of_date.isoformat()[:7]
+                                )
                             )
                             if (
                                 not force_stage2
@@ -487,9 +493,8 @@ def observe_run_use_case(
         total_bytes += g_bytes
 
     # Derive lineage_ratio across observed graphs for the active window
-    month_grained = {e.object_id for e in all_entries if e.time_encoding in MONTH_ENCODINGS}
     _record_lineage_ratios(
-        store, scoped_graphs, edges, run_id, observed_at, as_of_date, lookback_days, month_grained
+        store, scoped_graphs, edges, run_id, observed_at, as_of_date, lookback_days, all_entries
     )
 
     # Stage 3: Cross-layer Measure Conservation & Key Referential Coverage (L3 deep / explicit)
@@ -1240,13 +1245,15 @@ def _record_lineage_ratios(
     observed_at: str,
     as_of_date: date,
     lookback_days: int,
-    month_grained: set[str] | frozenset[str] = frozenset(),
+    entries: Sequence[CoverageEntry] = (),
 ) -> None:
     if not edges:
         return
     graph_names = [sg.name for sg in scoped_graphs]
     records = store.load_observations(graph_names)
     series = ObservationSeries(records)
+    # Real month-start buckets only: file snapshots of a month column stay daily and comparable.
+    month_grained = month_grained_objects(series, entries)
     owner: dict[str, _ScopedGraph] = {
         node.id: sg for sg in scoped_graphs for node in sg.objects
     }

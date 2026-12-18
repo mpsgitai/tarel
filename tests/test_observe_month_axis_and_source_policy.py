@@ -11,6 +11,7 @@ import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 from tarel.anomaly_history import _connect as connect_pulse_store
 from tarel.anomaly_history import _latest_buckets
@@ -25,7 +26,8 @@ from tarel.connectors.sqlserver.observe import (
     build_tsql_bucket_expr,
     build_tsql_range_predicate,
 )
-from tarel.observe.contracts import ObserveError
+from tarel.observe.application import _record_lineage_ratios
+from tarel.observe.contracts import CoverageEntry, ObserveError, StoredObservation
 from tarel.sdk import Tarel
 
 AS_OF = "2026-12-18"
@@ -418,6 +420,73 @@ class MonthGrainReviewTests(unittest.TestCase):
             digest = client.observe.digest(graphs=("mart",), as_of="2027-01-02")
             retro = [a.summary for a in digest.anomalies if a.rule == "retroactive_change"]
             self.assertTrue(any("2026-12-01" in summary for summary in retro), retro)
+
+    def test_closed_month_is_reread_once_although_the_data_is_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            client = self._client(root, _make_year_db)
+            mart_id = _object_id(client, "main.mart_sales_monthly")
+            client.observe.set_policy("mart", mart_id, level="watch")
+            client.observe.run(graphs=("mart",), as_of="2026-12-18")
+            same_month = client.observe.run(graphs=("mart",), as_of="2026-12-28")
+            self.assertTrue(same_month.entries[0].stage2_skipped)
+            closed = client.observe.run(graphs=("mart",), as_of="2027-01-01")
+            self.assertFalse(closed.entries[0].stage2_skipped)  # December just closed
+            with closing(sqlite3.connect(root / "mart.sqlite")) as conn:
+                conn.execute(
+                    "DELETE FROM mart_sales_monthly WHERE rowid = "
+                    "(SELECT MIN(rowid) FROM mart_sales_monthly WHERE year_month = '2026-12')"
+                )
+                conn.commit()
+            client.observe.run(graphs=("mart",), as_of="2027-01-02")
+            digest = client.observe.digest(graphs=("mart",), as_of="2027-01-02")
+            retro = [a.summary for a in digest.anomalies if a.rule == "retroactive_change"]
+            self.assertTrue(any("2026-12-01" in summary for summary in retro), retro)
+
+    def test_lineage_ratios_keep_month_annotated_file_snapshots(self) -> None:
+        def entry(object_id: str, encoding: str) -> CoverageEntry:
+            return CoverageEntry(
+                graph="g", object_id=object_id, label=object_id, source="s", connector="files",
+                status="observed", depth="L1", requested_level="watch", effective_level="watch",
+                time_axis="year_month", time_encoding=encoding,
+            )  # fmt: skip
+
+        def rows(object_id: str, day: str, value: float) -> tuple[str, str, StoredObservation]:
+            item = StoredObservation(
+                object_id=object_id, metric="rows", value=value, origin="file_stream",
+                bucket_date=day,
+            )  # fmt: skip
+            return ("g", f"run_{day.replace('-', '')}_x", item)
+
+        class FakeStore:
+            def __init__(self) -> None:
+                self.appended: list[StoredObservation] = []
+
+            def load_observations(self, graphs):  # type: ignore[no-untyped-def]
+                # File snapshots of a month column land on observation days (one on the 1st);
+                # only "monthly" really buckets on month starts.
+                return [
+                    rows(obj, day, 60.0)
+                    for day in ("2026-12-01", "2026-12-17", "2026-12-18")
+                    for obj in ("up", "down")
+                ] + [rows("monthly", "2026-11-01", 30.0), rows("monthly", "2026-12-01", 30.0)]
+
+            def append_to_run(self, **kwargs):  # type: ignore[no-untyped-def]
+                self.appended.extend(kwargs["observations"])
+
+        node = SimpleNamespace(id="down")
+        scoped = SimpleNamespace(name="g", objects=(node,))
+        store = FakeStore()
+        _record_lineage_ratios(
+            store, [scoped], [("up", "down"), ("monthly", "down")], "run_x", "2026-12-18",
+            date(2026, 12, 18), 18,
+            [entry("up", "yyyy_mm_text"), entry("down", "yyyy_mm_text"),
+             entry("monthly", "yyyy_mm_text")],
+        )  # fmt: skip
+        ratios = {(o.upstream_object_id, o.bucket_date) for o in store.appended}
+        self.assertEqual(
+            ratios, {("up", "2026-12-01"), ("up", "2026-12-17"), ("up", "2026-12-18")}
+        )
 
     def test_deleted_latest_month_outside_the_window_is_stale(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

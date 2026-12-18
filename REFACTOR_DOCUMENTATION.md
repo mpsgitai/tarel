@@ -4189,7 +4189,7 @@ SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
 - **Processing:**
     - `ObservationStore`: Local filesystem store under `<state_root>/anomaly/` (never writes `.tarel/graphs/`).
     - `ObservationStore.load_version_tokens`: Return `{object_id: (version_token, last_modified_at)}` for change-gating Stage 2.
-    - `ObservationStore.load_axis_signatures`: Return `{object_id: "time_field|time_encoding"}` of the last sketched Stage 2 windows.
+    - `ObservationStore.load_sketch_state`: Return `{object_id: (axis_signature, sketched_on)}` of the last Stage 2 windows.
     - `ObservationStore.load_latest_coverage`: Return the latest recorded CoverageEntry payload per `(graph, object_id)`.
     - `ObservationStore.record_run`: record run; returns `int`.
     - `ObservationStore.append_to_run`: Attach auxiliary stage observations/state to an existing logical run.
@@ -4200,7 +4200,7 @@ SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
     - `ObservationStore.record_conservation_outcomes`: record conservation outcomes; returns `None`.
     - `ObservationStore.load_conservation_breaches`: Return active conservation breaches `(object_id, field, upstream, ratio, details)`.
     - `ObservationStore.write_signals_sidecar`: Atomically write `<state_root>/anomaly/<graph>.signals.json` (v0.2 contract). Calls `write_atomic`; raises `ObserveError`.
-- **Output:** returns `Path`, `dict[str, str]`, `dict[str, tuple[str | None, str | None]]`, `dict[tuple[str, str], dict[str, Any]]`, `int`, `list[tuple[str, str | None, str | None, float, dict[str, Any]]]`, `list[tuple[str, str, StoredObservation]]`, `set[tuple[str, str | None, str]]`, `tuple[dict[str, str], dict[str, str | None], str | None, RunCostSummary | None]`; replaces state files atomically; runs database queries
+- **Output:** returns `Path`, `dict[str, tuple[str | None, str | None]]`, `dict[tuple[str, str], dict[str, Any]]`, `int`, `list[tuple[str, str | None, str | None, float, dict[str, Any]]]`, `list[tuple[str, str, StoredObservation]]`, `set[tuple[str, str | None, str]]`, `tuple[dict[str, str], dict[str, str | None], str | None, RunCostSummary | None]`; replaces state files atomically; runs database queries
 - **Uses:** `tarel.atomic`, `tarel.observe.contracts`
 - **Used by:** `tarel.observe.application`
 
