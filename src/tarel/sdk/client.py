@@ -21,6 +21,7 @@ from tarel.sdk.knowledge import KnowledgeAPI
 from tarel.sdk.lineage import LineageAPI
 from tarel.sdk.logical import ConceptsAPI, LogicalJoinsAPI, TopologyAPI
 from tarel.sdk.metrics import MetricsAPI
+from tarel.sdk.observe import ObserveAPI
 from tarel.sdk.providers import ProviderAPI
 from tarel.sdk.relationship import RelationshipAPI
 from tarel.sdk.retrieval import RetrievalAPI
@@ -54,6 +55,7 @@ class Tarel:
         "logical_joins",
         "metrics",
         "model",
+        "observe",
         "provider",
         "reference_mapping",
         "relationship",
@@ -92,6 +94,7 @@ class Tarel:
         self.lineage = LineageAPI(self.runtime)
         self.logical_joins = LogicalJoinsAPI(self.runtime)
         self.metrics = MetricsAPI(self.runtime)
+        self.observe = ObserveAPI(self.runtime)
         self.focus = FocusAPI(self.runtime)
         self.annotation = AnnotationAPI(self.runtime)
         self.bindings = BindingsAPI(self.runtime)

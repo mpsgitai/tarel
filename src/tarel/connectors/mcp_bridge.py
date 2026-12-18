@@ -43,10 +43,18 @@ from tarel.connectors.contracts import (
 from tarel.connectors.mcp_runtime import (
     MCP_PROTOCOL_VERSION,
     TOOL_DISCOVER_CATALOG,
+    TOOL_OBSERVE_METADATA,
+    TOOL_OBSERVE_WINDOW,
     TOOL_PROBE,
     TOOL_PROBE_RELATIONSHIPS,
     TOOL_PROFILE_OBJECT,
     TOOL_SAMPLE_ROWS,
+)
+from tarel.connectors.observe_contracts import (
+    ObserveMetadataRequest,
+    ObserveMetadataResult,
+    ObserveWindowRequest,
+    ObserveWindowResult,
 )
 
 PYTHON_COMMAND_TOKEN = "__python__"
@@ -352,6 +360,47 @@ class McpSourceBridge:
             },
         )
         return _relationship_probe_result_from_dict(payload)
+
+    def observe_metadata(self, request: ObserveMetadataRequest) -> ObserveMetadataResult:
+        if "observe_metadata" not in self.manifest.capabilities:
+            raise ConnectorFailure(
+                "unsupported_capability",
+                f"Connector {self.manifest.name} does not support observe_metadata.",
+            )
+        payload = self._call_tool(
+            TOOL_OBSERVE_METADATA,
+            {
+                "target": _target_dict(request.url, request.database, request.credential),
+                "objects": [item.to_dict() for item in request.objects],
+            },
+        )
+        return ObserveMetadataResult.from_dict(payload)
+
+    def observe_window(self, request: ObserveWindowRequest) -> ObserveWindowResult:
+        if "observe_window" not in self.manifest.capabilities:
+            raise ConnectorFailure(
+                "unsupported_capability",
+                f"Connector {self.manifest.name} does not support observe_window.",
+            )
+        payload = self._call_tool(
+            TOOL_OBSERVE_WINDOW,
+            {
+                "target": _target_dict(request.url, request.database, request.credential),
+                "namespace": request.namespace,
+                "object_name": request.object_name,
+                "time_axis": request.time_axis.to_dict() if request.time_axis else None,
+                "columns": [item.to_dict() for item in request.columns],
+                "as_of": request.as_of,
+                "lookback_days": request.lookback_days,
+                "include_quantiles": request.include_quantiles,
+                "allow_small_domains": request.allow_small_domains,
+                "min_cohort_size": request.min_cohort_size,
+                "max_columns": request.max_columns,
+                "timeout_seconds": request.timeout_seconds,
+                "max_file_bytes": request.max_file_bytes,
+            },
+        )
+        return ObserveWindowResult.from_dict(payload)
 
     def _call_tool(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if self._endpoint.transport == "streamable-http":

@@ -28,6 +28,15 @@ from tarel.connectors.contracts import (
     RelationshipProbeRequest,
     SampleRequest,
 )
+from tarel.connectors.observe_contracts import (
+    ObserveColumnSpec,
+    ObserveMetadataConnector,
+    ObserveMetadataRequest,
+    ObserveObjectRef,
+    ObserveTimeAxis,
+    ObserveWindowConnector,
+    ObserveWindowRequest,
+)
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 
@@ -36,6 +45,8 @@ TOOL_DISCOVER_CATALOG = "tarel_source_discover_catalog"
 TOOL_SAMPLE_ROWS = "tarel_source_sample_rows"
 TOOL_PROFILE_OBJECT = "tarel_source_profile_object"
 TOOL_PROBE_RELATIONSHIPS = "tarel_source_probe_relationships"
+TOOL_OBSERVE_METADATA = "tarel_source_observe_metadata"
+TOOL_OBSERVE_WINDOW = "tarel_source_observe_window"
 
 _TARGET_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -144,6 +155,52 @@ class SourceMcpDispatcher:
                     },
                 }
             )
+        if "observe_metadata" in caps:
+            tools.append(
+                {
+                    "name": TOOL_OBSERVE_METADATA,
+                    "description": (
+                        f"Read zero-scan Stage 1 catalog/manifest/file metadata from "
+                        f"{self.manifest.name}."
+                    ),
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "target": _TARGET_SCHEMA,
+                            "objects": {"type": "array", "items": {"type": "object"}},
+                        },
+                        "required": ["objects"],
+                    },
+                }
+            )
+        if "observe_window" in caps:
+            tools.append(
+                {
+                    "name": TOOL_OBSERVE_WINDOW,
+                    "description": (
+                        f"Compute a bounded Stage 2 aggregate sketch in {self.manifest.name}."
+                    ),
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "target": _TARGET_SCHEMA,
+                            "namespace": {"type": "string"},
+                            "object_name": {"type": "string"},
+                            "time_axis": {"type": ["object", "null"]},
+                            "columns": {"type": "array", "items": {"type": "object"}},
+                            "as_of": {"type": "string"},
+                            "lookback_days": {"type": "integer", "default": 7},
+                            "include_quantiles": {"type": "boolean", "default": True},
+                            "allow_small_domains": {"type": "boolean", "default": False},
+                            "min_cohort_size": {"type": "integer", "default": 10},
+                            "max_columns": {"type": "integer", "default": 24},
+                            "timeout_seconds": {"type": "number", "default": 10.0},
+                            "max_file_bytes": {"type": ["integer", "null"]},
+                        },
+                        "required": ["namespace", "object_name", "as_of"],
+                    },
+                }
+            )
         return tools
 
     def call_tool(self, name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
@@ -159,6 +216,10 @@ class SourceMcpDispatcher:
             return self._profile_object(args)
         if name == TOOL_PROBE_RELATIONSHIPS:
             return self._probe_relationships(args)
+        if name == TOOL_OBSERVE_METADATA:
+            return self._observe_metadata(args)
+        if name == TOOL_OBSERVE_WINDOW:
+            return self._observe_window(args)
         raise ConnectorFailure("unknown_tool", f"Unknown source MCP tool: {name}")
 
     def _probe(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -289,6 +350,94 @@ class SourceMcpDispatcher:
                 database=database,
                 pairs=tuple(pairs),
                 row_limit=row_limit,
+                credential=credential,
+            )
+        )
+        return result.to_dict()
+
+    def _observe_metadata(self, args: dict[str, Any]) -> dict[str, Any]:
+        if "observe_metadata" not in self.manifest.capabilities or not hasattr(
+            self.connector, "observe_metadata"
+        ):
+            raise ConnectorFailure(
+                "unsupported_capability",
+                f"Connector {self.manifest.name} does not support observe_metadata.",
+            )
+        url, database, credential = _extract_target(args)
+        raw_objects = args.get("objects")
+        if not isinstance(raw_objects, list):
+            raise ConnectorFailure("invalid_request", "objects must be a list of objects.")
+        objects = tuple(
+            ObserveObjectRef.from_dict(item)
+            for item in raw_objects
+            if isinstance(item, dict)
+        )
+        if len(objects) != len(raw_objects):
+            raise ConnectorFailure("invalid_request", "Each observe object must be a dict.")
+        observer = cast(ObserveMetadataConnector, self.connector)
+        result = observer.observe_metadata(
+            ObserveMetadataRequest(
+                url=url,
+                database=database,
+                objects=objects,
+                credential=credential,
+            )
+        )
+        return result.to_dict()
+
+    def _observe_window(self, args: dict[str, Any]) -> dict[str, Any]:
+        if "observe_window" not in self.manifest.capabilities or not hasattr(
+            self.connector, "observe_window"
+        ):
+            raise ConnectorFailure(
+                "unsupported_capability",
+                f"Connector {self.manifest.name} does not support observe_window.",
+            )
+        url, database, credential = _extract_target(args)
+        namespace = _required_str(args.get("namespace"), "namespace")
+        object_name = _required_str(args.get("object_name"), "object_name")
+        as_of = _required_str(args.get("as_of"), "as_of")
+        raw_axis = args.get("time_axis")
+        time_axis = (
+            ObserveTimeAxis.from_dict(raw_axis) if isinstance(raw_axis, dict) else None
+        )
+        if raw_axis is not None and not isinstance(raw_axis, dict):
+            raise ConnectorFailure("invalid_request", "time_axis must be an object or null.")
+        raw_cols = args.get("columns", [])
+        if not isinstance(raw_cols, list):
+            raise ConnectorFailure("invalid_request", "columns must be a list.")
+        columns = tuple(
+            ObserveColumnSpec.from_dict(item)
+            for item in raw_cols
+            if isinstance(item, dict)
+        )
+        if len(columns) != len(raw_cols):
+            raise ConnectorFailure("invalid_request", "Each column spec must be an object.")
+        include_quantiles = args.get("include_quantiles", True)
+        allow_small_domains = args.get("allow_small_domains", False)
+        if not isinstance(include_quantiles, bool) or not isinstance(allow_small_domains, bool):
+            raise ConnectorFailure("invalid_request", "Boolean flags must be booleans.")
+        raw_timeout = args.get("timeout_seconds", 10.0)
+        if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (int, float)):
+            raise ConnectorFailure("invalid_request", "timeout_seconds must be a number.")
+        max_file_bytes = _optional_positive_int(args.get("max_file_bytes"), "max_file_bytes")
+        observer = cast(ObserveWindowConnector, self.connector)
+        result = observer.observe_window(
+            ObserveWindowRequest(
+                url=url,
+                database=database,
+                namespace=namespace,
+                object_name=object_name,
+                time_axis=time_axis,
+                columns=columns,
+                as_of=as_of,
+                lookback_days=_int_arg(args.get("lookback_days", 7), "lookback_days"),
+                include_quantiles=include_quantiles,
+                allow_small_domains=allow_small_domains,
+                min_cohort_size=_int_arg(args.get("min_cohort_size", 10), "min_cohort_size"),
+                max_columns=_int_arg(args.get("max_columns", 24), "max_columns"),
+                timeout_seconds=float(raw_timeout),
+                max_file_bytes=max_file_bytes,
                 credential=credential,
             )
         )
@@ -530,6 +679,52 @@ def _run_streamable_http(dispatcher: SourceMcpDispatcher, *, host: str, port: in
             return _call(
                 TOOL_PROBE_RELATIONSHIPS,
                 {"target": target or {}, "pairs": pairs, "row_limit": row_limit},
+            )
+
+    if "observe_metadata" in caps:
+
+        @server.tool(name=TOOL_OBSERVE_METADATA)
+        def tarel_source_observe_metadata(
+            objects: list[dict[str, Any]],
+            target: dict[str, Any] | None = None,
+        ) -> str:
+            return _call(TOOL_OBSERVE_METADATA, {"target": target or {}, "objects": objects})
+
+    if "observe_window" in caps:
+
+        @server.tool(name=TOOL_OBSERVE_WINDOW)
+        def tarel_source_observe_window(
+            namespace: str,
+            object_name: str,
+            as_of: str,
+            time_axis: dict[str, Any] | None = None,
+            columns: list[dict[str, Any]] | None = None,
+            lookback_days: int = 7,
+            include_quantiles: bool = True,
+            allow_small_domains: bool = False,
+            min_cohort_size: int = 10,
+            max_columns: int = 24,
+            timeout_seconds: float = 10.0,
+            max_file_bytes: int | None = None,
+            target: dict[str, Any] | None = None,
+        ) -> str:
+            return _call(
+                TOOL_OBSERVE_WINDOW,
+                {
+                    "target": target or {},
+                    "namespace": namespace,
+                    "object_name": object_name,
+                    "as_of": as_of,
+                    "time_axis": time_axis,
+                    "columns": columns or [],
+                    "lookback_days": lookback_days,
+                    "include_quantiles": include_quantiles,
+                    "allow_small_domains": allow_small_domains,
+                    "min_cohort_size": min_cohort_size,
+                    "max_columns": max_columns,
+                    "timeout_seconds": timeout_seconds,
+                    "max_file_bytes": max_file_bytes,
+                },
             )
 
     settings = getattr(server, "settings", None)

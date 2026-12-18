@@ -13,7 +13,7 @@ from tarel.errors import TarelError
 
 SOURCE_CONTRACT_VERSION = "tarel.source.v0.1"
 ENRICHMENT_PERMISSIONS = frozenset(
-    {"aggregates", "entity_aliases", "raw_samples", "small_domains"}
+    {"aggregates", "entity_aliases", "metadata_stats", "raw_samples", "small_domains"}
 )
 
 _SOURCE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -37,6 +37,7 @@ class SourceProfile:
     graphs: tuple[str, ...] = ()
     enrichment_permissions: tuple[str, ...] = ()
     read_only: bool = True
+    observe: dict[str, Any] | None = None
     contract_version: str = SOURCE_CONTRACT_VERSION
 
     @property
@@ -50,7 +51,7 @@ class SourceProfile:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "config_reference": self.config_reference,
             "connector": self.connector,
             "contract_version": self.contract_version,
@@ -61,6 +62,9 @@ class SourceProfile:
             "namespace": self.namespace,
             "read_only": self.read_only,
         }
+        if self.observe is not None:
+            payload["observe"] = self.observe
+        return payload
 
     def with_graph(self, graph: str) -> SourceProfile:
         return replace(self, graphs=tuple(sorted({*self.graphs, graph})))
@@ -73,10 +77,20 @@ class SourceProfile:
             )
         return permission in self.enrichment_permissions
 
+    def allows_metadata_stats(self) -> bool:
+        """Return True when zero-scan Stage 1 catalog/manifest/file stats are permitted."""
+        return (
+            "metadata_stats" in self.enrichment_permissions
+            or "aggregates" in self.enrichment_permissions
+        )
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SourceProfile:
         if data.get("contract_version") != SOURCE_CONTRACT_VERSION:
             raise SourceFailure("unsupported_source", "Unsupported TAREL source contract.")
+        raw_observe = data.get("observe")
+        if raw_observe is not None and not isinstance(raw_observe, dict):
+            raise SourceFailure("invalid_source", "Source field must be null or an object: observe")
         profile = cls(
             name=_required_string(data, "name"),
             connector=_required_string(data, "connector"),
@@ -93,6 +107,7 @@ class SourceProfile:
                 )
             ),
             read_only=data.get("read_only") is True,
+            observe=dict(raw_observe) if isinstance(raw_observe, dict) else None,
         )
         validate_source(profile)
         return profile

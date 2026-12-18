@@ -76,6 +76,7 @@ class GraphAnnotation:
     )
     state: str = "draft"
     tags: tuple[str, ...] = ()
+    observe: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -91,14 +92,19 @@ class GraphAnnotation:
         }
         if self.tags:
             payload["tags"] = list(self.tags)
+        if self.observe is not None:
+            payload["observe"] = self.observe
         return payload
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GraphAnnotation:
         evidence = data.get("evidence", [])
         provenance = data.get("provenance", {"source": "agent"})
+        raw_observe = data.get("observe")
         if not isinstance(evidence, list) or not isinstance(provenance, dict):
             raise GraphFailure("invalid_graph", "Annotation evidence or provenance is invalid.")
+        if raw_observe is not None and not isinstance(raw_observe, dict):
+            raise GraphFailure("invalid_graph", "Annotation observe policy must be an object.")
         return cls(
             description=_string(data, "description"),
             role=_optional_string(data.get("role")),
@@ -110,6 +116,7 @@ class GraphAnnotation:
             evidence=tuple(AnnotationEvidence.from_dict(item) for item in evidence),
             provenance=AnnotationProvenance.from_dict(provenance),
             state=_annotation_state(data.get("state")),
+            observe=dict(raw_observe) if isinstance(raw_observe, dict) else None,
         )
 
 
