@@ -26,6 +26,9 @@ class ConnectorTests(TestCase):
                 "sample_rows",
                 "profile_object",
                 "probe_relationships",
+                "observe_metadata",
+                "observe_window",
+                "observe_check",
             ),
         )
         self.assertEqual(manifest.permissions, ("read",))
@@ -48,6 +51,9 @@ class ConnectorTests(TestCase):
                 "sample_rows",
                 "profile_object",
                 "probe_relationships",
+                "observe_metadata",
+                "observe_window",
+                "observe_check",
             ],
         )
         self.assertEqual(payload["dialect"], "tsql")
