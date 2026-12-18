@@ -361,15 +361,30 @@ function metricAnchorCard(anchor, actions) {
     <div class="metric-anchor-head"><strong>${escapeHtml(anchor.name)}</strong><span class="metric-pill is-scope">${escapeHtml(anchor.scope)}</span><span class="metric-pill is-authority">${escapeHtml(anchor.authority)}</span><span class="metric-pill is-${additivity}">Σ ${escapeHtml(rule.default_aggregation || "")}</span></div>
     <small class="mono">${escapeHtml(anchor.measure)}${anchor.grain ? ` · grain ${escapeHtml(anchor.grain)}` : ""}</small>
     ${guardrailList(anchor.guardrails || [])}
+    ${alternativeList(anchor.alternatives || [], actions)}
     ${actions ? `<div class="metric-actions"><button type="button" class="quiet-button" data-metric-anchor-focus="${escapeAttr(anchor.id)}">Show</button><button type="button" class="quiet-button" data-metric-anchor-context="${escapeAttr(anchor.id)}">Add to context</button></div>` : ""}
   </article>`;
 }
 
+// Alternatives can name definitions the query did not match (an alias of one definition), so
+// they count toward the disambiguation prompt even when only one anchor came back.
+function alternativeList(ids, actions) {
+  if (!ids.length) return "";
+  const items = ids.map(id => {
+    const label = `${id}${metricById(id) ? ` · ${metricById(id).scope_label}` : ""}`;
+    return actions
+      ? `<button type="button" class="quiet-button" data-metric-anchor-focus="${escapeAttr(id)}">${escapeHtml(label)}</button>`
+      : `<span class="mono">${escapeHtml(label)}</span>`;
+  });
+  return `<div class="metric-alternatives"><small>Also defined as</small>${items.join("")}</div>`;
+}
+
 function metricSearchStrip(anchors) {
   if (!anchors.length) return "";
+  const definitions = new Set(anchors.flatMap(anchor => [anchor.id, ...(anchor.alternatives || [])]));
   const scopes = new Set(anchors.map(anchor => anchor.scope));
-  const heading = scopes.size > 1
-    ? `${anchors.length} scoped definitions in ${scopes.size} scopes · choose one, TAREL does not pick`
+  const heading = definitions.size > 1
+    ? `${definitions.size} scoped definitions · choose one, TAREL does not pick`
     : `Scoped metric · ${[...scopes][0]}`;
   return `<section class="metric-strip" aria-label="Scoped metric definitions"><p class="eyebrow">${escapeHtml(heading)}</p>${anchors.map(anchor => metricAnchorCard(anchor, true)).join("")}</section>`;
 }

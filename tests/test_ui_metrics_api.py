@@ -206,6 +206,7 @@ class MetricUIApiTests(TestCase):
         with urlopen(f"http://127.0.0.1:{port}/", timeout=5) as response:
             page = response.read().decode()
         self.assertIn("function loadScopedMetrics", script)
+        self.assertIn('class="metric-alternatives"', script)
         self.assertIn('<script src="/metric_semantics.js"></script>', page)
         lens = page[page.index('id="measures-lens-btn"'):]
         self.assertIn("hidden>Σ Measures</button>", lens[: lens.index("</button>") + 9])

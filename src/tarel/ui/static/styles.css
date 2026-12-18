@@ -680,6 +680,7 @@ footer #footer-status { margin-left: auto; }
 .metric-pill { flex: 0 0 auto; align-self: center; height: auto; line-height: 1.4; }
 .metric-guardrails { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: var(--fs-sm, 12px); }
 .metric-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.metric-alternatives { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .metric-drawer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 10px; border: 1px solid var(--indigo); border-radius: var(--radius); background: var(--surface-low); }
 .metric-drawer > * { flex: 1 1 100%; }
 .metric-drawer > .form-half { flex: 1 1 calc(50% - 8px); }
