@@ -31,6 +31,9 @@ from tarel.connectors.host import check_connector, load_connector, load_manifest
 from tarel.connectors.mcp_bridge import McpSourceBridge
 from tarel.connectors.mcp_runtime import (
     TOOL_DISCOVER_CATALOG,
+    TOOL_OBSERVE_CHECK,
+    TOOL_OBSERVE_METADATA,
+    TOOL_OBSERVE_WINDOW,
     TOOL_PROBE,
     TOOL_PROBE_RELATIONSHIPS,
     TOOL_PROFILE_OBJECT,
@@ -45,7 +48,7 @@ from tarel.demo import create_retail_demo
 
 class McpSourceManifestTests(TestCase):
     def test_builtin_manifests_use_v2_mcp_contract(self) -> None:
-        for name in ("sqlite", "sqlserver"):
+        for name in ("files", "sqlite", "sqlserver"):
             manifest = load_manifest(name)
             self.assertEqual(manifest.contract_version, 2)
             self.assertEqual(manifest.transport, "mcp")
@@ -111,6 +114,9 @@ class McpSourceRuntimeTests(TestCase):
                     TOOL_SAMPLE_ROWS,
                     TOOL_PROFILE_OBJECT,
                     TOOL_PROBE_RELATIONSHIPS,
+                    TOOL_OBSERVE_METADATA,
+                    TOOL_OBSERVE_WINDOW,
+                    TOOL_OBSERVE_CHECK,
                 },
             )
 
