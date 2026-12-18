@@ -24,6 +24,7 @@ from tarel.connectors.observe_contracts import (
     ObserveTimeAxis,
     ObserveWindowConnector,
     ObserveWindowRequest,
+    month_end,
 )
 from tarel.errors import TarelError
 from tarel.graph.contracts import AnnotationProvenance, GraphAnnotation, GraphDocument, GraphNode
@@ -983,7 +984,7 @@ def _run_stage3_conservation(
     first_day = as_of_date - timedelta(days=max(1, lookback_days) - 1)
     configured_cache: dict[str, ConfiguredConnector | None] = {}
 
-    def _ctx(oid: str, start_day: date) -> ConservationCheckContext | None:
+    def _ctx(oid: str, start_day: date, end_day: date) -> ConservationCheckContext | None:
         sg = graph_by_obj.get(oid)
         node = nodes_by_id.get(oid)
         entry = entry_by_obj.get(oid)
@@ -1001,7 +1002,7 @@ def _run_stage3_conservation(
                 field=entry.time_axis,
                 encoding=entry.time_encoding,
                 start_date=start_day.isoformat(),
-                end_date=as_of_date.isoformat(),
+                end_date=end_day.isoformat(),
             )
             if entry.time_axis and entry.time_encoding
             else None
@@ -1023,7 +1024,7 @@ def _run_stage3_conservation(
     outcomes_rows: list[tuple[str, str, str, str, str, float, bool, dict[str, object]]] = []
 
     for spec in specs:
-        start_day = first_day
+        start_day, end_day = first_day, as_of_date
         endpoints = (
             entry_by_obj.get(spec.upstream_object_id),
             entry_by_obj.get(spec.downstream_object_id),
@@ -1031,13 +1032,13 @@ def _run_stage3_conservation(
         if spec.grain != "total" and any(
             e is not None and e.time_encoding in MONTH_ENCODINGS for e in endpoints
         ):
-            # A month bucket holds its whole month: compare whole months on both sides, and a
-            # daily endpoint cannot be compared day by day with a monthly one.
-            start_day = first_day.replace(day=1)
+            # A month bucket holds its whole month: compare whole months on both sides (start
+            # and end), and a daily endpoint cannot be compared day by day with a monthly one.
+            start_day, end_day = first_day.replace(day=1), month_end(as_of_date)
             if spec.grain == "day":
                 spec = replace(spec, grain="month")
-        up_ctx = _ctx(spec.upstream_object_id, start_day)
-        dn_ctx = _ctx(spec.downstream_object_id, start_day)
+        up_ctx = _ctx(spec.upstream_object_id, start_day, end_day)
+        dn_ctx = _ctx(spec.downstream_object_id, start_day, end_day)
         if up_ctx is None or dn_ctx is None:
             continue
         obs, outcome, checks = run_conservation_check(

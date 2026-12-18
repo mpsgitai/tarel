@@ -255,7 +255,9 @@ def _make_year_db(db_path: Path, *, nov_rows: int = 30) -> None:
         conn.commit()
 
 
-def _make_fact_and_mart(db_path: Path, *, nov_mart_sum: float = 30.0) -> None:
+def _make_fact_and_mart(
+    db_path: Path, *, nov_mart_sum: float = 30.0, fact_until: date = date(2026, 12, 18)
+) -> None:
     """A daily fact (one unit per day) and the monthly mart built from it."""
     with closing(sqlite3.connect(db_path)) as conn:
         conn.executescript(
@@ -265,12 +267,12 @@ def _make_fact_and_mart(db_path: Path, *, nov_mart_sum: float = 30.0) -> None:
             """
         )
         day, sale_id = date(2026, 11, 1), 1
-        while day <= date(2026, 12, 18):
+        while day <= fact_until:
             conn.execute("INSERT INTO fact_sale VALUES (?, ?, 1.0)", (sale_id, day.isoformat()))
             day, sale_id = day + timedelta(days=1), sale_id + 1
         conn.executemany(
             "INSERT INTO mart_units_monthly VALUES (?, ?)",
-            [("2026-11", nov_mart_sum), ("2026-12", 18.0)],
+            [("2026-11", nov_mart_sum), ("2026-12", float(fact_until.day))],
         )
         conn.commit()
 
@@ -350,9 +352,21 @@ class MonthGrainReviewTests(unittest.TestCase):
             self.assertNotIn("2026-12-01", rules.get("retroactive_change", ""))
 
     def test_month_grain_conservation_compares_whole_months(self) -> None:
-        for nov_mart_sum, breached in ((30.0, False), (25.0, True)):
-            with self.subTest(nov_mart_sum=nov_mart_sum), tempfile.TemporaryDirectory() as tmp:
-                client = self._client(Path(tmp), _make_fact_and_mart, nov_mart_sum=nov_mart_sum)
+        # A complete December (backfilled, or an --as-of replay) is compared as a whole month.
+        cases = (
+            (30.0, date(2026, 12, 18), False),
+            (25.0, date(2026, 12, 18), True),
+            (30.0, date(2026, 12, 31), False),
+        )
+        for nov_mart_sum, fact_until, breached in cases:
+            with (
+                self.subTest(nov_mart_sum=nov_mart_sum, fact_until=fact_until),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                client = self._client(
+                    Path(tmp), _make_fact_and_mart, nov_mart_sum=nov_mart_sum,
+                    fact_until=fact_until,
+                )  # fmt: skip
                 fact_id = _object_id(client, "main.fact_sale")
                 mart_id = _object_id(client, "main.mart_units_monthly")
                 client.observe.set_policy("mart", fact_id, level="deep", time_field="sale_date")
