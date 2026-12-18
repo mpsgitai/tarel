@@ -29,9 +29,13 @@ class MetricUIApiTests(TestCase):
         os.chdir(temporary.name)
         self.runtime = shop_runtime(Path(temporary.name) / ".tarel")
 
-    def _serve(self, *, editable: bool = False, workspace: str | None = "shop") -> None:
+    def _serve(
+        self, *, editable: bool = False, workspace: str | None = "shop",
+        zones: tuple[str, ...] = (),
+    ) -> None:
         config = UIConfig(
-            graph=None if workspace else GRAPH, workspace=workspace, editable=editable
+            graph=None if workspace else GRAPH, workspace=workspace, editable=editable,
+            zones=zones,
         )
         self.server = _Server(
             ("127.0.0.1", 0), TarelUIBackend(config, runtime=self.runtime), _TOKEN
@@ -165,6 +169,26 @@ class MetricUIApiTests(TestCase):
         self.assertEqual(self._failure("/api/metrics/pin", self._pin()), (409, "metric_exists"))
         self.assertEqual(list_metrics_use_case("shop", runtime=self.runtime).metrics[0].name,
                          "Web revenue")
+
+    def test_zone_session_hides_and_protects_metrics_outside_its_scope(self) -> None:
+        pin_revenue(self.runtime)
+        self._serve(editable=True, zones=("ecommerce",))
+        payload = self._request("/api/metrics")
+        self.assertEqual([item["id"] for item in payload["metrics"]], ["retail.ecommerce.revenue"])
+        self.assertEqual(
+            self._failure("/api/metrics/unpin", {
+                "id": "retail.finance.revenue", "revision": payload["revision"],
+            }),
+            (403, "metric_outside_scope"),
+        )
+        self.assertEqual(
+            self._failure("/api/metrics/pin", self._pin(
+                name="Net", object_id=self._object_id("mart.fact_order_lines"),
+                fields=["net_amount"], zone="finance", currency_field=None,
+            )),
+            (403, "metric_outside_scope"),
+        )
+        self.assertEqual(len(list_metrics_use_case("shop", runtime=self.runtime).metrics), 3)
 
     def test_search_over_http_carries_the_same_metric_anchors(self) -> None:
         pin_revenue(self.runtime)

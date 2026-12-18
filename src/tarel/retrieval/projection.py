@@ -13,7 +13,9 @@ that fixed part outweighs the hits. The compact view keeps the same answers:
 - empty values are omitted (``null_policy: "omitted"``).
 
 ``limit_reached`` (when the caller passes ``limit``) says that more hits may exist; ``truncated``
-is set only by a token budget (``SEARCH_BUDGET``, see :mod:`tarel.budget`).
+is set only by a token budget (``SEARCH_BUDGET``, see :mod:`tarel.budget`). Under budget
+pressure, scoped-metric anchors lose their guardrail sentences together with the descriptions
+(``guardrails_omitted`` counts them; ``tarel metric show`` returns them in full).
 """
 
 from __future__ import annotations
@@ -116,8 +118,15 @@ def _strip_match_details(payload: dict[str, object]) -> None:
 
 
 def _strip_descriptions(payload: dict[str, object]) -> None:
+    """Descriptions go, and so does the prose of metric guardrails: an anchor keeps its scope,
+    measure and aggregation rule and counts its omitted guardrails, so a long caveat list can no
+    longer make a search unanswerable within its budget."""
     for hit in rows(payload, "hits"):
         hit.pop("desc", None)
+    for anchor in rows(payload, "scoped_metrics"):
+        guardrails = anchor.pop("guardrails", None)
+        if isinstance(guardrails, list) and guardrails:
+            anchor["guardrails_omitted"] = len(guardrails)
 
 
 def _keep(_payload: dict[str, object]) -> None:

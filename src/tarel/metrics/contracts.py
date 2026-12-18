@@ -245,7 +245,8 @@ class ScopedMetric:
         rule, binding = self.aggregation, self.binding
         if rule.additivity == "semi_additive" and binding.time_field is None:
             _invalid("invalid_metric", "A semi-additive metric names its time field.")
-        if rule.default_aggregation == "WEIGHTED_AVG" and binding.weight_field is None:
+        weighted = "WEIGHTED_AVG" in (rule.default_aggregation, rule.time_aggregation)
+        if weighted and binding.weight_field is None:
             _invalid("invalid_metric", "A weighted average names its weight field.")
 
     def _check_review(self) -> None:

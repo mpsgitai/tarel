@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from tarel.atomic import write_atomic
+from tarel.file_lock import file_lock
 from tarel.metrics.contracts import MetricFailure, ScopedMetricDocument
 
 _WORKSPACE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -24,6 +27,19 @@ class FileScopedMetricStore:
         if not path.resolve().is_relative_to(self.root.resolve()):
             raise MetricFailure("invalid_metrics_document", "Metrics path escaped its store.")
         return path
+
+    @contextmanager
+    def write_lock(self, workspace: str) -> Iterator[None]:
+        """Hold across load, revision check and save so concurrent writers cannot lose edits."""
+        path = self.path(workspace)
+        try:
+            with file_lock(path.with_name(f".{workspace}.lock")):
+                yield
+        except TimeoutError as exc:
+            raise MetricFailure(
+                "metrics_busy", "Another process is changing these metrics; retry.",
+                retryable=True,
+            ) from exc
 
     def load(self, workspace: str) -> ScopedMetricDocument:
         """The stored document, or an empty one: a workspace without metrics is a valid state."""

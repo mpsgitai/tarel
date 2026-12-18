@@ -88,6 +88,20 @@ class MetricCliTests(TestCase):
         self.assertIn("zone retail:finance", output)
         self.assertIn("zone retail:ecommerce", output)
         self.assertIn("Caveat: Gross order value before returns.", output)
+        stock = _run("metric", "show", "ending inventory value", "--workspace", "shop")[1]
+        self.assertIn("SUM, LAST_NON_EMPTY over time (semi_additive) in EUR", stock)
+
+    def test_search_and_context_text_show_the_aggregation_of_each_anchor(self) -> None:
+        pin_revenue(self.runtime)
+        for command in ("search", "context"):
+            with self.subTest(command=command):
+                code, output, errors = _run(
+                    command, "ending inventory value", "--workspace", "shop"
+                )
+                self.assertEqual(code, 0, errors)
+                self.assertIn(
+                    "Aggregation: SUM, LAST_NON_EMPTY over time (semi_additive) in EUR", output
+                )
 
     def test_review_and_unpin(self) -> None:
         pin_revenue(self.runtime)

@@ -105,6 +105,7 @@ from tarel.workspaces.application import (
     resolve_workspace_scope_use_case,
 )
 from tarel.workspaces.contracts import WorkspaceDocument
+from tarel.workspaces.scope import ResolvedScope
 
 _OPTIONAL_KINDS = ("identity", "mappings", "coverage", "imports")
 
@@ -881,18 +882,18 @@ class TarelUIBackend:
 
     def _post_metric_pin(self, payload: dict[str, Any]) -> dict[str, object]:
         self._payload_graph(payload)
-        return pin_browser_metric(self._metric_workspace(), payload, runtime=self.runtime)
+        return pin_browser_metric(self._metric_scope(), payload, runtime=self.runtime)
 
     def _post_metric_unpin(self, payload: dict[str, Any]) -> dict[str, object]:
-        return unpin_browser_metric(self._metric_workspace(), payload, runtime=self.runtime)
+        return unpin_browser_metric(self._metric_scope(), payload, runtime=self.runtime)
 
-    def _metric_workspace(self) -> str:
+    def _metric_scope(self) -> ResolvedScope:
         if not self.config.workspace:
             raise UIFailure(
                 "workspace_required",
                 "Scoped metrics belong to a workspace; start the UI with --workspace.",
             )
-        return self.config.workspace
+        return self._scope()
 
     def _focus_documents(
         self, *, graph_names: tuple[str, ...] | None = None,
@@ -1017,7 +1018,8 @@ class TarelUIBackend:
             return self._index_status()
         if route == "/api/metrics":
             return browser_metrics(
-                self.config.workspace, editable=self.config.editable, runtime=self.runtime,
+                self._scope() if self.config.workspace else None,
+                editable=self.config.editable, runtime=self.runtime,
             )
         if route in {"/api/anomaly/pulse", "/api/anomaly/pulse/object"}:
             return self._pulse(route, query or {})
@@ -1114,7 +1116,7 @@ class TarelUIBackend:
             )
         return graph_name
 
-    def _scope(self):
+    def _scope(self) -> ResolvedScope:
         if not self.config.workspace:
             raise UIFailure("workspace_required", "A workspace is required for scoped UI mode.")
         return resolve_workspace_scope_use_case(

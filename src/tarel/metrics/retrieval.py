@@ -9,12 +9,13 @@ then leave their payloads exactly as before.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
-from tarel.metrics.contracts import ScopedMetric
+from tarel.metrics.contracts import MetricScope, ScopedMetric
 from tarel.metrics.guardrails import metric_guardrails
 from tarel.metrics.match import metrics_mentioned
 from tarel.runtime import TarelRuntime, resolve_runtime
+from tarel.workspaces.scope import ResolvedScope, selected_zone_keys
 
 MAX_ANCHORS = 12
 
@@ -41,21 +42,24 @@ def metric_anchor(metric: ScopedMetric, alternatives: tuple[str, ...] = ()) -> d
 
 
 def workspace_metric_anchors_use_case(
-    workspace: str,
+    scope: ResolvedScope,
     query: str,
     *,
-    scope_objects: Iterable[tuple[str, str]],
     bound_objects: Iterable[tuple[str, str]] = (),
     validated_only: bool = False,
     runtime: TarelRuntime | None = None,
 ) -> tuple[dict[str, object], ...]:
-    """Anchors for metrics the query names whose measure is in scope, then metrics bound to
-    ``bound_objects`` (the objects a context packet selected)."""
-    document = resolve_runtime(runtime).metric_store().load(workspace)
+    """Anchors for metrics the query names whose measure is in ``scope``, then metrics bound to
+    ``bound_objects`` (the objects a context packet selected).
+
+    A metric must also fit the requested systems and zones: sharing a physical table does not
+    make a zone's business definition valid in another zone the request did not select."""
+    active = resolve_runtime(runtime)
+    document = active.metric_store().load(scope.workspace)
     if not document.metrics:
         return ()
     states = frozenset({"validated"}) if validated_only else frozenset({"draft", "validated"})
-    in_scope = frozenset(scope_objects)
+    admits = scope_filter(scope, runtime=active)
     selected = frozenset(bound_objects)
 
     def located(metric: ScopedMetric) -> tuple[str, str]:
@@ -63,11 +67,12 @@ def workspace_metric_anchors_use_case(
 
     mentioned = [
         item for item in metrics_mentioned(document.metrics, query, states=states)
-        if located(item) in in_scope
+        if admits(item.scope, located(item))
     ]
     bound = [
         item for item in sorted(document.metrics, key=lambda metric: metric.id)
-        if item.state in states and located(item) in selected and item not in mentioned
+        if item.state in states and located(item) in selected
+        and admits(item.scope, located(item)) and item not in mentioned
     ]
     chosen = (mentioned + bound)[:MAX_ANCHORS]
     by_concept: dict[str, list[str]] = {}
@@ -80,3 +85,32 @@ def workspace_metric_anchors_use_case(
         )
         for item in chosen
     )
+
+
+def scope_filter(
+    scope: ResolvedScope, *, runtime: TarelRuntime | None = None
+) -> Callable[[MetricScope, tuple[str, str]], bool]:
+    """Whether a metric with this declared scope, bound to ``(graph, object_id)``, belongs to a
+    request for ``scope``: the object must be in scope, and a system or zone definition must be
+    one the request selected. Sharing a physical table does not carry a zone's definition into
+    another zone."""
+    objects = frozenset((item.graph, item.object_id) for item in scope.objects)
+    systems = frozenset(scope.selection.systems)
+    zones = (
+        selected_zone_keys(
+            resolve_runtime(runtime).workspace_store().load(scope.workspace), scope.selection
+        )
+        if scope.selection.zones
+        else frozenset()
+    )
+
+    def admits(declared: MetricScope, located: tuple[str, str]) -> bool:
+        if located not in objects:
+            return False
+        if declared.kind == "workspace":
+            return True
+        if systems and declared.system not in systems:
+            return False
+        return declared.kind == "system" or not zones or (declared.system, declared.zone) in zones
+
+    return admits

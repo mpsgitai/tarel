@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -64,7 +65,7 @@ from tarel.runtime import TarelRuntime, resolve_runtime
 from tarel.search import SearchFailure
 from tarel.workspaces.application import load_workspace_scope
 from tarel.workspaces.projection import project_workspace_scope
-from tarel.workspaces.scope import ResolvedScope, ResolvedScopeObject
+from tarel.workspaces.scope import ResolvedScope
 
 
 def compile_context_use_case(
@@ -271,27 +272,18 @@ def compile_workspace_context_use_case(
     # Anchors for metrics the question names get their characters before objects fill the
     # budget. Without metrics the reserve is zero and compilation is unchanged; when the reserve
     # leaves too little for the objects, compile without it and report anchors that do not fit.
-    reserve = _scoped_metric_reserve(
-        workspace_name, query, scope.objects, max_characters=max_characters,
+    result = _compile_with_metric_reserve(
+        compile_within, scope, query, max_characters=max_characters,
         validated_only=validated_only, runtime=runtime,
     )
-    try:
-        result = compile_within(max_characters - reserve)
-    except ContextFailure as exc:
-        if not reserve or exc.code != "context_character_budget_too_small":
-            raise
-        result = compile_within(max_characters)
     result = add_logical_context_hints_use_case(
         result, tuple(loaded.values()), mode=logical_hints,
         projection=projection, runtime=runtime,
     )
     if focuses or scope_objects:
         result = replace(result, contract_version=SCOPED_CONTEXT_CONTRACT_VERSION)
-    if result.max_characters != max_characters:
-        result = replace(result, max_characters=max_characters)
     result = _attach_scoped_metrics(
-        result, workspace_name, query, scope.objects, validated_only=validated_only,
-        runtime=runtime,
+        result, scope, query, validated_only=validated_only, runtime=runtime,
     )
     if include_anomaly or anomaly_dir is not None:
         result = _attach_anomaly_signals(
@@ -395,30 +387,44 @@ def compile_workspace_context_prefix_use_case(
     )
     projection = project_workspace_scope(workspace, loaded, scope)
     selection = scope.selection
-    result = compile_context_prefix(
-        projection,
-        max_objects=max_objects,
-        max_joins=max_joins,
-        max_fields_per_object=max_fields_per_object,
-        max_characters=max_characters,
-        annotation_states=selected_states,
-        scope=ContextScope(
-            mode="workspace_prefix",
-            workspace=workspace_name,
-            scope_hash=scope.scope_hash,
-            systems=tuple(sorted(set(selection.systems))),
-            graphs=scope.graph_names,
-            areas=tuple(sorted(set(selection.areas))),
-            schemas=tuple(sorted(set(selection.schemas))),
-            zones=tuple(sorted(set(selection.zones))),
-            focuses=tuple(sorted(set(selection.focuses))),
-            objects=tuple(sorted(set(selection.objects))),
-            warnings=scope.warnings,
-        ),
+    prefix_scope = ContextScope(
+        mode="workspace_prefix",
+        workspace=workspace_name,
+        scope_hash=scope.scope_hash,
+        systems=tuple(sorted(set(selection.systems))),
+        graphs=scope.graph_names,
+        areas=tuple(sorted(set(selection.areas))),
+        schemas=tuple(sorted(set(selection.schemas))),
+        zones=tuple(sorted(set(selection.zones))),
+        focuses=tuple(sorted(set(selection.focuses))),
+        objects=tuple(sorted(set(selection.objects))),
+        warnings=scope.warnings,
+    )
+
+    def compile_within(characters: int) -> ContextResult:
+        return compile_context_prefix(
+            projection,
+            max_objects=max_objects,
+            max_joins=max_joins,
+            max_fields_per_object=max_fields_per_object,
+            max_characters=characters,
+            annotation_states=selected_states,
+            scope=prefix_scope,
+        )
+
+    # A prefix has no question: every metric bound to an object in scope may apply, so the
+    # same reserve-then-fit handling as retrieval context keeps their guardrails in the packet.
+    result = _compile_with_metric_reserve(
+        compile_within, scope, "", max_characters=max_characters,
+        bound_objects=tuple((item.graph, item.object_id) for item in scope.objects),
+        validated_only=validated_only, runtime=runtime,
     )
     result = add_logical_context_hints_use_case(
         result, tuple(loaded.values()), mode=logical_hints,
         projection=projection, runtime=runtime,
+    )
+    result = _attach_scoped_metrics(
+        result, scope, "", validated_only=validated_only, runtime=runtime,
     )
     return (
         replace(result, contract_version=SCOPED_CONTEXT_CONTRACT_VERSION)
@@ -449,48 +455,63 @@ def _workspace_context_object_ids(
     return tuple(selected)
 
 
-def _scoped_metric_reserve(
-    workspace_name: str,
+def _compile_with_metric_reserve(
+    compile_within: Callable[[int], ContextResult],
+    scope: ResolvedScope,
     query: str,
-    scope_objects: tuple[ResolvedScopeObject, ...],
     *,
     max_characters: int,
+    bound_objects: tuple[tuple[str, str], ...] = (),
     validated_only: bool,
     runtime: TarelRuntime | None,
-) -> int:
+) -> ContextResult:
+    """Compile objects first within a budget that leaves room for likely metric anchors.
+
+    Without metrics the reserve is zero and compilation is unchanged. When the reserve leaves
+    too little for the objects, compile without it; anchors that then do not fit are reported
+    as omitted by ``with_scoped_metrics``."""
     from tarel.metrics.retrieval import workspace_metric_anchors_use_case
 
     anchors = workspace_metric_anchors_use_case(
-        workspace_name, query,
-        scope_objects=((item.graph, item.object_id) for item in scope_objects),
-        validated_only=validated_only, runtime=runtime,
+        scope, query, bound_objects=bound_objects, validated_only=validated_only,
+        runtime=runtime,
     )
-    if not anchors:
-        return 0
-    size = len(json.dumps({"scoped_metrics": list(anchors)}, ensure_ascii=False,
-                          separators=(",", ":")))
-    # Never push the object budget below the compiler's minimum: then the anchors compete for
-    # space afterwards and any that do not fit are reported as omitted.
-    return max(min(size, max_characters // 4, max_characters - MIN_CONTEXT_CHARACTERS), 0)
+    reserve = 0
+    if anchors:
+        size = len(json.dumps({"scoped_metrics": list(anchors)}, ensure_ascii=False,
+                              separators=(",", ":")))
+        # Never push the object budget below the compiler's minimum.
+        reserve = max(min(size, max_characters // 4, max_characters - MIN_CONTEXT_CHARACTERS), 0)
+    try:
+        result = compile_within(max_characters - reserve)
+    except ContextFailure as exc:
+        if not reserve or exc.code != "context_character_budget_too_small":
+            raise
+        result = compile_within(max_characters)
+    if result.max_characters != max_characters:
+        result = replace(result, max_characters=max_characters)
+    return result
 
 
 def _attach_scoped_metrics(
     result: ContextResult,
-    workspace_name: str,
+    scope: ResolvedScope,
     query: str,
-    scope_objects: tuple[ResolvedScopeObject, ...],
     *,
     validated_only: bool,
     runtime: TarelRuntime | None,
 ) -> ContextResult:
+    """Anchors for metrics the query names and for metrics bound to the packet's objects."""
     from tarel.metrics.retrieval import workspace_metric_anchors_use_case
     from tarel.workspaces.projection import scoped_node_id
 
-    in_scope = tuple((item.graph, item.object_id) for item in scope_objects)
     packet_ids = {item.id for item in result.objects}
     anchors = workspace_metric_anchors_use_case(
-        workspace_name, query, scope_objects=in_scope,
-        bound_objects=(key for key in in_scope if scoped_node_id(*key) in packet_ids),
+        scope, query,
+        bound_objects=(
+            (item.graph, item.object_id) for item in scope.objects
+            if scoped_node_id(item.graph, item.object_id) in packet_ids
+        ),
         validated_only=validated_only, runtime=runtime,
     )
     return with_scoped_metrics(result, anchors)

@@ -479,7 +479,7 @@ The interactive ``tarel bundle`` dialog: three short steps, sensible defaults, o
 
 Text and JSON renderers shared by several command groups.
 
-- **Input:** parameters `anchor: dict[str, object]`, `ensure_ascii: bool`, `graph: GraphDocument`, `output_format: str`, `path: Path | None`, `payload: dict[str, object]`, `payload: object`, `result: CatalogResult`, `result: ProbeResult`, `tasks: tuple[AnnotationTask, ...]`
+- **Input:** parameters `anchor: dict[str, object]`, `ensure_ascii: bool`, `graph: GraphDocument`, `output_format: str`, `path: Path | None`, `payload: dict[str, object]`, `payload: object`, `result: CatalogResult`, `result: ProbeResult`, `rule: object`, `tasks: tuple[AnnotationTask, ...]`
 - **Processing:**
     - `render_annotation_plan`: render annotation plan; returns `None`.
     - `render_catalog`: render catalog; returns `None`.
@@ -487,10 +487,11 @@ Text and JSON renderers shared by several command groups.
     - `render_probe`: render probe; returns `None`.
     - `print_json`: Print ``payload`` as every ``--format json`` command does: indented, keys sorted.
     - `render_compact`: Render a compact lineage or focus projection.
+    - `aggregation_text`: ``SUM, LAST_NON_EMPTY over time (semi_additive) in EUR`` for any aggregation record.
     - `metric_anchor_lines`: A scoped-metric anchor (``tarel.metrics.retrieval``) as plain ``text`` lines.
-- **Output:** returns `list[str]`; prints JSON to stdout; prints to the terminal
+- **Output:** returns `list[str]`, `str`; prints JSON to stdout; prints to the terminal
 - **Uses:** `tarel.annotations.contracts`, `tarel.connectors.contracts`, `tarel.graph.contracts`
-- **Used by:** `tarel.cli.annotation`, `tarel.cli.binding`, `tarel.cli.bundle`, `tarel.cli.concept`, `tarel.cli.connector`, `tarel.cli.context`, `tarel.cli.context_expand`, `tarel.cli.demo`, `tarel.cli.discovery`, `tarel.cli.entity`, `tarel.cli.family`, `tarel.cli.family_proposals`, `tarel.cli.focus`, `tarel.cli.graph`, `tarel.cli.graph_reads`, `tarel.cli.hub`, `tarel.cli.index`, `tarel.cli.knowledge`, `tarel.cli.lineage`, `tarel.cli.lineage_trace`, `tarel.cli.logical_join`, `tarel.cli.metric`, `tarel.cli.model`, `tarel.cli.package`, `tarel.cli.provider`, `tarel.cli.reference_mapping`, `tarel.cli.relationship`, `tarel.cli.retrieval`, `tarel.cli.search`, `tarel.cli.semantic`, `tarel.cli.source`, `tarel.cli.sync`, `tarel.cli.topology`, `tarel.cli.workspace`
+- **Used by:** `tarel.cli._pretty_metrics`, `tarel.cli.annotation`, `tarel.cli.binding`, `tarel.cli.bundle`, `tarel.cli.concept`, `tarel.cli.connector`, `tarel.cli.context`, `tarel.cli.context_expand`, `tarel.cli.demo`, `tarel.cli.discovery`, `tarel.cli.entity`, `tarel.cli.family`, `tarel.cli.family_proposals`, `tarel.cli.focus`, `tarel.cli.graph`, `tarel.cli.graph_reads`, `tarel.cli.hub`, `tarel.cli.index`, `tarel.cli.knowledge`, `tarel.cli.lineage`, `tarel.cli.lineage_trace`, `tarel.cli.logical_join`, `tarel.cli.metric`, `tarel.cli.model`, `tarel.cli.package`, `tarel.cli.provider`, `tarel.cli.reference_mapping`, `tarel.cli.relationship`, `tarel.cli.retrieval`, `tarel.cli.search`, `tarel.cli.semantic`, `tarel.cli.source`, `tarel.cli.sync`, `tarel.cli.topology`, `tarel.cli.workspace`
 
 ### `src/tarel/cli/_pretty.py`
 
@@ -558,9 +559,9 @@ Layout primitives for ``--format pretty``: the human reading mode of the CLI.
 - **Input:** parameters `anchors: tuple[dict[str, object], ...]`, `command: str`, `page: Pretty`, `payload: dict[str, Any]`
 - **Processing:**
     - `render_metric_pretty`: render metric pretty; returns `None`.
-    - `add_metric_anchors`: The scoped-metric section of a search or context page; nothing when there are none.
+    - `add_metric_anchors`: The scoped-metric section of a search or context page; nothing when there are none. Calls `aggregation_text`.
 - **Output:** no return values or effects
-- **Uses:** `tarel.cli._pretty`
+- **Uses:** `tarel.cli._output`, `tarel.cli._pretty`
 - **Used by:** `tarel.cli._pretty_catalog`, `tarel.cli.metric`
 
 ### `src/tarel/cli/_terminal.py`
@@ -1392,7 +1393,7 @@ Context use cases: compile, prefix, describe, compare and assess context packets
     - `compile_context_use_case`: compile context (use case); returns `ContextResult`. Calls `validate_bm25_weight`, `resolve_graph_object_scope`, `selected_annotation_states`, `add_logical_context_hints_use_case`, `project_graph_scope`, `ContextScope` …; uses the graph store.
     - `compile_workspace_context_use_case`: compile workspace context (use case); returns `ContextResult`. Calls `validate_bm25_weight`, `load_workspace_scope`, `selected_annotation_states`, `project_workspace_scope`, `ContextScope`, `add_logical_context_hints_use_case` ….
     - `compile_context_prefix_use_case`: compile context prefix (use case); returns `ContextResult`. Calls `resolve_graph_object_scope`, `selected_annotation_states`, `compile_context_prefix`, `add_logical_context_hints_use_case`, `project_graph_scope`, `ContextScope` …; uses the graph store.
-    - `compile_workspace_context_prefix_use_case`: compile workspace context prefix (use case); returns `ContextResult`. Calls `load_workspace_scope`, `selected_annotation_states`, `project_workspace_scope`, `compile_context_prefix`, `add_logical_context_hints_use_case`, `ContextScope`.
+    - `compile_workspace_context_prefix_use_case`: compile workspace context prefix (use case); returns `ContextResult`. Calls `load_workspace_scope`, `selected_annotation_states`, `project_workspace_scope`, `ContextScope`, `add_logical_context_hints_use_case`, `compile_context_prefix`.
     - `diff_context_packets_use_case`: diff context packets (use case); returns `ContextPacketDiff`. Calls `diff_context_packets`, `load_context_packet`.
     - `context_packet_diff_views_use_case`: Load two packet files once and return their technical and guidance views. Calls `load_context_packet`, `diff_context_packets`, `context_delta`.
     - `describe_context_use_case`: describe context (use case); returns `ContextBrief`. Calls `context_brief`.
@@ -2214,7 +2215,7 @@ Small process locks for cooperating local file writers.
     - `file_lock`: Hold an exclusive OS lock on ``path`` for the ``with`` block, waiting up to ``timeout``.
     - `state_write_lock`: Serialize document publication and package snapshot capture, not generation.
 - **Output:** returns `AbstractContextManager[None]`, `Iterator[None]`
-- **Used by:** `tarel.atomic`, `tarel.graph.store`, `tarel.packages.application`, `tarel.sync.inbox`, `tarel.sync.store`
+- **Used by:** `tarel.atomic`, `tarel.graph.store`, `tarel.metrics.store`, `tarel.packages.application`, `tarel.sync.inbox`, `tarel.sync.store`
 
 ### `src/tarel/focus/__init__.py`
 
@@ -3536,7 +3537,7 @@ Scoped-metric use cases: the only entry points for the CLI, SDK, MCP server and 
 - **Processing:**
     - `pin_metric_use_case`: Describe an existing measure as a scoped metric; nothing is computed or executed. Calls `resolve_scope`, `parse_object_reference`, `resolve_object`, `scope_extent`, `MetricBinding`, `ScopedMetric` …; uses the metric store, workspace store, graph store; raises `MetricFailure`.
     - `unpin_metric_use_case`: unpin metric (use case); returns `MetricChange`. Calls `MetricChange`; uses the metric store.
-    - `review_metric_use_case`: Record one explicit human decision against the revision the reviewer saw. Calls `MetricReview`, `MetricChange`; uses the metric store.
+    - `review_metric_use_case`: Record one explicit human decision against the revision the reviewer saw. Calls `MetricChange`, `MetricReview`; uses the metric store.
     - `list_metrics_use_case`: Metrics of a workspace; a system filter includes the zones of that system. Calls `MetricListing`, `in_scope`; uses the metric store.
     - `show_metric_use_case`: Every metric a term names, with its guardrails; competing scopes are all shown. Calls `match_term`, `MetricResolution`; uses the metric store.
     - `describe_metrics`: Guardrails and effective grain; a metric without its own grain uses the object's. Calls `MetricMatch`, `metric_guardrails`.
@@ -3672,19 +3673,20 @@ Resolve metric scopes against a workspace and metric bindings against a graph.
     - `resolve_field`: The field's exact name on the object; case-insensitive only when that is unique.
 - **Output:** returns `GraphNode`, `MetricScope`, `ScopeExtent | None`, `bool`, `str`, `tuple[GraphNode, ...]`, `tuple[str, str]`
 - **Uses:** `tarel.errors`, `tarel.graph.contracts`, `tarel.metrics.contracts`, `tarel.workspaces.contracts`
-- **Used by:** `tarel.metrics.application`, `tarel.metrics.candidates`, `tarel.metrics.check`
+- **Used by:** `tarel.metrics.application`, `tarel.metrics.candidates`, `tarel.metrics.check`, `tarel.ui.payloads.metrics`
 
 ### `src/tarel/metrics/retrieval.py`
 
 Scoped-metric anchors for workspace search and context packets.
 
-- **Input:** parameters `alternatives: tuple[str, ...]`, `bound_objects: Iterable[tuple[str, str]]`, `metric: ScopedMetric`, `query: str`, `runtime: TarelRuntime | None`, `scope_objects: Iterable[tuple[str, str]]`, `validated_only: bool`, `workspace: str`; loads stored documents
+- **Input:** parameters `alternatives: tuple[str, ...]`, `bound_objects: Iterable[tuple[str, str]]`, `metric: ScopedMetric`, `query: str`, `runtime: TarelRuntime | None`, `scope: ResolvedScope`, `validated_only: bool`; loads stored documents
 - **Processing:**
     - `metric_anchor`: metric anchor; returns `dict[str, object]`. Calls `metric_guardrails`.
-    - `workspace_metric_anchors_use_case`: Anchors for metrics the query names whose measure is in scope, then metrics bound to Calls `metrics_mentioned`; uses the metric store.
-- **Output:** returns `dict[str, object]`, `tuple[dict[str, object], ...]`
-- **Uses:** `tarel.metrics.contracts`, `tarel.metrics.guardrails`, `tarel.metrics.match`, `tarel.runtime`
-- **Used by:** `tarel.context.application`, `tarel.retrieval.search_application`
+    - `workspace_metric_anchors_use_case`: Anchors for metrics the query names whose measure is in ``scope``, then metrics bound to Calls `metrics_mentioned`; uses the metric store.
+    - `scope_filter`: Whether a metric with this declared scope, bound to ``(graph, object_id)``, belongs to a Calls `selected_zone_keys`; uses the workspace store.
+- **Output:** returns `Callable[[MetricScope, tuple[str, str]], bool]`, `dict[str, object]`, `tuple[dict[str, object], ...]`
+- **Uses:** `tarel.metrics.contracts`, `tarel.metrics.guardrails`, `tarel.metrics.match`, `tarel.runtime`, `tarel.workspaces.scope`
+- **Used by:** `tarel.context.application`, `tarel.retrieval.search_application`, `tarel.ui.payloads.metrics`
 
 ### `src/tarel/metrics/store.py`
 
@@ -3694,10 +3696,11 @@ One atomic JSON document of scoped metrics per workspace under ``.tarel/metrics`
 - **Processing:**
     - `FileScopedMetricStore`: class.
     - `FileScopedMetricStore.path`: path; returns `Path`. Raises `MetricFailure`.
+    - `FileScopedMetricStore.write_lock`: Hold across load, revision check and save so concurrent writers cannot lose edits. Calls `file_lock`; raises `MetricFailure`.
     - `FileScopedMetricStore.load`: The stored document, or an empty one: a workspace without metrics is a valid state. Calls `ScopedMetricDocument`; raises `MetricFailure`.
     - `FileScopedMetricStore.save`: save; returns `Path`. Calls `write_atomic`; raises `MetricFailure`.
-- **Output:** returns `Path`, `ScopedMetricDocument`; replaces state files atomically
-- **Uses:** `tarel.atomic`, `tarel.metrics.contracts`
+- **Output:** returns `Iterator[None]`, `Path`, `ScopedMetricDocument`; replaces state files atomically
+- **Uses:** `tarel.atomic`, `tarel.file_lock`, `tarel.metrics.contracts`
 - **Used by:** `tarel.runtime`
 
 ## `tarel`
@@ -5942,7 +5945,7 @@ The browser backend: one session's scope, its bootstrap payload and its API rout
     - `TarelUIBackend.read`: read; returns `Mapping[str, object]`. Calls `browser_metrics`; raises `UIFailure`.
     - `TarelUIBackend.anomaly_enabled`: anomaly enabled; returns `bool`.
 - **Output:** returns `Mapping[str, object]`, `bool`, `dict[str, Any]`
-- **Uses:** `tarel.annotations.application`, `tarel.annotations.contracts`, `tarel.anomaly_history`, `tarel.anomaly_signals`, `tarel.discovery.coverage_application`, `tarel.entity_resolution.application`, `tarel.focus.application`, `tarel.focus.contracts`, `tarel.focus.core`, `tarel.graph.application`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.knowledge.application`, `tarel.knowledge.contracts`, `tarel.knowledge.core`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.revision`, `tarel.object_families.application`, `tarel.providers.config`, `tarel.reference_mapping.application`, `tarel.retrieval.application`, `tarel.retrieval.catalog`, `tarel.retrieval.contracts`, `tarel.retrieval.settings`, `tarel.runtime`, `tarel.semantics.application`, `tarel.topology.application`, `tarel.ui._parse`, `tarel.ui.architecture_store`, `tarel.ui.contracts`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.focus`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.lineage`, `tarel.ui.payloads.lineage_flows`, `tarel.ui.payloads.metrics`, `tarel.ui.query_tools`, `tarel.workspaces.application`, `tarel.workspaces.contracts`
+- **Uses:** `tarel.annotations.application`, `tarel.annotations.contracts`, `tarel.anomaly_history`, `tarel.anomaly_signals`, `tarel.discovery.coverage_application`, `tarel.entity_resolution.application`, `tarel.focus.application`, `tarel.focus.contracts`, `tarel.focus.core`, `tarel.graph.application`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.knowledge.application`, `tarel.knowledge.contracts`, `tarel.knowledge.core`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.revision`, `tarel.object_families.application`, `tarel.providers.config`, `tarel.reference_mapping.application`, `tarel.retrieval.application`, `tarel.retrieval.catalog`, `tarel.retrieval.contracts`, `tarel.retrieval.settings`, `tarel.runtime`, `tarel.semantics.application`, `tarel.topology.application`, `tarel.ui._parse`, `tarel.ui.architecture_store`, `tarel.ui.contracts`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.focus`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.lineage`, `tarel.ui.payloads.lineage_flows`, `tarel.ui.payloads.metrics`, `tarel.ui.query_tools`, `tarel.workspaces.application`, `tarel.workspaces.contracts`, `tarel.workspaces.scope`
 - **Used by:** `tarel.ui.server`
 
 ### `src/tarel/ui/contracts.py`
@@ -6113,13 +6116,13 @@ Logical layer: derived relations and reference mappings drawn over physical obje
 
 Scoped metrics for the browser: one read payload and the two edit requests.
 
-- **Input:** parameters `editable: bool`, `payload: dict[str, Any]`, `runtime: TarelRuntime | None`, `workspace: str | None`, `workspace: str`
+- **Input:** parameters `editable: bool`, `payload: dict[str, Any]`, `runtime: TarelRuntime | None`, `scope: ResolvedScope | None`, `scope: ResolvedScope`
 - **Processing:**
-    - `browser_metrics`: Every metric of the session's workspace with guardrails; the browser matches objects by Calls `list_metrics_use_case`, `describe_metrics`.
-    - `pin_browser_metric`: A human pin from the quick-pin drawer; it starts as a draft like ``metric pin``. Calls `require_string`, `pin_metric_use_case`, `string_list`, `optional_string`, `load_graph_use_case`; raises `UIFailure`.
-    - `unpin_browser_metric`: unpin browser metric; returns `dict[str, object]`. Calls `unpin_metric_use_case`, `require_string`; raises `UIFailure`.
+    - `browser_metrics`: The metrics the session's scope admits, with guardrails. The browser matches objects by Calls `list_metrics_use_case`, `scope_filter`, `describe_metrics`.
+    - `pin_browser_metric`: A human pin from the quick-pin drawer; it starts as a draft like ``metric pin``. The Calls `require_string`, `resolve_scope`, `pin_metric_use_case`, `optional_string`, `load_workspace_use_case`, `scope_filter` …; raises `UIFailure`.
+    - `unpin_browser_metric`: unpin browser metric; returns `dict[str, object]`. Calls `require_string`, `scope_filter`, `unpin_metric_use_case`, `list_metrics_use_case`; raises `UIFailure`.
 - **Output:** returns `dict[str, object]`
-- **Uses:** `tarel.graph.application`, `tarel.metric_semantics`, `tarel.metrics.application`, `tarel.metrics.contracts`, `tarel.runtime`, `tarel.ui._parse`, `tarel.ui.contracts`
+- **Uses:** `tarel.graph.application`, `tarel.metric_semantics`, `tarel.metrics.application`, `tarel.metrics.contracts`, `tarel.metrics.resolve`, `tarel.metrics.retrieval`, `tarel.runtime`, `tarel.ui._parse`, `tarel.ui.contracts`, `tarel.workspaces.application`, `tarel.workspaces.scope`
 - **Used by:** `tarel.ui.backend`
 
 ### `src/tarel/ui/payloads/signals.py`
@@ -6198,7 +6201,7 @@ Workspace use cases: systems, areas, zones, cross-graph relationships and scopes
     - `show_workspace_zone_use_case`: show workspace zone (use case); returns `ResolvedZone`. Calls `require_system`, `resolve_zone`; uses the graph store, workspace store.
 - **Output:** returns `ResolvedScope`, `ResolvedZone`, `WorkspaceChangeResult`, `WorkspaceDocument`, `WorkspaceRelationshipChangeResult`, `dict[str, object]`, `tuple[WorkspaceDocument, dict[str, GraphDocument], ResolvedScope]`, `tuple[str, ...]`; saves documents to a store
 - **Uses:** `tarel.focus.application`, `tarel.graph.contracts`, `tarel.graph.store`, `tarel.runtime`, `tarel.workspaces.contracts`, `tarel.workspaces.core`, `tarel.workspaces.overview`, `tarel.workspaces.scope`
-- **Used by:** `tarel.annotations.application`, `tarel.cli.workspace`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.expansion.application`, `tarel.lineage.trace_application`, `tarel.retrieval.application`, `tarel.retrieval.search_application`, `tarel.sdk._scope`, `tarel.sdk.view`, `tarel.sdk.workspace`, `tarel.ui.backend`, `tarel.ui.query_tools`
+- **Used by:** `tarel.annotations.application`, `tarel.cli.workspace`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.expansion.application`, `tarel.lineage.trace_application`, `tarel.retrieval.application`, `tarel.retrieval.search_application`, `tarel.sdk._scope`, `tarel.sdk.view`, `tarel.sdk.workspace`, `tarel.ui.backend`, `tarel.ui.payloads.metrics`, `tarel.ui.query_tools`
 
 ### `src/tarel/workspaces/contracts.py`
 
@@ -6323,7 +6326,7 @@ Pure aggregation of per-graph retrieval results for one workspace scope.
 
 Resolve deterministic object scopes across workspace graphs.
 
-- **Input:** parameters `allowed_by_graph: Mapping[str, frozenset[str]]`, `excluded: tuple[str, ...]`, `graphs: Mapping[str, GraphDocument]`, `scope: ResolvedScope`, `selection: ScopeSelection | None`, `warnings: tuple[str, ...]`, `workspace: WorkspaceDocument`
+- **Input:** parameters `allowed_by_graph: Mapping[str, frozenset[str]]`, `excluded: tuple[str, ...]`, `graphs: Mapping[str, GraphDocument]`, `scope: ResolvedScope`, `selection: ScopeSelection | None`, `selection: ScopeSelection`, `warnings: tuple[str, ...]`, `workspace: WorkspaceDocument`
 - **Processing:**
     - `ScopeSelection`: record with fields systems, graphs, areas, schemas, zones, focuses, objects.
     - `ScopeSelection.to_dict`: to dict; returns `dict[str, list[str]]`.
@@ -6334,9 +6337,10 @@ Resolve deterministic object scopes across workspace graphs.
     - `resolve_scope`: Resolve one workspace selection without querying or mutating its graphs. Calls `validate_system_references`; raises `WorkspaceFailure`.
     - `intersect_scope_objects`: Apply one explicit object boundary without treating an empty set as unrestricted.
     - `exclude_scope_graphs`: Drop whole graphs from a scope; the hash then describes the narrower boundary.
-- **Output:** returns `ResolvedScope`, `dict[str, list[str]]`, `dict[str, object]`
+    - `selected_zone_keys`: The ``(system, zone)`` pairs a selection names; empty when it names no zone.
+- **Output:** returns `ResolvedScope`, `dict[str, list[str]]`, `dict[str, object]`, `frozenset[tuple[str, str]]`
 - **Uses:** `tarel.graph.contracts`, `tarel.workspaces.contracts`, `tarel.workspaces.core`
-- **Used by:** `tarel.cli.workspace`, `tarel.context.application`, `tarel.retrieval.search_application`, `tarel.sdk`, `tarel.sdk._scope`, `tarel.sdk.context`, `tarel.sdk.grounding`, `tarel.sdk.lineage`, `tarel.sdk.search`, `tarel.sdk.view`, `tarel.sdk.workspace`, `tarel.ui.payloads.families`, `tarel.ui.payloads.graph`, `tarel.workspaces`, `tarel.workspaces.application`, `tarel.workspaces.projection`, `tarel.workspaces.retrieval`
+- **Used by:** `tarel.cli.workspace`, `tarel.context.application`, `tarel.metrics.retrieval`, `tarel.retrieval.search_application`, `tarel.sdk`, `tarel.sdk._scope`, `tarel.sdk.context`, `tarel.sdk.grounding`, `tarel.sdk.lineage`, `tarel.sdk.search`, `tarel.sdk.view`, `tarel.sdk.workspace`, `tarel.ui.backend`, `tarel.ui.payloads.families`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.metrics`, `tarel.workspaces`, `tarel.workspaces.application`, `tarel.workspaces.projection`, `tarel.workspaces.retrieval`
 
 ### `src/tarel/workspaces/store.py`
 

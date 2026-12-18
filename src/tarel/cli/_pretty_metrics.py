@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from tarel.cli._output import aggregation_text
 from tarel.cli._pretty import Pretty
 
 
@@ -29,6 +30,8 @@ def add_metric_anchors(page: Pretty, anchors: tuple[dict[str, object], ...]) -> 
         tags = f"{anchor['scope']} · {anchor['authority']} · {anchor['state']}"
         page.add(f"    {page.style.bold(str(anchor['name']))}  {page.style.dim(tags)}")
         page.add(f"      {page.style.dim('measure:')} {anchor['measure']}")
+        aggregation = aggregation_text(anchor.get("aggregation"))
+        page.add(f"      {page.style.dim('aggregation:')} {aggregation}")
         alternatives = anchor.get("alternatives")
         if isinstance(alternatives, list) and alternatives:
             note = f"also defined as {', '.join(str(item) for item in alternatives)}"

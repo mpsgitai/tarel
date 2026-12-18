@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from metrics_fixture import GRAPH, pin_revenue, shop_graph, shop_runtime
 
@@ -97,6 +99,18 @@ class ContractTests(TestCase):
             _metric(aggregation=AggregationRule("SUM", "semi_additive", "LAST_NON_EMPTY"))
         with self.assertRaises(MetricFailure):
             _metric(aggregation=AggregationRule("WEIGHTED_AVG", "non_additive"))
+        with self.assertRaises(MetricFailure) as raised:
+            _metric(aggregation=AggregationRule(
+                "SUM", "semi_additive", "WEIGHTED_AVG"
+            ), binding=replace(_metric().binding, time_field="order_date"))
+        self.assertIn("weight", str(raised.exception))
+        weighted = _metric(
+            aggregation=AggregationRule("SUM", "semi_additive", "WEIGHTED_AVG"),
+            binding=replace(_metric().binding, time_field="order_date", weight_field="qty"),
+        )
+        self.assertIn(
+            "Weighted average over time: weight net_amount by qty.", metric_guardrails(weighted)
+        )
 
     def test_review_invariants(self) -> None:
         approve = MetricReview("approve", "Matches the finance mart.")
@@ -241,6 +255,41 @@ class UseCaseTests(TestCase):
             pin_web(replace=True, revision="0" * 64)
         self.assertEqual(raised.exception.code, "stale_metrics")
         pin_web(replace=True)
+
+    def test_concurrent_writers_with_one_revision_cannot_both_win(self) -> None:
+        revision = list_metrics_use_case("shop", runtime=self.runtime).revision
+        outcomes: list[str] = []
+
+        def pin(name: str, ref: str, field: str) -> None:
+            try:
+                pin_metric_use_case(
+                    "shop", name=name, object_ref=f"{GRAPH}:{ref}", fields=(field,),
+                    default_aggregation="SUM", additivity="additive",
+                    expected_revision=revision, runtime=self.runtime,
+                )
+                outcomes.append("saved")
+            except MetricFailure as exc:
+                outcomes.append(exc.code)
+
+        threads = [
+            threading.Thread(target=pin, args=("Net", "mart.fact_order_lines", "net_amount")),
+            threading.Thread(target=pin, args=("Web", "mart.fact_web_orders", "order_value")),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        self.assertEqual(sorted(outcomes), ["saved", "stale_metrics"])
+        self.assertEqual(len(list_metrics_use_case("shop", runtime=self.runtime).metrics), 1)
+
+    def test_a_held_lock_reports_metrics_busy(self) -> None:
+        with (
+            patch("tarel.metrics.store.file_lock", side_effect=TimeoutError),
+            self.assertRaises(MetricFailure) as raised,
+        ):
+            pin_revenue(self.runtime)
+        self.assertEqual(raised.exception.code, "metrics_busy")
+        self.assertTrue(raised.exception.retryable)
 
     def test_show_lists_competing_scopes_with_grain(self) -> None:
         pin_revenue(self.runtime)

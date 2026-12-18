@@ -127,18 +127,19 @@ def pin_metric_use_case(
         provenance=provenance,
     )
     store = active.metric_store()
-    document = store.load(workspace)
-    _require_revision(document, expected_revision)
-    if document.get(identifier) is not None and not replace_existing:
-        raise MetricFailure(
-            "metric_exists",
-            f"Metric already exists: {identifier}",
-            hint="Pass --replace to describe it again, or --id for a separate metric.",
-            retryable=True,
-        )
-    others = tuple(item for item in document.metrics if item.id != identifier)
-    updated = replace(document, metrics=(*others, metric))
-    store.save(updated)
+    with store.write_lock(workspace):
+        document = store.load(workspace)
+        _require_revision(document, expected_revision)
+        if document.get(identifier) is not None and not replace_existing:
+            raise MetricFailure(
+                "metric_exists",
+                f"Metric already exists: {identifier}",
+                hint="Pass --replace to describe it again, or --id for a separate metric.",
+                retryable=True,
+            )
+        others = tuple(item for item in document.metrics if item.id != identifier)
+        updated = replace(document, metrics=(*others, metric))
+        store.save(updated)
     return MetricChange(workspace=workspace, revision=updated.revision, metric=metric)
 
 
@@ -150,13 +151,14 @@ def unpin_metric_use_case(
     runtime: TarelRuntime | None = None,
 ) -> MetricChange:
     store = resolve_runtime(runtime).metric_store()
-    document = store.load(workspace)
-    _require_revision(document, expected_revision)
-    _require_metric(document, metric_id)
-    updated = replace(
-        document, metrics=tuple(item for item in document.metrics if item.id != metric_id)
-    )
-    store.save(updated)
+    with store.write_lock(workspace):
+        document = store.load(workspace)
+        _require_revision(document, expected_revision)
+        _require_metric(document, metric_id)
+        updated = replace(
+            document, metrics=tuple(item for item in document.metrics if item.id != metric_id)
+        )
+        store.save(updated)
     return MetricChange(workspace=workspace, revision=updated.revision, removed=metric_id)
 
 
@@ -171,19 +173,20 @@ def review_metric_use_case(
 ) -> MetricChange:
     """Record one explicit human decision against the revision the reviewer saw."""
     store = resolve_runtime(runtime).metric_store()
-    document = store.load(workspace)
-    if expected_revision != document.revision:
-        raise _stale(document)
-    metric = _require_metric(document, metric_id)
-    review = MetricReview(decision=decision, reason=reason)
-    reviewed = replace(
-        metric, review=review, state="validated" if decision == "approve" else "rejected"
-    )
-    updated = replace(
-        document,
-        metrics=tuple(reviewed if item.id == metric_id else item for item in document.metrics),
-    )
-    store.save(updated)
+    with store.write_lock(workspace):
+        document = store.load(workspace)
+        if expected_revision != document.revision:
+            raise _stale(document)
+        metric = _require_metric(document, metric_id)
+        review = MetricReview(decision=decision, reason=reason)
+        reviewed = replace(
+            metric, review=review, state="validated" if decision == "approve" else "rejected"
+        )
+        updated = replace(
+            document,
+            metrics=tuple(reviewed if item.id == metric_id else item for item in document.metrics),
+        )
+        store.save(updated)
     return MetricChange(workspace=workspace, revision=updated.revision, metric=reviewed)
 
 

@@ -6,7 +6,7 @@ import argparse
 from typing import Any
 
 from tarel.cli._args import add_format_argument
-from tarel.cli._output import print_json
+from tarel.cli._output import aggregation_text, print_json
 from tarel.metric_semantics import ADDITIVITY, AGGREGATIONS
 from tarel.metrics.application import (
     check_metrics_use_case,
@@ -51,7 +51,9 @@ def register(subcommands: argparse._SubParsersAction[argparse.ArgumentParser]) -
     pin.add_argument("--time-agg", choices=AGGREGATIONS, help="Aggregation across time.")
     pin.add_argument("--time-field", help="Snapshot or date field (required for semi_additive).")
     pin.add_argument("--currency-field", help="Field that holds the currency of the amount.")
-    pin.add_argument("--weight-field", help="Weight field (required for WEIGHTED_AVG).")
+    pin.add_argument(
+        "--weight-field", help="Weight field (required when either aggregation is WEIGHTED_AVG)."
+    )
     pin.add_argument("--unit", help="Unit such as EUR, %%, FTE or units.")
     pin.add_argument("--ratio-hint", help="How the source computes a ratio; text only, not run.")
     pin.add_argument("--sign-convention", help="How signs are stored, e.g. credits positive.")
@@ -259,13 +261,8 @@ def _render_text(command: str, payload: dict[str, Any]) -> None:
 
 def _print_match(item: dict[str, Any]) -> None:
     metric = item["metric"]
-    rule = metric["aggregation"]
     print("\t".join(_metric_cells(metric)))
-    aggregation = rule["default_aggregation"]
-    if rule["time_aggregation"]:
-        aggregation += f", {rule['time_aggregation']} over time"
-    unit = f" in {rule['unit']}" if rule["unit"] else ""
-    print(f"  aggregation: {aggregation} ({rule['additivity']}){unit}")
+    print(f"  aggregation: {aggregation_text(metric['aggregation'])}")
     if item["effective_grain"]:
         print(f"  grain: {item['effective_grain']} (from {item['grain_source']})")
     if metric["description"]:

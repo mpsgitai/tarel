@@ -11,11 +11,19 @@ from unittest import TestCase
 from metrics_fixture import GRAPH, pin_revenue, shop_runtime
 
 from tarel.cli import main
-from tarel.context.application import compile_workspace_context_use_case
+from tarel.context.application import (
+    compile_workspace_context_prefix_use_case,
+    compile_workspace_context_use_case,
+)
 from tarel.context.compiler import ContextFailure
 from tarel.mcp import McpServerConfig, TarelMcpDispatcher
-from tarel.metrics.application import list_metrics_use_case, review_metric_use_case
+from tarel.metrics.application import (
+    list_metrics_use_case,
+    pin_metric_use_case,
+    review_metric_use_case,
+)
 from tarel.retrieval.search_application import search_workspace_use_case
+from tarel.workspaces.application import define_workspace_zone_use_case
 
 
 class MetricRetrievalTests(TestCase):
@@ -75,6 +83,38 @@ class MetricRetrievalTests(TestCase):
         zone_only = self._search("revenue", zones=("ecommerce",))["scoped_metrics"]
         self.assertEqual([item["id"] for item in zone_only], ["retail.ecommerce.revenue"])
 
+    def test_zone_selection_hides_definitions_from_other_zones_on_shared_objects(self) -> None:
+        pin_revenue(self.runtime)
+        define_workspace_zone_use_case(
+            "shop", "retail", "ecommerce",
+            object_references=(f"{GRAPH}:mart.fact_web_orders", f"{GRAPH}:mart.fact_order_lines"),
+            runtime=self.runtime,
+        )
+        anchors = self._search("revenue", zones=("ecommerce",))["scoped_metrics"]
+        self.assertEqual([item["id"] for item in anchors], ["retail.ecommerce.revenue"])
+        stable = self._context("revenue", zones=("ecommerce",))["stable"]
+        self.assertEqual(
+            [item["id"] for item in stable["scoped_metrics"]],  # type: ignore[index]
+            ["retail.ecommerce.revenue"],
+        )
+
+    def test_compact_budget_drops_metric_guardrails_with_descriptions(self) -> None:
+        pin_metric_use_case(
+            "shop", name="Revenue", object_ref=f"{GRAPH}:mart.fact_order_lines",
+            fields=("net_amount",), default_aggregation="SUM", additivity="additive",
+            caveats=tuple(f"Caveat {index}: " + "long explanation " * 12 for index in range(32)),
+            runtime=self.runtime,
+        )
+        result = search_workspace_use_case("shop", "revenue", runtime=self.runtime)
+        self.assertIn("guardrails", result.to_compact_dict()["scoped_metrics"][0])
+        compact = result.to_compact_dict(budget_tokens=1000)
+        self.assertIn("descriptions", compact["budget"]["dropped"])
+        self.assertLessEqual(compact["budget"]["estimated"], 1000)
+        anchors = compact["scoped_metrics"]
+        self.assertEqual([item["id"] for item in anchors], ["revenue"])
+        self.assertNotIn("guardrails", anchors[0])
+        self.assertGreater(anchors[0]["guardrails_omitted"], 30)
+
     def test_validated_only_hides_drafts(self) -> None:
         pin_revenue(self.runtime)
         anchors = self._search("revenue", validated_only=True)["scoped_metrics"]
@@ -98,6 +138,15 @@ class MetricRetrievalTests(TestCase):
         self.assertIn("use LAST_NON_EMPTY across time", anchors[0]["guardrails"][0])
         budgets = packet["dynamic"]["budgets"]  # type: ignore[index]
         self.assertLessEqual(budgets["context_characters"], budgets["max_characters"])
+
+    def test_workspace_prefix_and_bootstrap_carry_anchors(self) -> None:
+        pin_revenue(self.runtime)
+        prefix = compile_workspace_context_prefix_use_case("shop", runtime=self.runtime).to_dict()
+        anchors = prefix["stable"]["scoped_metrics"]  # type: ignore[index]
+        stock = next(
+            item for item in anchors if item["id"] == "retail.finance.ending_inventory_value"
+        )
+        self.assertIn("use LAST_NON_EMPTY across time", stock["guardrails"][0])
 
     def test_anchors_that_do_not_fit_are_reported(self) -> None:
         pin_revenue(self.runtime)

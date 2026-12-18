@@ -288,9 +288,7 @@ def search_workspace_use_case(
     from tarel.metrics.retrieval import workspace_metric_anchors_use_case
 
     anchors = workspace_metric_anchors_use_case(
-        workspace_name, query,
-        scope_objects=((item.graph, item.object_id) for item in scope.objects),
-        validated_only=validated_only, runtime=runtime,
+        scope, query, validated_only=validated_only, runtime=runtime,
     )
     return replace(ranked, scoped_metrics=anchors) if anchors else ranked
 

@@ -196,7 +196,7 @@ function syncMetricDrawer(form) {
   const aggregation = form.elements.default_aggregation.value;
   const visible = {
     semi: additivity === "semi_additive",
-    weight: aggregation === "WEIGHTED_AVG",
+    weight: aggregation === "WEIGHTED_AVG" || (additivity === "semi_additive" && form.elements.time_aggregation.value === "WEIGHTED_AVG"),
     ratio: additivity === "non_additive" || aggregation === "RATIO",
   };
   form.querySelectorAll("[data-metric-when]").forEach(label => {
@@ -278,6 +278,7 @@ function bindMetricInspectorEvents() {
     syncMetricDrawer(form);
     form.elements.additivity.addEventListener("change", () => syncMetricDrawer(form));
     form.elements.default_aggregation.addEventListener("change", () => syncMetricDrawer(form));
+    form.elements.time_aggregation.addEventListener("change", () => syncMetricDrawer(form));
     form.addEventListener("submit", submitMetricPin);
     form.querySelector("[data-metric-pin-cancel]").addEventListener("click", () => { metricState.drawer = null; renderInspector(); });
   }

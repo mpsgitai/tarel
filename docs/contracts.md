@@ -4476,6 +4476,9 @@ definitions side by side and make the choice visible to people and agents instea
 Each workspace has one document at `.tarel/metrics/<workspace>.json`, written atomically. Its
 `revision` is a SHA-256 over the contract version, workspace and sorted metrics; every write
 use case accepts the revision the caller saw and fails with `stale_metrics` when it moved.
+Writers hold a lock file (`.tarel/metrics/.<workspace>.lock`) across load, revision check and
+save, so two writers that saw the same revision cannot both succeed; a lock that stays held
+fails with the retryable `metrics_busy`.
 
 | Scope | CLI | Meaning |
 | --- | --- | --- |
@@ -4511,7 +4514,7 @@ surface as `invalid_metric`).
 
 The binding names the graph, the object's node ID and label, the measure `fields` and optional
 `time_field`, `currency_field` and `weight_field`, all by field name. A semi-additive metric
-must name its time field and `WEIGHTED_AVG` its weight field. The binding also stores
+must name its time field, and a `WEIGHTED_AVG` default or time aggregation its weight field. The binding also stores
 `object_schema_hash`, a hash of the bound object's field names, types and nullability. Because a
 graph revision covers the whole graph, an unrelated rebuild never invalidates a metric.
 
@@ -4545,6 +4548,13 @@ aggregation rule, grain and deterministic guardrail sentences, plus the IDs of a
 definitions of the same concept. `validated_only` / reviewed-only requests show only validated
 metrics.
 
+A metric anchors only when its own scope fits the request: workspace metrics always do, system
+metrics when no systems or their system were requested, and zone metrics when no zones or their
+zone were requested. A measure that sits in two zones therefore shows only the definition of the
+zone the caller asked for. The workspace context prefix (and the bootstrap built from it)
+anchors the metrics bound to its objects. Under a compact search token budget, the level that
+drops descriptions also drops anchor guardrails and records `guardrails_omitted: N`.
+
 Context reserves room for named anchors before objects fill `max_characters`. Anchors that
 still do not fit are dropped from the end and reported as a retrieval warning such as
 `2 scoped metric anchor(s) omitted by max_characters.`; a budget too small even for that
@@ -4555,7 +4565,9 @@ warning fails with `context_character_budget_too_small`. At most 12 anchors are 
 `tarel ui --workspace NAME` reads `GET /api/metrics`; the bootstrap payload is unchanged and the
 browser shows nothing while the workspace has no metrics. With `--edit`, `POST /api/metrics/pin`
 (a draft pin of one field) and `POST /api/metrics/unpin` call the same use cases; read-only
-sessions answer `403 read_only`. The read-only MCP tool `tarel_metrics` offers `list`, `show`,
+sessions answer `403 read_only`. The browser session's scope (`--system`, `--zone`, …) applies
+the same admission rule: metrics outside it are not listed, and pins or unpins outside it fail
+with `403 metric_outside_scope`. The read-only MCP tool `tarel_metrics` offers `list`, `show`,
 `check` and `candidates` with the CLI's JSON payloads.
 
 ### Deliberately deferred

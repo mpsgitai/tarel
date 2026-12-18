@@ -29,6 +29,10 @@ def metric_guardrails(metric: ScopedMetric) -> tuple[str, ...]:
         lines.append(f"Calculation hint: {rule.ratio_hint}.")
     if rule.default_aggregation == "WEIGHTED_AVG":
         lines.append(f"Weighted average: weight {measure} by {binding.weight_field}.")
+    elif rule.time_aggregation == "WEIGHTED_AVG":
+        lines.append(
+            f"Weighted average over time: weight {measure} by {binding.weight_field}."
+        )
     if binding.currency_field:
         lines.append(
             f"Group or filter by {binding.currency_field} before aggregating {measure}; "
