@@ -63,6 +63,7 @@ READ_ONLY_TOOL_NAMES: tuple[str, ...] = (
     "tarel_lineage_trace",
     "tarel_focus",
     "tarel_metrics",
+    "tarel_observe",
 )
 WRITE_TOOL_NAMES: tuple[str, ...] = ("tarel_annotate_draft",)
 
@@ -1009,6 +1010,42 @@ class TarelMcpDispatcher:
             {"action": action, "workspace": workspace, "term": term, "system": system,
              "zone": zone, "limit": limit},
             lambda args: metrics_payload(
+                self._client, args, default_workspace=self.config.workspace
+            ),
+        )
+
+    # ------------------------------------------------------------------
+    # Tool 7c: tarel_observe (read-only over stored sketches/signals)
+    # ------------------------------------------------------------------
+    def observe(
+        self,
+        action: str = "digest",
+        *,
+        graph: str | None = None,
+        graphs: Sequence[str] | None = None,
+        workspace: str | None = None,
+        systems: Sequence[str] | None = None,
+        areas: Sequence[str] | None = None,
+        zones: Sequence[str] | None = None,
+        as_of: str | None = None,
+        include_notable: bool = False,
+    ) -> dict[str, Any]:
+        from tarel.mcp.observe_tool import observe_payload
+
+        return self._execute(
+            "tarel_observe",
+            {
+                "action": action,
+                "areas": list(areas) if areas is not None else None,
+                "as_of": as_of,
+                "graph": graph,
+                "graphs": list(graphs) if graphs is not None else None,
+                "include_notable": include_notable,
+                "systems": list(systems) if systems is not None else None,
+                "workspace": workspace,
+                "zones": list(zones) if zones is not None else None,
+            },
+            lambda args: observe_payload(
                 self._client, args, default_workspace=self.config.workspace
             ),
         )

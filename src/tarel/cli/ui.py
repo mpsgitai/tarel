@@ -58,8 +58,10 @@ def register(subcommands: Subcommands) -> None:
     )
     ui.add_argument(
         "--anomaly",
+        "--observe",
+        dest="anomaly",
         action="store_true",
-        help="Load opt-in anomaly signals from .tarel/anomaly/ into the browser.",
+        help="Load opt-in observation & anomaly signals from .tarel/anomaly/ into the browser.",
     )
     ui.add_argument(
         "--anomaly-dir",

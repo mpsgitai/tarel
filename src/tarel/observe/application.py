@@ -275,7 +275,14 @@ def observe_run_use_case(
                                     is_estimate=snap_est,
                                 )
                                 g_entries.append(entry)
-                                g_state_updates.append((p.object_id, token, last_mod, entry))
+                                g_state_updates.append(
+                                    (
+                                        p.object_id,
+                                        token if entry.status == "observed" else None,
+                                        last_mod,
+                                        entry,
+                                    )
+                                )
                                 continue
 
                             # Change-gate check
@@ -310,7 +317,7 @@ def observe_run_use_case(
                                     is_estimate=snap_est,
                                 )
                                 g_entries.append(entry)
-                                g_state_updates.append((p.object_id, token, last_mod, entry))
+                                g_state_updates.append((p.object_id, None, last_mod, entry))
                                 continue
 
                             # Stage 2 bounded window sketch
@@ -379,12 +386,19 @@ def observe_run_use_case(
                                     )
                                 status = p.coverage_status
                                 reason = p.coverage_reason
+                                eff_depth: str | None = None
+                                eff_level: str | None = None
                                 if win_res.note:
                                     status = "degraded"
                                     reason = win_res.note
+                                    if not win_res.points:
+                                        eff_depth = "L0"
+                                        eff_level = "pulse"
                                 entry = _entry_from_plan(
                                     p,
                                     status=status,
+                                    depth=eff_depth,
+                                    effective=eff_level,
                                     reason=reason,
                                     origin=win_res.origin,
                                     is_estimate=win_res.is_estimate,
@@ -400,7 +414,14 @@ def observe_run_use_case(
                                     reason="query_failed",
                                 )
                             g_entries.append(entry)
-                            g_state_updates.append((p.object_id, token, last_mod, entry))
+                            g_state_updates.append(
+                                (
+                                    p.object_id,
+                                    token if entry.status == "observed" else None,
+                                    last_mod,
+                                    entry,
+                                )
+                            )
 
         g_cost = RunCostSummary(
             duration_ms=(time.perf_counter() - graph_started) * 1000.0,
@@ -837,7 +858,7 @@ def _run_stage3_conservation(
     rt: TarelRuntime,
     store: Any,
     scoped_graphs: Sequence[_ScopedGraph],
-    all_entries: Sequence[CoverageEntry],
+    all_entries: list[CoverageEntry],
     edges: Sequence[tuple[str, str]],
     run_id: str,
     observed_at: str,
@@ -946,7 +967,35 @@ def _run_stage3_conservation(
 
     if outcomes_rows:
         store.record_conservation_outcomes(outcomes_rows, observed_at=observed_at)
-    for gname, g_obs in obs_by_graph.items():
+    # Upgrade depth to L3 for downstream objects that completed Stage 3 conservation checks
+    l3_completed_ids = {row[1] for row in outcomes_rows}
+    l3_state_updates_by_graph: dict[
+        str, list[tuple[str, str | None, str | None, CoverageEntry]]
+    ] = {}
+    if l3_completed_ids:
+        for idx, ent in enumerate(all_entries):
+            if ent.object_id not in l3_completed_ids:
+                continue
+            promoted_status = (
+                "observed"
+                if ent.status == "degraded" and ent.reason == "no_time_axis"
+                else ent.status
+            )
+            promoted_reason = (
+                None if ent.status == "degraded" and ent.reason == "no_time_axis" else ent.reason
+            )
+            upgraded = replace(
+                ent,
+                depth="L3",
+                effective_level="deep",
+                status=promoted_status,
+                reason=promoted_reason,
+            )
+            all_entries[idx] = upgraded
+            l3_state_updates_by_graph.setdefault(ent.graph, []).append(
+                (ent.object_id, None, None, upgraded)
+            )
+    for gname in sorted(set(obs_by_graph) | set(l3_state_updates_by_graph)):
         sg = next(item for item in scoped_graphs if item.name == gname)
         total_written += store.record_run(
             run_id=f"{run_id}_{gname}_conserve",
@@ -954,8 +1003,8 @@ def _run_stage3_conservation(
             graph_name=gname,
             graph_revision=sg.revision,
             physical_revision=sg.physical_revision,
-            observations=g_obs,
-            state_updates=(),
+            observations=obs_by_graph.get(gname, ()),
+            state_updates=l3_state_updates_by_graph.get(gname, ()),
             cost=RunCostSummary(0.0, 0, 0, 0, total_checks, 0),
         )
     return total_written, total_checks

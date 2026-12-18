@@ -242,6 +242,15 @@ class ObserveUniversalTests(unittest.TestCase):
             self.assertEqual(by_label["files.small.csv"].reason, "budget_capped")
             self.assertEqual(run.cost.bytes_scanned, 0)
 
+            # Run 2 must NOT falsely promote previously degraded files via the change-gate
+            run2 = client.observe.run(graphs=("fb",), as_of="2026-12-19")
+            by_label2 = {e.label: e for e in run2.entries}
+            self.assertEqual(by_label2["files.large.csv"].status, "degraded")
+            self.assertEqual(by_label2["files.large.csv"].reason, "file_too_large_for_stream")
+            self.assertEqual(by_label2["files.small.csv"].status, "degraded")
+            self.assertEqual(by_label2["files.small.csv"].reason, "budget_capped")
+            self.assertEqual(run2.cost.bytes_scanned, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

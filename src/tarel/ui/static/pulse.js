@@ -215,10 +215,20 @@
 
   function visibleObjects() {
     const query = state.query.trim().toLowerCase();
-    const rank = item => (item.state === "anomalous" ? 0 : item.state === "empty" ? 1 : 2);
+    const rank = item => (
+      item.state === "anomalous" ? 0
+        : item.state === "blind" ? 1
+        : item.coverage_status === "degraded" ? 2
+        : item.state === "empty" ? 3
+        : 4
+    );
     return state.overview.objects
-      .filter(item => state.filter === "all" || item.state === state.filter)
-      .filter(item => !query || `${item.label} ${item.graph} ${item.object_id}`.toLowerCase().includes(query))
+      .filter(item => {
+        if (state.filter === "all") return true;
+        if (state.filter === "degraded") return item.coverage_status === "degraded";
+        return item.state === state.filter;
+      })
+      .filter(item => !query || `${item.label} ${item.graph} ${item.object_id} ${item.coverage_reason || ""}`.toLowerCase().includes(query))
       .sort((a, b) => {
         if (state.sort === "name") return String(a.label).localeCompare(String(b.label));
         if (state.sort === "volume") return (lastValue(b) ?? -1) - (lastValue(a) ?? -1);
@@ -229,16 +239,47 @@
       });
   }
 
+  function renderCoverageLedger(cov) {
+    const box = $("#pl-coverage");
+    if (!box) return;
+    if (!cov || typeof cov !== "object") {
+      box.hidden = true;
+      box.replaceChildren();
+      return;
+    }
+    const fmtMap = m => Object.entries(m || {}).map(([k, v]) => `${k}: ${v}`).join(" · ") || "none";
+    box.hidden = false;
+    box.replaceChildren(
+      el("div", {class: "pl-cov-head"},
+        el("strong", {text: `Coverage Ledger (${cov.total} objects)`}),
+        el("span", {class: "pl-cov-pct", text: `${cov.observed_pct ?? 0}% observed`})),
+      el("div", {class: "pl-cov-grid"},
+        el("div", {class: "pl-cov-cell is-obs"},
+          el("span", {class: "pl-cov-num", text: `${cov.observed} observed`}),
+          el("span", {class: "pl-cov-sub", text: fmtMap(cov.by_depth)})),
+        el("div", {class: "pl-cov-cell is-deg"},
+          el("span", {class: "pl-cov-num", text: `${cov.degraded} degraded`}),
+          el("span", {class: "pl-cov-sub", text: fmtMap(cov.degraded_reasons)})),
+        el("div", {class: "pl-cov-cell is-bld"},
+          el("span", {class: "pl-cov-num", text: `${cov.blind} blind`}),
+          el("span", {class: "pl-cov-sub", text: fmtMap(cov.blind_reasons)})))
+    );
+  }
+
   function renderOverview() {
     const payload = state.overview;
     state.charts = [];
     hideCrosshair();
+    renderCoverageLedger(payload.coverage);
     $("#pl-notices").replaceChildren(...notices(payload));
     const items = visibleObjects();
     const anomalous = payload.objects.filter(item => item.state === "anomalous").length;
+    const blind = payload.objects.filter(item => item.state === "blind").length;
     const window = payload.window?.from ? `${payload.window.from} – ${payload.window.to}` : "all history";
-    $("#pl-status").textContent = `${items.length} of ${payload.objects.length} tables · ${anomalous} anomalous · ${window} · source: ${payload.source}`
-      + (payload.untracked_objects ? ` · ${payload.untracked_objects} tables in scope without anomaly data` : "");
+    $("#pl-status").textContent = `${items.length} of ${payload.objects.length} tables · ${anomalous} anomalous`
+      + (blind ? ` · ${blind} blind` : "")
+      + ` · ${window} · source: ${payload.source}`
+      + (payload.untracked_objects ? ` · ${payload.untracked_objects} untracked` : "");
     const domain = domainOf(payload.window, payload.objects.map(item => [...item.points, ...item.snapshots]));
     const grid = $("#pl-grid");
     grid.replaceChildren(...(items.length ? items.map(item => card(item, domain)) : [el("p", {class: "pl-empty", text: "No time series match this filter."})]));
@@ -246,7 +287,9 @@
 
   function statePill(item) {
     const pills = [];
+    if (item.depth && item.depth !== "off") pills.push(el("span", {class: "pl-pill is-depth", text: item.depth}));
     if (item.state) pills.push(el("span", {class: `pl-pill is-${item.state}`, text: item.state}));
+    if (item.coverage_status === "degraded") pills.push(el("span", {class: "pl-pill is-degraded", text: "degraded"}));
     if (item.stale) pills.push(el("span", {class: "pl-pill is-stale", text: "stale"}));
     return pills;
   }
@@ -274,11 +317,11 @@
       item.expected_range ? `expected now ${fmt(item.expected_range[0])}–${fmt(item.expected_range[1])}` : "",
     ].filter(Boolean));
     const foot = [
-      item.points.length ? `${item.points.length} days` : `${item.snapshots.length} snapshots`,
+      item.coverage_reason ? `reason: ${item.coverage_reason}` : null,
+      item.points.length ? `${item.points.length} days` : (item.snapshots.length ? `${item.snapshots.length} snapshots` : null),
       latestTotal(item) !== null ? `${fmt(latestTotal(item))} rows in total` : null,
-      `${item.metrics_tracked} metrics`,
+      item.metrics_tracked ? `${item.metrics_tracked} metrics` : null,
       item.finding_count ? `${item.finding_count} active finding${item.finding_count > 1 ? "s" : ""}` : null,
-      item.points.length ? null : (item.snapshots.length ? "no date column" : null),
     ].filter(Boolean).map(text => el("span", {text}));
     return el("button", {
       type: "button", class: `pl-card${item.state === "anomalous" ? " is-anomalous" : ""}`,
@@ -472,20 +515,32 @@
       side.replaceChildren(el("p", {class: "pl-side-note", text: "No active findings for this table in the latest observe run."}));
       return;
     }
-    side.replaceChildren(...detail.findings.map(finding => el("article", {class: "pl-finding"},
-      el("h3", {text: `${finding.category}${finding.field ? ` · ${finding.field}` : ""} · ${finding.rule}`}),
-      el("p", {text: finding.summary}),
-      finding.downstream_affected?.length ? el("p", {text: `Downstream affected: ${finding.downstream_affected.join(", ")}`}) : null,
-      finding.evidence_sql ? el("code", {text: finding.evidence_sql}) : null,
-      el("div", {class: "pl-actions"},
-        copyButton("Copy for agent", [
-          `Anomaly on ${detail.graph}:${detail.object_id}`,
-          detail.stale ? "WARNING: stale signals; the physical schema changed after this observe run." : "",
-          `Finding: ${finding.finding_id} (${finding.category}/${finding.rule})`,
-          finding.summary, finding.evidence_sql ? `Evidence SQL: ${finding.evidence_sql}` : "",
-          "Investigate the cause; this finding is a reason to look, not a proven root cause.",
-        ].filter(Boolean).join("\n")),
-        copyButton("Copy ignore cmd", `tarel-anomaly ignore --object ${detail.object_id} --date ${detail.window?.to || ""} --reason ""`)))));
+    side.replaceChildren(...detail.findings.map(finding => {
+      const det = finding.details && typeof finding.details === "object" ? finding.details : null;
+      const conservationMeta = det && typeof det.mass_ratio === "number"
+        ? el("div", {class: "pl-conserve-box"},
+            el("div", {text: `Mass ratio: ${(det.mass_ratio * 100).toFixed(2)}% (delta: ${det.mass_delta >= 0 ? "+" : ""}${Number(det.mass_delta).toLocaleString()})`}),
+            el("div", {text: `Upstream ${det.upstream_label}.${det.upstream_field}: ${Number(det.upstream_sum).toLocaleString()} (${det.upstream_rows} rows) -> Downstream: ${Number(det.downstream_sum).toLocaleString()} (${det.downstream_rows} rows)`}),
+            ...(Array.isArray(det.orphan_checks) ? det.orphan_checks.map(o =>
+              el("div", {class: "pl-orphan-line", text: `Orphan join check: ${o.fact_key_field} -> ${o.dim_object}.${o.dim_key_field}: ${o.orphan_rows}/${o.total_rows} unmatched (${(o.orphan_rate * 100).toFixed(2)}%)`})
+            ) : []))
+        : null;
+      return el("article", {class: "pl-finding"},
+        el("h3", {text: `${finding.category}${finding.field ? ` · ${finding.field}` : ""} · ${finding.rule}`}),
+        el("p", {text: finding.summary}),
+        conservationMeta,
+        finding.downstream_affected?.length ? el("p", {text: `Downstream affected: ${finding.downstream_affected.join(", ")}`}) : null,
+        finding.evidence_sql ? el("code", {text: finding.evidence_sql}) : null,
+        el("div", {class: "pl-actions"},
+          copyButton("Copy for agent", [
+            `Observation on ${detail.graph}:${detail.object_id}`,
+            detail.stale ? "WARNING: stale signals; the physical schema changed after this observe run." : "",
+            `Finding: ${finding.finding_id} (${finding.category}/${finding.rule})`,
+            finding.summary, finding.evidence_sql ? `Evidence SQL: ${finding.evidence_sql}` : "",
+            "Investigate the cause; this finding is a reason to look, not a proven root cause.",
+          ].filter(Boolean).join("\n")),
+          copyButton("Copy ignore cmd", `tarel observe ignore --object ${detail.object_id} --date ${detail.window?.to || ""} --reason ""`)));
+    }));
   }
 
   function copyButton(label, text) {

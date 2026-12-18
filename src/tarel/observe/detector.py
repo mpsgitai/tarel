@@ -96,7 +96,7 @@ def build_coverage_ledger(entries: Sequence[CoverageEntry]) -> CoverageLedger:
     degraded_reasons: dict[str, int] = {}
     blind_reasons: dict[str, int] = {}
     for item in entries:
-        if item.status != "blind":
+        if item.status == "observed":
             by_depth[item.depth] = by_depth.get(item.depth, 0) + 1
         if item.status == "degraded":
             key = item.reason or "degraded"

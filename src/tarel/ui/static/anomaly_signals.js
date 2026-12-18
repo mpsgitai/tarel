@@ -53,17 +53,24 @@ function renderAnomalyStatusNotice() {
   const anomaly = state.data.anomaly;
   const stale = anomaly.stale_graphs || [];
   const missing = anomaly.missing_graphs || [];
-  if (!stale.length && !missing.length) {
+  const cov = anomaly.coverage;
+  const hasCoverageGap = cov && ((cov.blind || 0) > 0 || (cov.degraded || 0) > 0);
+  if (!stale.length && !missing.length && !hasCoverageGap) {
     box.hidden = true;
     box.innerHTML = "";
     return;
   }
   const parts = [];
+  if (hasCoverageGap) {
+    const bReasons = Object.entries(cov.blind_reasons || {}).map(([k, v]) => `${k}: ${v}`).join(", ");
+    const dReasons = Object.entries(cov.degraded_reasons || {}).map(([k, v]) => `${k}: ${v}`).join(", ");
+    parts.push(`<strong>Coverage Ledger (${cov.observed}/${cov.total} observed)</strong><span>${cov.degraded || 0} degraded${dReasons ? ` (${escapeHtml(dReasons)})` : ""} · ${cov.blind || 0} blind${bReasons ? ` (${escapeHtml(bReasons)})` : ""}</span>`);
+  }
   if (stale.length) {
     parts.push(`<strong>Stale anomaly signals</strong><span>${escapeHtml(stale.join(", "))} · physical schema changed since last observe run.</span>`);
   }
   if (missing.length) {
-    parts.push(`<strong>No anomaly sidecar</strong><span>${escapeHtml(missing.join(", "))} · run tarel-anomaly observe to generate signals.</span>`);
+    parts.push(`<strong>No anomaly sidecar</strong><span>${escapeHtml(missing.join(", "))} · run tarel observe run to generate signals.</span>`);
   }
   box.hidden = false;
   box.innerHTML = `<div class="anomaly-notice-row"><div>${parts.map(p => `<p>${p}</p>`).join("")}</div><button type="button" class="icon-button anomaly-notice-dismiss" aria-label="Dismiss anomaly status notice">×</button></div>`;
@@ -258,7 +265,7 @@ function _ignoreCommandText(item, anomaly, finding) {
     ? anomaly.observed_at.slice(0, 10)
     : "YYYY-MM-DD";
   const metricFlag = finding.category ? ` --metric ${finding.category}` : "";
-  return `tarel-anomaly ignore ${item.object_id} --date ${day}${metricFlag} --reason "Expected event"`;
+  return `tarel observe ignore --object ${item.object_id} --date ${day}${metricFlag} --reason "Expected event"`;
 }
 
 function _pulseObjectUrl(item) {
@@ -277,7 +284,9 @@ function anomalyInspectorSection(item) {
     `<span class="anomaly-state-pill is-${escapeAttr(anomaly.state)}">${escapeHtml(stateLabelText)}</span>`,
     `<span>${escapeHtml(formatAnomalyRows(anomaly.observed_rows))}</span>`,
   ];
+  if (anomaly.depth && anomaly.depth !== "off") summaryParts.unshift(`<code>${escapeHtml(anomaly.depth)}</code>`);
   if (delta) summaryParts.push(`<span>${escapeHtml(delta)} (7d)</span>`);
+  if (anomaly.coverage_reason) summaryParts.push(`<span>${escapeHtml(anomaly.coverage_reason)}</span>`);
   if (anomaly.stale) summaryParts.push('<span class="anomaly-stale-pill">⚠ Stale</span>');
 
   const findingsHtml = findings.map((finding, idx) => `

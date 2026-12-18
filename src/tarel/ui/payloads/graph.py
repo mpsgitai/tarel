@@ -453,16 +453,21 @@ def _browser_payload(
             return browser_id(owner, object_id)
 
         summary = {"active": 0, "anomalous": 0, "empty": 0, "static": 0}
+        blind_count = 0
         for item in object_payloads:
             anomaly = item.get("anomaly")
             if isinstance(anomaly, dict):
                 state = anomaly.get("state")
-                if isinstance(state, str) and state in summary:
+                if state == "blind":
+                    blind_count += 1
+                elif isinstance(state, str) and state in summary:
                     summary[state] += 1
                 for finding in anomaly.get("active_findings") or ():
                     targets = (scoped_browser_id(str(target), str(item.get("graph") or ""))
                                for target in finding.get("downstream_affected") or ())
                     finding["downstream_affected_ids"] = [bid for bid in targets if bid]
+        if blind_count:
+            summary["blind"] = blind_count
         edge_shifts = []
         for graph_name in sorted(anomaly_signals.files):
             for shift in anomaly_signals.files[graph_name].edge_shifts:
@@ -485,7 +490,11 @@ def _browser_payload(
                     "downstream_id": browser_id(down_graph, shift.downstream_object_id),
                     "upstream_id": browser_id(up_graph, shift.upstream_object_id),
                 })
+        from tarel.anomaly_history import _aggregate_coverage
+
+        coverage_ledger = _aggregate_coverage(anomaly_signals)
         payload["anomaly"] = {
+            "coverage": coverage_ledger,
             "edge_shifts": edge_shifts,
             "enabled": True,
             "missing_graphs": list(anomaly_signals.missing_graphs),
