@@ -115,6 +115,16 @@ class MetricRetrievalTests(TestCase):
         self.assertNotIn("guardrails", anchors[0])
         self.assertGreater(anchors[0]["guardrails_omitted"], 30)
 
+    def test_an_alias_of_one_definition_still_lists_the_competing_ones(self) -> None:
+        pin_revenue(self.runtime)
+        anchors = self._search("net sales")["scoped_metrics"]
+        self.assertEqual(
+            [(item["id"], item["alternatives"]) for item in anchors],
+            [("retail.finance.revenue", ["retail.ecommerce.revenue"])],
+        )
+        zone_only = self._search("net sales", zones=("finance",))["scoped_metrics"]
+        self.assertNotIn("alternatives", zone_only[0])
+
     def test_validated_only_hides_drafts(self) -> None:
         pin_revenue(self.runtime)
         anchors = self._search("revenue", validated_only=True)["scoped_metrics"]

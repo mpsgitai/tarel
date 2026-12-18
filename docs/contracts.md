@@ -4544,8 +4544,8 @@ payloads without metrics have no new keys. When the query names a metric (its na
 a synonym as whole words) and its measure is in the searched scope, `search` adds `scoped_metrics` anchors,
 and `context` adds them to `stable.scoped_metrics`. Context also anchors metrics bound to
 the objects the packet selected. Each anchor carries the scope, authority, state, measure,
-aggregation rule, grain and deterministic guardrail sentences, plus the IDs of alternative
-definitions of the same concept. `validated_only` / reviewed-only requests show only validated
+aggregation rule, grain and deterministic guardrail sentences, plus the IDs of every other
+definition of the same concept that the request admits, even when the query named only one. `validated_only` / reviewed-only requests show only validated
 metrics.
 
 A metric anchors only when its own scope fits the request: workspace metrics always do, system

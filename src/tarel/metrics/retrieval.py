@@ -65,18 +65,22 @@ def workspace_metric_anchors_use_case(
     def located(metric: ScopedMetric) -> tuple[str, str]:
         return (metric.binding.graph, metric.binding.object_id)
 
+    eligible = [
+        item for item in sorted(document.metrics, key=lambda metric: metric.id)
+        if item.state in states and admits(item.scope, located(item))
+    ]
     mentioned = [
         item for item in metrics_mentioned(document.metrics, query, states=states)
-        if admits(item.scope, located(item))
+        if item in eligible
     ]
     bound = [
-        item for item in sorted(document.metrics, key=lambda metric: metric.id)
-        if item.state in states and located(item) in selected
-        and admits(item.scope, located(item)) and item not in mentioned
+        item for item in eligible if located(item) in selected and item not in mentioned
     ]
     chosen = (mentioned + bound)[:MAX_ANCHORS]
+    # Alternatives come from every eligible definition, so an alias that matches only one
+    # definition of a concept still reveals the competing ones.
     by_concept: dict[str, list[str]] = {}
-    for item in chosen:
+    for item in eligible:
         by_concept.setdefault(item.concept_key, []).append(item.id)
     return tuple(
         metric_anchor(
