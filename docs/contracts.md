@@ -15,6 +15,7 @@ Use the [CLI reference](cli-reference.md) for syntax and defaults and [Architect
 | Runtime lineage input | Harness execution observations → immutable runtime document | [Runtime input and records](../src/tarel/lineage/runtime.py) |
 | Context / grounding | Compiler → harness | [Context packet serialization](../src/tarel/context/output.py), [grounding](../src/tarel/context/grounding.py) |
 | Discovery | Harness proposals and observations ↔ revisioned state machine | [Discovery records and validation](../src/tarel/discovery/contracts.py) |
+| Scoped metrics | CLI/SDK/browser pins → workspace document → search, context, MCP | [Metric records](../src/tarel/metrics/contracts.py), [aggregation vocabulary](../src/tarel/metric_semantics.py) |
 | Anomaly signals and pulse history | TAREL Anomaly sidecars and `sketches.sqlite` → opt-in browser and context reader | [Sidecar reader](../src/tarel/anomaly_signals.py), [pulse history reader](../src/tarel/anomaly_history.py) |
 
 The linked Python definitions are authoritative for exact field types and validation. The CLI can wrap a record with operation metadata such as a path or count; use its result documentation and examples rather than assuming every command emits a bare stored document.
@@ -43,6 +44,7 @@ The linked Python definitions are authoritative for exact field types and valida
 - [Object-to-value bindings](#object-to-value-bindings)
 - [Logical joins](#logical-joins)
 - [Semantic concepts](#semantic-concepts)
+- [Scoped metrics](#scoped-metrics)
 - [Browser scope and review](#browser-scope-and-review)
 - [Anomaly signals and the pulse page](#anomaly-signals-and-the-pulse-page)
 
@@ -4456,6 +4458,111 @@ Validation covers CLI/SDK parity, parent and endpoint review propagation, multip
 1,100-level acyclic hierarchies, cycles, stale artifacts, scoped dependency closure, strict import
 and revision checks, and compact 1,000-member family endpoint projections. No dependency was added.
 
+
+## Scoped metrics
+
+A scoped metric describes an existing measure: the table or view and field that hold it, how the
+source aggregates it, and which part of the estate the definition is valid for. It is metadata
+over the source, never a calculation. TAREL stores no formula it executes, no aggregation
+engine, no currency conversion and no query results; a ratio hint is text for the reader. The
+contract is experimental: `tarel.scoped-metrics.v0.1.experimental`.
+
+The same business word often means different measures in different places. Finance may book
+revenue net of returns while the web shop reports gross order value. Scoped metrics keep both
+definitions side by side and make the choice visible to people and agents instead of guessing.
+
+### Storage, scope and identity
+
+Each workspace has one document at `.tarel/metrics/<workspace>.json`, written atomically. Its
+`revision` is a SHA-256 over the contract version, workspace and sorted metrics; every write
+use case accepts the revision the caller saw and fails with `stale_metrics` when it moved.
+
+| Scope | CLI | Meaning |
+| --- | --- | --- |
+| `workspace` | no `--system` / `--zone` | every graph of the workspace |
+| `system S` | `--system S` | the graphs of system `S` |
+| `zone S:Z` | `--system S --zone Z` | the objects that zone `Z` of system `S` lists as members |
+
+A zone name alone is accepted when it is unique in the workspace (`metric_zone_ambiguous`
+otherwise). The bound object must lie in the scope (`metric_object_outside_scope`). The default
+metric ID is `<system>.<zone>.<name>` in slug form (`retail.ecommerce.web_revenue`; broader
+scopes drop the zone or both parts);
+IDs match `^[a-z0-9][a-z0-9_.-]{0,127}$` and are unique per workspace. `concept_key` (default:
+the slug of the name) links definitions of one business concept across scopes. At most one
+non-rejected `canonical` metric may exist per scope and concept (`duplicate_canonical_metric`).
+
+### Aggregation rule
+
+`AggregationRule` lives in `tarel.metric_semantics` so other importers can reuse the
+vocabulary without depending on the metric store. It holds only descriptive values, never field
+references:
+
+| Field | Values |
+| --- | --- |
+| `default_aggregation` | `SUM`, `AVG`, `COUNT`, `COUNT_DISTINCT`, `MIN`, `MAX`, `LAST_NON_EMPTY`, `FIRST_NON_EMPTY`, `RATIO`, `WEIGHTED_AVG`, `NONE` |
+| `additivity` | `additive`, `semi_additive`, `non_additive` |
+| `time_aggregation` | required for and only allowed with `semi_additive` |
+| `unit`, `ratio_hint`, `sign_convention` | optional single-line text |
+
+Invalid rules fail with `invalid_metric_semantics` when the rule is built (in a metric they
+surface as `invalid_metric`).
+
+### Binding and drift
+
+The binding names the graph, the object's node ID and label, the measure `fields` and optional
+`time_field`, `currency_field` and `weight_field`, all by field name. A semi-additive metric
+must name its time field and `WEIGHTED_AVG` its weight field. The binding also stores
+`object_schema_hash`, a hash of the bound object's field names, types and nullability. Because a
+graph revision covers the whole graph, an unrelated rebuild never invalidates a metric.
+
+`metric check` reports drift across artifacts:
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `metric_scope_missing` | error | the system or zone no longer exists |
+| `metric_object_outside_scope` | error | the object left the zone |
+| `metric_graph_missing` / `metric_object_missing` / `metric_field_missing` | error | the bound graph, object or a referenced field is gone |
+| `metric_object_schema_changed` | warning | the bound object's fields changed since the pin |
+| `ratio_without_hint` | warning | a `RATIO` over a single field has no ratio hint |
+
+Rejected metrics are skipped. The CLI exits 1 when the report has errors.
+
+### States, provenance and review
+
+`pin` creates a `draft` with `operational` authority unless told otherwise; a human may pin
+directly as `validated`. An agent-provenance metric becomes `validated` only through a human
+`approve` review, and `rejected` always carries a human `reject` review. `metric review` requires
+the current revision.
+
+### Retrieval and context
+
+Metrics appear only in workspace-scoped search and context; graph-scoped calls are unchanged and
+payloads without metrics have no new keys. When the query names a metric (its name, concept key or
+a synonym as whole words) and its measure is in the searched scope, `search` adds `scoped_metrics` anchors,
+and `context` adds them to `stable.scoped_metrics`. Context also anchors metrics bound to
+the objects the packet selected. Each anchor carries the scope, authority, state, measure,
+aggregation rule, grain and deterministic guardrail sentences, plus the IDs of alternative
+definitions of the same concept. `validated_only` / reviewed-only requests show only validated
+metrics.
+
+Context reserves room for named anchors before objects fill `max_characters`. Anchors that
+still do not fit are dropped from the end and reported as a retrieval warning such as
+`2 scoped metric anchor(s) omitted by max_characters.`; a budget too small even for that
+warning fails with `context_character_budget_too_small`. At most 12 anchors are attached.
+
+### Browser and MCP
+
+`tarel ui --workspace NAME` reads `GET /api/metrics`; the bootstrap payload is unchanged and the
+browser shows nothing while the workspace has no metrics. With `--edit`, `POST /api/metrics/pin`
+(a draft pin of one field) and `POST /api/metrics/unpin` call the same use cases; read-only
+sessions answer `403 read_only`. The read-only MCP tool `tarel_metrics` offers `list`, `show`,
+`check` and `candidates` with the CLI's JSON payloads.
+
+### Deliberately deferred
+
+Imported metric candidates from semantic models wait for field-level dependencies in the
+semantic import. A cross-zone comparison matrix, a live guardrail preview before saving and a
+context switch that leaves metrics out are not part of v0.1.
 
 ## Browser scope and review
 

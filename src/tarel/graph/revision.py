@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 
-from tarel.graph.contracts import GraphDocument
+from tarel.graph.contracts import GraphDocument, GraphNode
 
 
 def graph_revision(graph: GraphDocument) -> str:
@@ -26,6 +27,17 @@ def physical_schema_revision(fields: tuple[tuple[str, str, bool], ...]) -> str:
         separators=(",", ":"),
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def object_schema_revision(fields: Iterable[GraphNode]) -> str | None:
+    """Typed field-schema identity of one object; ``None`` when any field lacks type or nullable."""
+    typed: list[tuple[str, str, bool]] = []
+    for node in fields:
+        data_type, nullable = node.metadata.get("data_type"), node.metadata.get("nullable")
+        if not isinstance(data_type, str) or type(nullable) is not bool:
+            return None
+        typed.append((node.label, data_type, nullable))
+    return physical_schema_revision(tuple(typed)) if typed else None
 
 
 def physical_graph_revision(graph: GraphDocument) -> str:

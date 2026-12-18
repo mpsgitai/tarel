@@ -11,6 +11,7 @@ from tarel.annotations.states import (
 from tarel.context.hints import LogicalContextHints
 from tarel.context.output import (
     DEFAULT_MAX_CONTEXT_CHARACTERS,
+    MIN_CONTEXT_CHARACTERS,
     ContextField,
     ContextJoin,
     ContextObject,
@@ -430,7 +431,7 @@ def _validate_budgets(
             "invalid_context_budget",
             "Field budget must be between 1 and 100 per object.",
         )
-    if not 1_000 <= max_characters <= 1_000_000:
+    if not MIN_CONTEXT_CHARACTERS <= max_characters <= 1_000_000:
         raise ContextFailure(
             "invalid_context_budget",
             "Stable context character budget must be between 1000 and 1000000.",
@@ -522,6 +523,39 @@ def with_logical_context_hints(
         else:
             upper = count - 1
     return _fit_character_budget(replace(result, logical_hints=hints.keep_first(lower)))
+
+
+def with_scoped_metrics(
+    result: ContextResult, anchors: tuple[dict[str, object], ...]
+) -> ContextResult:
+    """Attach scoped-metric anchors within ``max_characters``; anchors that do not fit are
+    dropped from the end and counted in a retrieval warning, never silently. A budget too small
+    even for that warning fails with ``context_character_budget_too_small``."""
+    if not anchors:
+        return result
+    for count in range(len(anchors), 0, -1):
+        omitted = len(anchors) - count
+        warnings = result.retrieval_warnings + (
+            (f"{omitted} scoped metric anchor(s) omitted by max_characters.",) if omitted else ()
+        )
+        current = _with_character_counts(
+            replace(result, scoped_metrics=anchors[:count], retrieval_warnings=warnings)
+        )
+        if current.context_characters <= current.max_characters:
+            return current
+    # No anchor fits: say so, and let the regular trimming make room for that warning.
+    warning = f"{len(anchors)} scoped metric anchor(s) omitted by max_characters."
+    try:
+        return _fit_character_budget(
+            replace(result, retrieval_warnings=(*result.retrieval_warnings, warning))
+        )
+    except ContextFailure as exc:
+        raise ContextFailure(
+            "context_character_budget_too_small",
+            "Context cannot fit the character budget together with the notice that "
+            f"{len(anchors)} scoped metric anchor(s) were omitted.",
+            hint="Raise max_characters.",
+        ) from exc
 
 
 def with_anomaly_signals(

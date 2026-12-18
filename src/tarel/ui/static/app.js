@@ -107,6 +107,8 @@ async function load(familyMode = state.familyMode, focusNames = undefined, deriv
   if (!state.selectedId) adoptFocusSelection();
   if (!state.reviewId) state.reviewId = nextReview()?.id || null;
   renderAll();
+  // Metrics arrive separately: the bootstrap stays unchanged and never waits for them.
+  if (typeof loadScopedMetrics === "function") loadScopedMetrics();
   if (typeof queryToolsScopeChanged === "function") queryToolsScopeChanged();
   $$('[data-canvas-mode]').forEach(button => button.classList.toggle("is-active", button.dataset.canvasMode === state.canvasMode));
   if (params.get("view") === "review") switchView("review");
@@ -580,6 +582,11 @@ function renderGraph() {
       {selector: ".pulse-downstream", style: {"border-color": "#f59e0b", "border-style": "dashed", "border-width": 2.5}},
       {selector: ".pulse-active", style: {"border-color": "#10b981", "border-width": 2}},
       {selector: ".pulse-static", style: {"border-color": "#64748b", "border-width": 1.5}},
+      {selector: ".measure-additive", style: {"border-color": "#10b981", "border-width": 3.5}},
+      {selector: ".measure-semi", style: {"border-color": "#f59e0b", "border-width": 3.5}},
+      {selector: ".measure-ratio", style: {"border-color": "#f43f5e", "border-width": 3.5}},
+      {selector: ".measure-dim", style: {"opacity": .28}},
+      {selector: "edge.measure-fanout", style: {"line-color": "#f59e0b", "target-arrow-color": "#f59e0b", "line-style": "dashed", "width": 3}},
       {selector: ".pulse-empty", style: {"border-style": "dashed", "border-color": "#94a3b8", "border-width": 2, "opacity": .52}},
       {selector: "edge[anomalyShift]", style: {"line-color": "#f59e0b", "target-arrow-color": "#f59e0b", "width": 3.5, "label": "data(shiftLabel)", "color": "#fef3c7", "font-size": 10, "font-weight": 700, "text-background-color": "#78350f", "text-background-opacity": .92, "text-background-padding": 3, "text-background-shape": "roundrectangle", "text-border-color": "#f59e0b", "text-border-width": 1, "text-border-opacity": .85}},
     ],
@@ -755,6 +762,7 @@ function renderInspector() {
     ${inspectorHeading(`${item.type} · ${item.graph} · ${item.namespace}`, item.name, item.label, item.id)}
     ${typeof healthInspectorSummary === "function" ? healthInspectorSummary(item) : ""}
     ${typeof anomalyInspectorSection === "function" ? anomalyInspectorSection(item) : ""}
+    ${typeof metricInspectorSection === "function" ? metricInspectorSection(item) : ""}
     ${typeof inspectorSearchMatchCard === "function" ? inspectorSearchMatchCard(item) : ""}
     ${sourceChangeNotice(item.source_change)}
     ${annotation ? `<section class="detail-section tarel-semantics"><h3>TAREL annotation</h3><p class="description">${escapeHtml(annotation.description)}</p>
@@ -769,6 +777,7 @@ function renderInspector() {
   $$('[data-related-object]').forEach(button => button.addEventListener("click", () => selectObject(button.dataset.relatedObject)));
   $$(".field-quick-annotation").forEach(form => form.addEventListener("submit", saveQuickFieldAnnotation));
   if (typeof bindAnomalyInspectorEvents === "function") bindAnomalyInspectorEvents(item);
+  if (typeof bindMetricInspectorEvents === "function") bindMetricInspectorEvents();
   mountOptionalInformation(item);
 }
 
@@ -968,7 +977,7 @@ function fieldAnnotationCard(field, showState = true) {
   return `<details class="field-card">
     <summary>
       <span class="field-summary-copy"><strong>${escapeHtml(field.label)}</strong><small class="mono">${escapeHtml(field.data_type || "—")}</small>${annotation?.description ? `<small class="field-summary-description">${escapeHtml(annotation.description)}</small>` : ""}</span>
-      <span class="field-summary-badges">${field.source_change ? '<span class="source-change-pill">Source changed</span>' : ""}${field.semantic_type ? `<span class="semantic-pill">${escapeHtml(field.semantic_type)}</span>` : ""}${showState ? `<span class="state-badge" data-state="${escapeAttr(annotation?.state || "missing")}">${escapeHtml(stateLabel(annotation?.state || "missing"))}</span>` : ""}</span>
+      <span class="field-summary-badges">${field.source_change ? '<span class="source-change-pill">Source changed</span>' : ""}${field.semantic_type ? `<span class="semantic-pill">${escapeHtml(field.semantic_type)}</span>` : ""}${typeof metricFieldPills === "function" ? metricFieldPills(field) : ""}${showState ? `<span class="state-badge" data-state="${escapeAttr(annotation?.state || "missing")}">${escapeHtml(stateLabel(annotation?.state || "missing"))}</span>` : ""}</span>
     </summary>
     <div class="field-annotation-body">
       ${sourceChangeNotice(field.source_change)}
@@ -984,6 +993,7 @@ function fieldAnnotationCard(field, showState = true) {
           ${latestReview ? fieldDetail(`Human review · ${reviewActionLabel(latestReview.action)}`, latestReview.reason) : ""}
           ${contextDocuments.length ? fieldDetail("Context documents", contextDocuments.map(item => `${item.id}@${item.revision}`).join(" · ")) : ""}
         </div></details>` : `<p class="field-missing">No TAREL field annotation yet.</p>${canWrite("graph") ? `<form class="field-quick-annotation" data-graph="${escapeAttr(selectedObject().graph)}" data-reference="${escapeAttr(field.reference)}"><label><span>Description</span><textarea name="description" required placeholder="What does this field mean?"></textarea></label><details><summary>Optional synonyms &amp; tags</summary><label class="form-half"><span>Synonyms · one per line</span><textarea name="synonyms"></textarea></label><label class="form-half"><span>Tags · one per line</span><textarea name="tags"></textarea></label></details><button class="quiet-button">Add annotation</button></form>` : ""}`}
+      ${typeof metricFieldAction === "function" ? metricFieldAction(field) : ""}
       ${sourceSemantics.length ? `<div class="field-source-semantics"><strong>Imported source semantics</strong><div>${sourceSemantics.map(entry => `<span class="source-pill" title="${escapeAttr(entry.import_name)}">${escapeHtml(entry.name)}</span>`).join(" ")}</div></div>` : ""}
     </div>
   </details>`;
@@ -1078,12 +1088,14 @@ function renderZones(force = false) {
     return;
   }
   state.zonesDirty = false;
-  $("#zone-list").innerHTML = contexts.map((context, index) => `
-    <article class="zone-card" data-zone-index="${index}"><header><strong>${escapeHtml(context.zone.name)}</strong><small>${context.zone.members.length}</small></header><p>${escapeHtml(context.zone.description || `${context.workspace.name} · ${context.system.name}`)}</p><div class="zone-members">${context.zone.members.map(member => { const object = objectForZoneMember(member); return `<button class="zone-member" data-focus-object="${escapeAttr(object?.id || "")}">${escapeHtml(object?.name || `${member.graph}:${member.object_id}`)}</button>`; }).join("")}</div></article>`).join("") || '<div class="zone-card"><strong>No zones yet</strong><p>Create one to group objects across schemas.</p></div>';
+  const broadShelf = typeof metricBroadShelf === "function" ? metricBroadShelf() : "";
+  $("#zone-list").innerHTML = broadShelf + contexts.map((context, index) => `
+    <article class="zone-card" data-zone-index="${index}"><header><strong>${escapeHtml(context.zone.name)}</strong><small>${context.zone.members.length}</small></header><p>${escapeHtml(context.zone.description || `${context.workspace.name} · ${context.system.name}`)}</p><div class="zone-members">${context.zone.members.map(member => { const object = objectForZoneMember(member); return `<button class="zone-member" data-focus-object="${escapeAttr(object?.id || "")}">${escapeHtml(object?.name || `${member.graph}:${member.object_id}`)}</button>`; }).join("")}</div>${typeof metricZoneShelf === "function" ? metricZoneShelf(context) : ""}</article>`).join("") || '<div class="zone-card"><strong>No zones yet</strong><p>Create one to group objects across schemas.</p></div>';
   $$(".zone-member").forEach(button => button.addEventListener("click", () => selectObject(button.dataset.focusObject)));
+  if (typeof bindMetricShelfEvents === "function") bindMetricShelfEvents();
   $$(".zone-card[data-zone-index]").forEach(card => {
     const context = contexts[Number(card.dataset.zoneIndex)];
-    card.addEventListener("click", event => { if (!event.target.closest(".zone-member")) highlightZone(context.zone); });
+    card.addEventListener("click", event => { if (!event.target.closest(".zone-member, .metric-shelf")) highlightZone(context.zone); });
     card.addEventListener("dragover", event => { event.preventDefault(); card.classList.add("is-over"); });
     card.addEventListener("dragleave", () => card.classList.remove("is-over"));
     card.addEventListener("drop", async event => {

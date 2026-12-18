@@ -86,6 +86,7 @@ from tarel.ui.payloads.lineage import (
     browser_lineages,
 )
 from tarel.ui.payloads.lineage_flows import LineageFlowModel
+from tarel.ui.payloads.metrics import browser_metrics, pin_browser_metric, unpin_browser_metric
 from tarel.ui.query_tools import (
     UIQueryScope,
     preview_context,
@@ -878,6 +879,21 @@ class TarelUIBackend:
     def _post_zone_save(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._save_zone(payload)
 
+    def _post_metric_pin(self, payload: dict[str, Any]) -> dict[str, object]:
+        self._payload_graph(payload)
+        return pin_browser_metric(self._metric_workspace(), payload, runtime=self.runtime)
+
+    def _post_metric_unpin(self, payload: dict[str, Any]) -> dict[str, object]:
+        return unpin_browser_metric(self._metric_workspace(), payload, runtime=self.runtime)
+
+    def _metric_workspace(self) -> str:
+        if not self.config.workspace:
+            raise UIFailure(
+                "workspace_required",
+                "Scoped metrics belong to a workspace; start the UI with --workspace.",
+            )
+        return self.config.workspace
+
     def _focus_documents(
         self, *, graph_names: tuple[str, ...] | None = None,
     ) -> tuple[FocusDocument, ...]:
@@ -999,6 +1015,10 @@ class TarelUIBackend:
             return self.bootstrap()
         if route == "/api/index/status":
             return self._index_status()
+        if route == "/api/metrics":
+            return browser_metrics(
+                self.config.workspace, editable=self.config.editable, runtime=self.runtime,
+            )
         if route in {"/api/anomaly/pulse", "/api/anomaly/pulse/object"}:
             return self._pulse(route, query or {})
         raise UIFailure("route_not_found", "Unknown UI API route.", status=404)
@@ -1306,4 +1326,6 @@ _EDIT_ROUTES: dict[str, Callable[[TarelUIBackend, dict[str, Any]], Mapping[str, 
     "/api/manual/job": TarelUIBackend._post_manual_job,
     "/api/manual/hop": TarelUIBackend._post_manual_hop,
     "/api/zone/save": TarelUIBackend._post_zone_save,
+    "/api/metrics/pin": TarelUIBackend._post_metric_pin,
+    "/api/metrics/unpin": TarelUIBackend._post_metric_unpin,
 }

@@ -278,6 +278,23 @@ def create_mcp_server(
             )
         )
 
+    @server.tool()
+    def tarel_metrics(
+        action: str = "list",
+        workspace: str | None = None,
+        term: str | None = None,
+        system: str | None = None,
+        zone: str | None = None,
+        limit: int = 20,
+    ) -> str:
+        """Scoped metrics and aggregation guardrails: list, show TERM, check, or candidates."""
+        return _dump(
+            dispatcher.metrics(
+                action=action, workspace=workspace, term=term, system=system, zone=zone,
+                limit=limit,
+            )
+        )
+
     if config.profile == "meta-write":
 
         @server.tool()

@@ -177,3 +177,21 @@ def render_compact(payload: dict[str, object], *, output_format: str) -> None:
             print(f"{key[:-1]}: {value}")
     if payload.get("truncated"):
         print("truncated: yes")
+
+
+def metric_anchor_lines(anchor: dict[str, object]) -> list[str]:
+    """A scoped-metric anchor (``tarel.metrics.retrieval``) as plain ``text`` lines."""
+    alternatives = anchor.get("alternatives")
+    also = (
+        f"; also defined as {', '.join(str(item) for item in alternatives)}"
+        if isinstance(alternatives, list) and alternatives
+        else ""
+    )
+    lines = [
+        f"Scoped metric: {anchor['name']} [{anchor['scope']}; {anchor['authority']}; "
+        f"{anchor['state']}] {anchor['measure']}{also}"
+    ]
+    guardrails = anchor.get("guardrails")
+    if isinstance(guardrails, list):
+        lines.extend(f"  Guardrail: {line}" for line in guardrails)
+    return lines

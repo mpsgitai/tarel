@@ -666,6 +666,11 @@
       {selector: "node.pulse-active", style: {"border-color": t.ok, "border-width": far ? 4.5 : 2.2}},
       {selector: "node.pulse-static", style: {"border-color": t.ink3, "border-width": far ? 3.5 : 1.6}},
       {selector: "node.pulse-empty", style: {"border-style": "dashed", "border-color": t.ink3, "border-width": far ? 4.5 : 2.2, "opacity": .6}},
+      {selector: "node.measure-additive", style: {"border-color": t.ok, "border-width": far ? 5 : 3, "underlay-color": t.ok, "underlay-opacity": .14, "underlay-padding": 6}},
+      {selector: "node.measure-semi", style: {"border-color": t.warn, "border-width": far ? 5 : 3, "underlay-color": t.warn, "underlay-opacity": .16, "underlay-padding": 6}},
+      {selector: "node.measure-ratio", style: {"border-color": t.err, "border-width": far ? 5 : 3, "underlay-color": t.err, "underlay-opacity": .14, "underlay-padding": 6}},
+      {selector: "node.measure-dim", style: {"opacity": .3}},
+      {selector: "edge.measure-fanout", style: {"line-color": t.warn, "target-arrow-color": t.warn, "line-style": "dashed", "width": 3}},
       {selector: "edge[anomalyShift]", style: {"line-color": t.warn, "target-arrow-color": t.warn, "width": far ? 2.4 : 3.2, "opacity": 1, "label": "data(shiftLabel)", "color": "#fef3c7", "font-size": 10, "font-weight": 700, "text-background-color": "#78350f", "text-background-opacity": .92, "text-background-padding": 3, "text-background-shape": "roundrectangle", "text-border-color": t.warn, "text-border-width": 1, "text-border-opacity": .85}},
     ];
   }
@@ -878,6 +883,7 @@
       card.classList.toggle("pulse-active", node.hasClass("pulse-active"));
       card.classList.toggle("pulse-static", node.hasClass("pulse-static"));
       card.classList.toggle("pulse-empty", node.hasClass("pulse-empty"));
+      for (const name of ["measure-additive", "measure-semi", "measure-ratio", "measure-dim"]) card.classList.toggle(name, node.hasClass(name));
     });
     for (const [id, card] of ui.cards) if (!wanted.has(id)) { card.remove(); ui.cards.delete(id); }
   }

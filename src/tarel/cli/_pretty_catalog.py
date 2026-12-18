@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from tarel.cli._pretty import Pretty
+from tarel.cli._pretty_metrics import add_metric_anchors
 
 if TYPE_CHECKING:
     from tarel.context.compiler import ContextResult
@@ -271,6 +272,7 @@ def render_search(results: SearchResults) -> None:
         omitted = sum(count for _, count in results.omitted_by_diversity)
         facts.append(("Diversity", f"{omitted:,} lower hits held back across "
                       f"{len(results.omitted_by_diversity)} graphs"))
+    add_metric_anchors(page, results.scoped_metrics)
     page.footer(facts, warnings=list(results.warnings))
     page.emit()
 
@@ -326,6 +328,7 @@ def render_context(result: ContextResult, brief: ContextBrief) -> None:
                 + page.style.dim(f"[{join.kind}; {join.state}]"),
                 indent=4, hang=4,
             )
+    add_metric_anchors(page, result.scoped_metrics)
     omissions = result.omissions
     if omissions.objects or omissions.fields or omissions.joins:
         page.section("Left out")

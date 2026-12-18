@@ -989,3 +989,18 @@
 .theme-atlas .at-card.at-assetgroup::before { background: var(--at-ink-3); }
 .theme-atlas .at-assetgroup .at-title small { text-transform: uppercase; letter-spacing: .05em; font-size: 9.5px; font-weight: 600; }
 .theme-atlas .at-assetgroup .at-title strong { font: 600 13px/1.25 var(--at-sans); }
+
+/* Scoped metrics in the Atlas theme. */
+.theme-atlas .metric-pill { background: var(--at-surface-2); border-color: var(--at-line); color: var(--at-ink-2); }
+.theme-atlas .metric-pill.is-additive { background: var(--at-ok-soft); color: var(--at-ok); }
+.theme-atlas .metric-pill.is-semi { background: var(--at-warn-soft); color: var(--at-warn); }
+.theme-atlas .metric-pill.is-ratio { background: var(--at-err-soft); color: var(--at-err); }
+.theme-atlas .metric-pill.is-scope { color: var(--at-accent-ink); }
+.theme-atlas .metric-card, .theme-atlas .metric-anchor, .theme-atlas .metric-shelf-item, .theme-atlas .metric-drawer { background: var(--at-surface-2); border-color: var(--at-line); }
+.theme-atlas .metric-strip { background: var(--at-accent-soft); border-color: var(--at-line); }
+.theme-atlas .metric-drawer input, .theme-atlas .metric-drawer select, .theme-atlas .metric-drawer textarea { background: var(--at-surface); border-color: var(--at-line); }
+.theme-atlas .at-card.measure-additive { border-width: 2.5px; border-color: var(--at-ok-line); }
+.theme-atlas .at-card.measure-semi { border-width: 2.5px; border-color: var(--at-warn-line); }
+.theme-atlas .at-card.measure-ratio { border-width: 2.5px; border-color: var(--at-err); }
+.theme-atlas .at-card.measure-dim { opacity: .3; }
+.theme-atlas .at-card.measure-additive, .theme-atlas .at-card.measure-semi, .theme-atlas .at-card.measure-ratio { opacity: 1; }

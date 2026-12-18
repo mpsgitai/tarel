@@ -16,7 +16,7 @@ from tarel.cli._args import (
     graph_scope_object_ids,
     require_graph_or_workspace,
 )
-from tarel.cli._output import print_json, render_compact
+from tarel.cli._output import metric_anchor_lines, print_json, render_compact
 from tarel.cli._pretty_catalog import render_search
 from tarel.retrieval.search_application import search_graph_use_case, search_workspace_use_case
 from tarel.search import SearchFailure, SearchFilters, SearchResults
@@ -215,8 +215,11 @@ def _render_search_results(
             print(f"  Fields: {fields}")
         if hit.duplicates:
             print(f"  Duplicates folded: {', '.join(hit.duplicates)}")
+    for anchor in results.scoped_metrics:
+        print("\n".join(metric_anchor_lines(anchor)))
     if results.excluded_graphs:
         print(f"Excluded graphs: {', '.join(results.excluded_graphs)}")
     if results.omitted_by_diversity:
         omitted = ", ".join(f"{name}={count}" for name, count in results.omitted_by_diversity)
         print(f"Omitted by diversity: {omitted}")
+

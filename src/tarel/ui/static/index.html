@@ -127,7 +127,7 @@
               <div class="toolbar-actions">
                 <button id="open-objects" class="quiet-button mobile-only" aria-controls="object-sidebar" aria-expanded="false">Objects</button>
                 <div id="canvas-mode-group" class="canvas-mode" role="group" aria-label="Canvas mode"><button id="architecture-mode" class="chip" data-canvas-mode="architecture" hidden>Architecture</button><button class="chip is-active" data-canvas-mode="space">Structure</button><button class="chip" data-canvas-mode="lineage">Lineage</button></div>
-                <div id="canvas-lens-group" class="canvas-mode canvas-lens" role="group" aria-label="Canvas color lens"><button type="button" class="chip is-active" data-canvas-lens="schema" aria-pressed="true" title="Color nodes by schema &amp; object type">Schema</button><button type="button" class="chip" data-canvas-lens="health" aria-pressed="false" title="Highlight empty tables, lineage orphans and unannotated objects">Health</button><button type="button" id="pulse-lens-btn" class="chip" data-canvas-lens="pulse" aria-pressed="false" title="Highlight data pulse, active anomalies and downstream symptoms" hidden>Pulse</button></div>
+                <div id="canvas-lens-group" class="canvas-mode canvas-lens" role="group" aria-label="Canvas color lens"><button type="button" class="chip is-active" data-canvas-lens="schema" aria-pressed="true" title="Color nodes by schema &amp; object type">Schema</button><button type="button" class="chip" data-canvas-lens="health" aria-pressed="false" title="Highlight empty tables, lineage orphans and unannotated objects">Health</button><button type="button" id="pulse-lens-btn" class="chip" data-canvas-lens="pulse" aria-pressed="false" title="Highlight data pulse, active anomalies and downstream symptoms" hidden>Pulse</button><button type="button" id="measures-lens-btn" class="chip" data-canvas-lens="measures" aria-pressed="false" title="Highlight objects that carry scoped metrics and their aggregation rules" hidden>Σ Measures</button></div>
                 <div id="level-switch" class="canvas-mode level-switch" role="group" aria-label="Level"><button id="show-systems" class="chip" aria-pressed="false" title="Return to the system overview; preserve other source filters">Systems</button><button id="show-all" class="chip" title="Show every object in the current filters">All objects</button></div>
                 <select id="system-jump" aria-label="Open a system" hidden></select>
                 <button id="fit-graph" class="quiet-button moved-to-inspector" title="Show the selected object and its immediate neighbours" tabindex="-1" aria-hidden="true">Neighbours</button>
@@ -165,6 +165,13 @@
               <span><i class="hl-swatch is-pulse-active"></i>Active</span>
               <span><i class="hl-swatch is-pulse-static"></i>Static</span>
               <span><i class="hl-swatch is-empty"></i>Empty</span>
+            </div>
+            <div id="measures-legend" class="health-legend measures-legend" aria-label="Measures lens legend" hidden>
+              <strong>Σ Measures lens</strong>
+              <span><i class="hl-swatch is-measure-additive"></i>Additive</span>
+              <span><i class="hl-swatch is-measure-semi"></i>Semi-additive · time rule</span>
+              <span><i class="hl-swatch is-measure-ratio"></i>Non-additive · ratio</span>
+              <span><i class="hl-swatch is-measure-fanout"></i>Fan-out caution</span>
             </div>
             <div id="canvas-busy" class="canvas-busy" role="status" aria-live="polite" hidden><span class="canvas-busy-spinner" aria-hidden="true"></span><strong>Drawing objects…</strong><small>Large views take a few seconds; the page responds again when the graph appears.</small></div>
             <div class="canvas-zoom" role="group" aria-label="Graph zoom">
@@ -345,6 +352,7 @@
     <script src="/anomaly_signals.js"></script>
     <script src="/compact_retrieval.js"></script>
     <script src="/system_blocks.js"></script>
+    <script src="/metric_semantics.js"></script>
     <script src="/app.js"></script>
     <script src="/atlas.js"></script>
   </body>

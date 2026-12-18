@@ -59,6 +59,7 @@ def compact_search_dict(
         "null_policy": "omitted",
         "query": results.query,
         "scope_hash": results.scope_hash,
+        "scoped_metrics": list(results.scoped_metrics),
         "terms": terms,
         "truncated": False,
         "view": "compact",

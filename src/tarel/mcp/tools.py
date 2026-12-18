@@ -62,12 +62,13 @@ READ_ONLY_TOOL_NAMES: tuple[str, ...] = (
     "tarel_grounding",
     "tarel_lineage_trace",
     "tarel_focus",
+    "tarel_metrics",
 )
 WRITE_TOOL_NAMES: tuple[str, ...] = ("tarel_annotate_draft",)
 
 
 class TarelMcpDispatcher:
-    """Transport-agnostic dispatcher implementing the 8 TAREL MCP tools."""
+    """Transport-agnostic dispatcher implementing the TAREL MCP tools."""
 
     def __init__(
         self,
@@ -987,6 +988,30 @@ class TarelMcpDispatcher:
             }
         payload = self._client.focus.show_compact(focus_name, **budget)
         return {"action": "show", **_compact_envelope(payload, clamped_to)}
+
+    # ------------------------------------------------------------------
+    # Tool 7b: tarel_metrics
+    # ------------------------------------------------------------------
+    def metrics(
+        self,
+        action: str = "list",
+        workspace: str | None = None,
+        *,
+        term: str | None = None,
+        system: str | None = None,
+        zone: str | None = None,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        from tarel.mcp.metrics_tool import metrics_payload
+
+        return self._execute(
+            "tarel_metrics",
+            {"action": action, "workspace": workspace, "term": term, "system": system,
+             "zone": zone, "limit": limit},
+            lambda args: metrics_payload(
+                self._client, args, default_workspace=self.config.workspace
+            ),
+        )
 
     # ------------------------------------------------------------------
     # Tool 8: tarel_annotate_draft (meta-write profile only)

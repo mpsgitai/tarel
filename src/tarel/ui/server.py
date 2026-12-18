@@ -23,6 +23,8 @@ from tarel.graph.contracts import GraphFailure
 from tarel.knowledge.contracts import KnowledgeFailure
 from tarel.lineage.contracts import LineageFailure
 from tarel.logical_joins.contracts import LogicalJoinFailure
+from tarel.metric_semantics import MetricSemanticsFailure
+from tarel.metrics.contracts import MetricFailure
 from tarel.object_bindings.contracts import ObjectBindingFailure
 from tarel.object_families.contracts import ObjectFamilyFailure
 from tarel.providers.contracts import ProviderFailure
@@ -154,6 +156,7 @@ class _Handler(BaseHTTPRequestHandler):
             "architecture.js", "architecture_actions.js", "architecture.css",
             "atlas.css", "atlas.js", "lineage_flows.js",
             "health_signals.js", "anomaly_signals.js", "compact_retrieval.js", "system_blocks.js",
+            "metric_semantics.js",
         }:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
@@ -293,6 +296,8 @@ def _ui_failure(exc: Exception) -> UIFailure:
             SemanticConceptFailure,
             LogicalEndpointFailure,
             LogicalMetadataFailure,
+            MetricFailure,
+            MetricSemanticsFailure,
             OptionalMetadataFailure,
             ReferenceMappingFailure,
             RelationshipFailure,
@@ -322,6 +327,8 @@ def _ui_failure(exc: Exception) -> UIFailure:
             "index_policy_mismatch",
             "model_index_mismatch",
             "stale_expansion_base",
+            "stale_metrics",
+            "metric_exists",
         } else 400
         if code.endswith("_not_found"):
             status = 404

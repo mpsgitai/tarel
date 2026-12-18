@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -27,12 +28,15 @@ from tarel.context.compiler import (
     DEFAULT_PREFIX_MAX_FIELDS_PER_OBJECT,
     DEFAULT_PREFIX_MAX_JOINS,
     DEFAULT_PREFIX_MAX_OBJECTS,
+    MIN_CONTEXT_CHARACTERS,
+    ContextFailure,
     ContextResult,
     compile_context,
     compile_context_from_objects,
     compile_context_from_search,
     compile_context_prefix,
     with_anomaly_signals,
+    with_scoped_metrics,
 )
 from tarel.context.guidance import ContextBrief, ContextDelta, context_brief, context_delta
 from tarel.context.hints_application import add_logical_context_hints_use_case
@@ -60,7 +64,7 @@ from tarel.runtime import TarelRuntime, resolve_runtime
 from tarel.search import SearchFailure
 from tarel.workspaces.application import load_workspace_scope
 from tarel.workspaces.projection import project_workspace_scope
-from tarel.workspaces.scope import ResolvedScope
+from tarel.workspaces.scope import ResolvedScope, ResolvedScopeObject
 
 
 def compile_context_use_case(
@@ -239,36 +243,56 @@ def compile_workspace_context_use_case(
         objects=tuple(sorted(set(selection.objects))),
         warnings=scope.warnings,
     )
-    if object_ids:
-        selected = _workspace_context_object_ids(scope, object_ids)
-        result = compile_context_from_objects(
-            projection, selected, query=query, max_objects=max_objects,
-            max_joins=max_joins, max_hops=max_hops,
-            max_fields_per_object=max_fields_per_object,
-            max_characters=max_characters, annotation_states=selected_states,
-            scope=context_scope,
-        )
-    else:
-        search = search_workspace_use_case(
-            workspace_name, query, systems=systems, graphs=graphs, areas=areas,
-            schemas=schemas, zones=zones, focuses=focuses, limit=100, mode=mode,
-            scope_objects=scope_objects,
-            model_path=model_path, n_threads=n_threads, bm25_weight=bm25_weight,
-            annotation_states=selected_states, family_mode=None, runtime=runtime,
-        )
-        result = compile_context_from_search(
+    search = None if object_ids else search_workspace_use_case(
+        workspace_name, query, systems=systems, graphs=graphs, areas=areas,
+        schemas=schemas, zones=zones, focuses=focuses, limit=100, mode=mode,
+        scope_objects=scope_objects,
+        model_path=model_path, n_threads=n_threads, bm25_weight=bm25_weight,
+        annotation_states=selected_states, family_mode=None, runtime=runtime,
+    )
+
+    def compile_within(characters: int) -> ContextResult:
+        if search is None:
+            return compile_context_from_objects(
+                projection, _workspace_context_object_ids(scope, object_ids), query=query,
+                max_objects=max_objects, max_joins=max_joins, max_hops=max_hops,
+                max_fields_per_object=max_fields_per_object,
+                max_characters=characters, annotation_states=selected_states,
+                scope=context_scope,
+            )
+        return compile_context_from_search(
             projection, search, seed_limit=seed_limit, max_objects=max_objects,
             max_joins=max_joins, max_hops=max_hops,
             max_fields_per_object=max_fields_per_object,
-            max_characters=max_characters, annotation_states=selected_states,
+            max_characters=characters, annotation_states=selected_states,
             scope=context_scope,
         )
+
+    # Anchors for metrics the question names get their characters before objects fill the
+    # budget. Without metrics the reserve is zero and compilation is unchanged; when the reserve
+    # leaves too little for the objects, compile without it and report anchors that do not fit.
+    reserve = _scoped_metric_reserve(
+        workspace_name, query, scope.objects, max_characters=max_characters,
+        validated_only=validated_only, runtime=runtime,
+    )
+    try:
+        result = compile_within(max_characters - reserve)
+    except ContextFailure as exc:
+        if not reserve or exc.code != "context_character_budget_too_small":
+            raise
+        result = compile_within(max_characters)
     result = add_logical_context_hints_use_case(
         result, tuple(loaded.values()), mode=logical_hints,
         projection=projection, runtime=runtime,
     )
     if focuses or scope_objects:
         result = replace(result, contract_version=SCOPED_CONTEXT_CONTRACT_VERSION)
+    if result.max_characters != max_characters:
+        result = replace(result, max_characters=max_characters)
+    result = _attach_scoped_metrics(
+        result, workspace_name, query, scope.objects, validated_only=validated_only,
+        runtime=runtime,
+    )
     if include_anomaly or anomaly_dir is not None:
         result = _attach_anomaly_signals(
             result,
@@ -423,6 +447,53 @@ def _workspace_context_object_ids(
             )
         selected.append(scoped_node_id(graph_name, object_id))
     return tuple(selected)
+
+
+def _scoped_metric_reserve(
+    workspace_name: str,
+    query: str,
+    scope_objects: tuple[ResolvedScopeObject, ...],
+    *,
+    max_characters: int,
+    validated_only: bool,
+    runtime: TarelRuntime | None,
+) -> int:
+    from tarel.metrics.retrieval import workspace_metric_anchors_use_case
+
+    anchors = workspace_metric_anchors_use_case(
+        workspace_name, query,
+        scope_objects=((item.graph, item.object_id) for item in scope_objects),
+        validated_only=validated_only, runtime=runtime,
+    )
+    if not anchors:
+        return 0
+    size = len(json.dumps({"scoped_metrics": list(anchors)}, ensure_ascii=False,
+                          separators=(",", ":")))
+    # Never push the object budget below the compiler's minimum: then the anchors compete for
+    # space afterwards and any that do not fit are reported as omitted.
+    return max(min(size, max_characters // 4, max_characters - MIN_CONTEXT_CHARACTERS), 0)
+
+
+def _attach_scoped_metrics(
+    result: ContextResult,
+    workspace_name: str,
+    query: str,
+    scope_objects: tuple[ResolvedScopeObject, ...],
+    *,
+    validated_only: bool,
+    runtime: TarelRuntime | None,
+) -> ContextResult:
+    from tarel.metrics.retrieval import workspace_metric_anchors_use_case
+    from tarel.workspaces.projection import scoped_node_id
+
+    in_scope = tuple((item.graph, item.object_id) for item in scope_objects)
+    packet_ids = {item.id for item in result.objects}
+    anchors = workspace_metric_anchors_use_case(
+        workspace_name, query, scope_objects=in_scope,
+        bound_objects=(key for key in in_scope if scoped_node_id(*key) in packet_ids),
+        validated_only=validated_only, runtime=runtime,
+    )
+    return with_scoped_metrics(result, anchors)
 
 
 def _attach_anomaly_signals(

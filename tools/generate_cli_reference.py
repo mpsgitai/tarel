@@ -323,6 +323,17 @@ GROUPS = {
         "semantic-concepts.md",
         "tarel concept --help",
     ),
+    "metric": (
+        "Scoped metrics",
+        "Describe existing measures per workspace, system, or zone with aggregation guardrails.",
+        (
+            "Metadata over the source measure: TAREL never calculates it. Com"
+            "peting definitions of one concept stay side by side; show, searc"
+            "h, and context list all of them instead of picking one."
+        ),
+        "scoped-metrics.md",
+        "tarel metric --help",
+    ),
     "logical-join": (
         "Logical joins",
         "Find and review discovered joins involving logical endpoints.",
@@ -428,6 +439,17 @@ GROUPS = {
     ),
 }
 NOTES = {
+    "metric pin": (
+        "Binds field names of one existing table or view; the object must"
+        " lie in the chosen scope. A pin starts as draft with operational"
+        " authority. semi_additive needs --time-agg and --time-field, WEI"
+        "GHTED_AVG needs --weight-field. --ratio-hint is text only."
+    ),
+    "metric check": (
+        "Reports scope, object and field drift plus a changed object sche"
+        "ma; exits 1 when the report has errors. Rejected metrics are ski"
+        "pped."
+    ),
     "graph annotate": (
         "Processes eligible objects through a provider. --object is repea"
         "table; there is no --focus option. Translate a focus to per-grap"
@@ -766,6 +788,7 @@ DOC_TARGETS = {
     "object-families.md": "contracts.md#object-families",
     "object-value-bindings.md": "contracts.md#object-to-value-bindings",
     "semantic-concepts.md": "contracts.md#semantic-concepts",
+    "scoped-metrics.md": "contracts.md#scoped-metrics",
     "logical-join-discovery.md": "contracts.md#logical-joins",
     "reference-mappings.md": "contracts.md#reference-mappings",
     "family-focus.md": "contracts.md#families-in-report-focus",
@@ -870,6 +893,10 @@ RESULTS = {
         "g."
     ),
     "concept": "Concept document, matching representations, or review result with current usage.",
+    "metric": (
+        "Metric listing, change with the new workspace revision, resolution with guardrails, "
+        "check report, or measure candidates."
+    ),
     "logical-join": "Logical join records and effective review/usage state.",
     "reference-mapping": (
         "Value-free mapping candidates, selected matches, or review resul"
