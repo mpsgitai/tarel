@@ -65,6 +65,7 @@ class ObservationSeries:
         self.snapshots: dict[str, list[float]] = {}
         self.snapshot_origin: dict[str, tuple[str, bool]] = {}
         self.freshness_h: dict[str, float] = {}
+        self.freshness_as_of: dict[str, str] = {}
         self.latest_scalars: dict[tuple[str, str | None, str], tuple[float, str]] = {}
         for _, run_id, item in records:
             key = (item.object_id, item.field_name, item.metric, item.upstream_object_id)
@@ -74,6 +75,9 @@ class ObservationSeries:
                     self.snapshot_origin[item.object_id] = (item.origin, item.is_estimate)
                 elif item.metric == "freshness_h" and item.value is not None:
                     self.freshness_h[item.object_id] = item.value
+                    if len(run_id) >= 12 and run_id.startswith("run_") and run_id[4:12].isdigit():
+                        d = run_id[4:12]
+                        self.freshness_as_of[item.object_id] = f"{d[:4]}-{d[4:6]}-{d[6:8]}"
                 elif item.value is not None:
                     self.latest_scalars[(item.object_id, item.field_name, item.metric)] = (
                         item.value,
@@ -86,6 +90,32 @@ class ObservationSeries:
                 self.history.setdefault(key, {}).setdefault(item.bucket_date, []).append(
                     (run_id, item.value)
                 )
+
+
+def _effective_freshness_h(series: ObservationSeries, obj: str, day: date) -> float | None:
+    """Recompute staleness against `day` even when unchanged objects skipped Stage 2."""
+    candidates: list[float] = []
+    stored = series.freshness_h.get(obj)
+    if stored is not None:
+        recorded_day_str = series.freshness_as_of.get(obj)
+        extra_h = 0.0
+        if recorded_day_str:
+            try:
+                recorded_day = date.fromisoformat(recorded_day_str)
+                if day > recorded_day:
+                    extra_h = float((day - recorded_day).days * 24)
+            except ValueError:
+                pass
+        candidates.append(stored + extra_h)
+    row_buckets = series.values.get((obj, None, "rows", None), {})
+    nonzero_days = [b for b, v in row_buckets.items() if v > 0]
+    if nonzero_days:
+        try:
+            latest_b = date.fromisoformat(max(nonzero_days))
+            candidates.append(max(0.0, float((day - latest_b).days * 24)))
+        except ValueError:
+            pass
+    return max(candidates) if candidates else None
 
 
 def build_coverage_ledger(entries: Sequence[CoverageEntry]) -> CoverageLedger:
@@ -213,7 +243,7 @@ def evaluate_observations(
                 True,
             )
         cadence = cadences.get(obj)
-        fresh = series.freshness_h.get(obj)
+        fresh = _effective_freshness_h(series, obj, day)
         if cadence and fresh is not None and cadence in CADENCE_MAX_HOURS:
             limit = CADENCE_MAX_HOURS[cadence]
             if fresh > limit:

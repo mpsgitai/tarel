@@ -375,6 +375,7 @@ class McpSourceBridge:
             {
                 "target": _target_dict(request.url, request.database, request.credential),
                 "objects": [item.to_dict() for item in request.objects],
+                "allow_aggregate_fallback": request.allow_aggregate_fallback,
             },
         )
         return ObserveMetadataResult.from_dict(payload)
@@ -401,6 +402,7 @@ class McpSourceBridge:
                 "max_columns": request.max_columns,
                 "timeout_seconds": request.timeout_seconds,
                 "max_file_bytes": request.max_file_bytes,
+                "expected_headers": list(request.expected_headers),
             },
         )
         return ObserveWindowResult.from_dict(payload)

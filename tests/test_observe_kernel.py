@@ -240,9 +240,21 @@ class ObserveKernelTests(unittest.TestCase):
             client.runtime.source_store().save(
                 dc_replace(hr_profile, enrichment_permissions=("metadata_stats",))
             )
+            # Without sqlite_stat1, metadata-only NEVER runs COUNT(*) -> honest no_catalog_stats
+            run_hr_no_stats = client.observe.run(graphs=("hr",), as_of="2026-12-12")
+            self.assertEqual(run_hr_no_stats.coverage.blind, 0)
+            self.assertEqual(run_hr_no_stats.coverage.degraded_reasons.get("no_catalog_stats"), 3)
+            self.assertEqual(
+                run_hr_no_stats.coverage.degraded_reasons.get("virtual_view_uncounted"), 1
+            )
+
+            # Once ANALYZE populates sqlite_stat1, metadata-only observes all 3 tables with 0 scans!
+            with closing(sqlite3.connect(hr_db)) as conn:
+                conn.execute("ANALYZE")
+                conn.commit()
             run_hr = client.observe.run(graphs=("hr",), as_of="2026-12-12")
             self.assertEqual(run_hr.coverage.blind, 0)
-            self.assertEqual(run_hr.coverage.observed, 3)  # 3 tables at L0 pulse!
+            self.assertEqual(run_hr.coverage.observed, 3)  # 3 tables at L0 pulse via sqlite_stat1!
             self.assertEqual(run_hr.coverage.degraded, 1)  # 1 virtual view
 
     def test_sqlserver_stage1_parser_and_sargable_predicates(self) -> None:

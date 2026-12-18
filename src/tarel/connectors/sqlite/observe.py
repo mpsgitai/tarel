@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import sqlite3
 import time
 from contextlib import closing
@@ -28,6 +30,37 @@ _MAX_SMALL_DOMAIN = 20
 _QUANTILES: tuple[tuple[str, float], ...] = (("p10", 0.1), ("p50", 0.5), ("p90", 0.9))
 
 
+def _sqlite_version_token(path: Path, st: os.stat_result) -> tuple[str, str]:
+    """Build an O(1) version token covering main db, WAL frames, and SHM wal-index header."""
+    latest_mtime = st.st_mtime
+    parts = [f"m:{st.st_mtime_ns}:{st.st_size}"]
+    wal_path = Path(f"{path}-wal")
+    try:
+        wal_st = wal_path.stat()
+        latest_mtime = max(latest_mtime, wal_st.st_mtime)
+        h = hashlib.sha256()
+        with wal_path.open("rb") as fh:
+            h.update(fh.read(32))
+            if wal_st.st_size > 32:
+                fh.seek(max(32, wal_st.st_size - 64))
+                h.update(fh.read(64))
+        parts.append(f"w:{wal_st.st_mtime_ns}:{wal_st.st_size}:{h.hexdigest()[:12]}")
+    except OSError:
+        pass
+    shm_path = Path(f"{path}-shm")
+    try:
+        shm_st = shm_path.stat()
+        latest_mtime = max(latest_mtime, shm_st.st_mtime)
+        with shm_path.open("rb") as fh:
+            shm_hdr = fh.read(136)
+        shm_digest = hashlib.sha256(shm_hdr).hexdigest()[:12]
+        parts.append(f"s:{shm_st.st_mtime_ns}:{shm_digest}")
+    except OSError:
+        pass
+    last_mod = datetime.fromtimestamp(latest_mtime, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return "|".join(parts), last_mod
+
+
 def sqlite_observe_metadata(
     connector_name: str,
     path: Path,
@@ -43,11 +76,12 @@ def sqlite_observe_metadata(
             f"SQLite file could not be inspected ({type(exc).__name__}).",
         ) from exc
 
-    file_token = f"{st.st_mtime_ns}:{st.st_size}"
-    last_mod = datetime.fromtimestamp(st.st_mtime, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    file_token, last_mod = _sqlite_version_token(path, st)
     snapshots: list[ObjectMetadataSnapshot] = []
     try:
         with closing(_connect_ro(path)) as conn:
+            schema_ver = int(conn.execute("PRAGMA schema_version").fetchone()[0])
+            file_token = f"{file_token}:sv{schema_ver}"
             kinds = {
                 str(row[0]): str(row[1])
                 for row in conn.execute(
@@ -108,7 +142,7 @@ def sqlite_observe_metadata(
                             is_estimate=True,
                         )
                     )
-                else:
+                elif request.allow_aggregate_fallback:
                     exact_rows = int(
                         conn.execute(f"SELECT COUNT(*) FROM {_quote(ref.object_name)}").fetchone()[
                             0
@@ -125,6 +159,22 @@ def sqlite_observe_metadata(
                             last_modified_at=last_mod,
                             origin="window_query",
                             is_estimate=False,
+                        )
+                    )
+                else:
+                    # Metadata-only mode: never run COUNT(*) when sqlite_stat1 is absent.
+                    snapshots.append(
+                        ObjectMetadataSnapshot(
+                            namespace=ref.namespace or "main",
+                            object_name=ref.object_name,
+                            kind="table",
+                            row_count=None,
+                            byte_size=st.st_size,
+                            version_token=file_token,
+                            last_modified_at=last_mod,
+                            origin="catalog_stats",
+                            is_estimate=True,
+                            note="no_catalog_stats",
                         )
                     )
     except ConnectorFailure:

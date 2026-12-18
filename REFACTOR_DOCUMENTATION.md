@@ -4067,7 +4067,7 @@ Observation use cases: run, digest, coverage, ignore, and annotation policy upda
     - `observe_ignore_use_case`: Record an explained event so future baselines stay clean. Calls `ObserveIgnoreResult`; raises `ObserveError`.
     - `observe_set_policy_use_case`: Attach or update an annotation-driven ObservationPolicy on a graph object. Calls `GraphAnnotation`, `AnnotationProvenance`; uses the graph store; raises `ObserveError`.
     - `observe_add_conservation_use_case`: Attach a cross-layer Measure Conservation rule directly to a downstream object annotation. Calls `GraphAnnotation`, `AnnotationProvenance`; uses the graph store; raises `ObserveError`.
-    - `_run_stage3_conservation`: Run Stage 3 Measure Conservation and correlated FK orphan checks for eligible edges. Calls `discover_conservation_specs`, `fk_targets_for_graph`, `ConservationCheckContext`, `run_conservation_check`, `ObserveTimeAxis`, `RunCostSummary`.
+    - `_run_stage3_conservation`: Run Stage 3 Measure Conservation and correlated FK orphan checks for eligible edges. Calls `discover_conservation_specs`, `fk_targets_for_graph`, `ConservationCheckContext`, `run_conservation_check`, `ObserveTimeAxis`.
 - **Output:** returns `ObserveCoverageResult`, `ObserveDigestResult`, `ObserveIgnoreResult`, `ObserveRunResult`, `dict[str, object]`; saves documents to a store
 - **Uses:** `tarel.connectors.application`, `tarel.connectors.contracts`, `tarel.connectors.host`, `tarel.connectors.observe_contracts`, `tarel.errors`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.lineage.application`, `tarel.observe.conservation`, `tarel.observe.contracts`, `tarel.observe.detector`, `tarel.observe.policy`, `tarel.observe.store`, `tarel.runtime`, `tarel.sources.contracts`, `tarel.workspaces.application`
 - **Used by:** `tarel.cli.observe`, `tarel.sdk.observe`
@@ -4176,12 +4176,13 @@ Annotation-driven policy inheritance, Tarel Wall clamping, and Semantic TimeAxis
 
 SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
 
-- **Input:** parameters `bucket_date: str`, `cost: RunCostSummary | None`, `cost: RunCostSummary`, `coverage: CoverageLedger`, `created_at: str`, `edge_shifts: Sequence[dict[str, object]]`, `findings: Iterable[Finding]`, `graph_name: str`, `graph_revision: str`, `graphs: Sequence[str]`, `metric: str | None`, `object_ids: Sequence[str]` …; opens database connections
+- **Input:** parameters `add_stage3_checks: int`, `bucket_date: str`, `cost: RunCostSummary | None`, `cost: RunCostSummary`, `coverage: CoverageLedger`, `created_at: str`, `edge_shifts: Sequence[dict[str, object]]`, `findings: Iterable[Finding]`, `graph_name: str`, `graph_revision: str`, `graphs: Sequence[str]`, `metric: str | None` …; opens database connections
 - **Processing:**
     - `ObservationStore`: Local filesystem store under `<state_root>/anomaly/` (never writes `.tarel/graphs/`).
     - `ObservationStore.load_version_tokens`: Return `{object_id: (version_token, last_modified_at)}` for change-gating Stage 2.
     - `ObservationStore.load_latest_coverage`: Return the latest recorded CoverageEntry payload per `(graph, object_id)`.
     - `ObservationStore.record_run`: record run; returns `int`.
+    - `ObservationStore.append_to_run`: Attach auxiliary stage observations/state to an existing logical run.
     - `ObservationStore.load_observations`: Load `(graph_name, run_id, StoredObservation)` ordered chronologically. Calls `StoredObservation`.
     - `ObservationStore.load_latest_runs`: Return `(latest_run_id_by_graph, previous_phys_rev_by_graph, max_observed_at, cost)`. Calls `RunCostSummary`.
     - `ObservationStore.load_ignored`: load ignored; returns `set[tuple[str, str | None, str]]`.

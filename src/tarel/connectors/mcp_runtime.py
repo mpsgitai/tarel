@@ -413,6 +413,7 @@ class SourceMcpDispatcher:
                 url=url,
                 database=database,
                 objects=objects,
+                allow_aggregate_fallback=bool(args.get("allow_aggregate_fallback", False)),
                 credential=credential,
             )
         )
@@ -454,6 +455,12 @@ class SourceMcpDispatcher:
         if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (int, float)):
             raise ConnectorFailure("invalid_request", "timeout_seconds must be a number.")
         max_file_bytes = _optional_positive_int(args.get("max_file_bytes"), "max_file_bytes")
+        raw_expected = args.get("expected_headers")
+        expected_headers = (
+            tuple(str(item) for item in raw_expected if isinstance(item, str))
+            if isinstance(raw_expected, list)
+            else ()
+        )
         observer = cast(ObserveWindowConnector, self.connector)
         result = observer.observe_window(
             ObserveWindowRequest(
@@ -471,6 +478,7 @@ class SourceMcpDispatcher:
                 max_columns=_int_arg(args.get("max_columns", 24), "max_columns"),
                 timeout_seconds=float(raw_timeout),
                 max_file_bytes=max_file_bytes,
+                expected_headers=expected_headers,
                 credential=credential,
             )
         )

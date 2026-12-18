@@ -188,6 +188,7 @@ def observe_run_use_case(
                     with configured.session():
                         # Stage 1: single batch metadata pulse
                         snaps_by_key: dict[tuple[str, str], ObjectMetadataSnapshot] = {}
+                        meta_failed = False
                         if "observe_metadata" in caps:
                             refs = tuple(
                                 ObserveObjectRef(p.namespace, p.name, p.kind) for p in active_plans
@@ -200,6 +201,9 @@ def observe_run_use_case(
                                         url=configured.url,
                                         database=configured.database,
                                         objects=refs,
+                                        allow_aggregate_fallback=source.allows_enrichment(
+                                            "aggregates"
+                                        ),
                                         credential=configured.credential,
                                     )
                                 )
@@ -209,6 +213,7 @@ def observe_run_use_case(
                                     snaps_by_key[key] = meta_snap
                             except ConnectorFailure:
                                 snaps_by_key = {}
+                                meta_failed = True
 
                         # Priority sort for Stage 2: deep > standard > watch
                         stage2_candidates = sorted(
@@ -267,11 +272,31 @@ def observe_run_use_case(
                             if LEVEL_RANK[p.effective_level] < LEVEL_RANK["watch"]:
                                 status = p.coverage_status
                                 reason = p.coverage_reason
-                                if snap is not None and snap.note == "virtual_view":
+                                eff_depth: str | None = None
+                                eff_level: str | None = None
+                                if meta_failed:
+                                    status = "blind"
+                                    eff_depth = "off"
+                                    eff_level = "off"
+                                    reason = "metadata_query_failed"
+                                elif snap is None or snap.note == "object_not_found":
+                                    status = "blind"
+                                    eff_depth = "off"
+                                    eff_level = "off"
+                                    reason = "object_not_found"
+                                elif snap.note == "virtual_view":
                                     status = "degraded"
                                     reason = reason or "virtual_view_uncounted"
+                                elif snap.note == "no_catalog_stats":
+                                    status = "degraded"
+                                    reason = reason or "no_catalog_stats"
                                 entry = _entry_from_plan(
-                                    p, status=status, reason=reason, origin=snap_origin,
+                                    p,
+                                    status=status,
+                                    depth=eff_depth,
+                                    effective=eff_level,
+                                    reason=reason,
+                                    origin=None if status == "blind" else snap_origin,
                                     is_estimate=snap_est,
                                 )
                                 g_entries.append(entry)
@@ -363,6 +388,7 @@ def observe_run_use_case(
                                         max_columns=p.budget.max_columns,
                                         timeout_seconds=p.budget.max_query_seconds,
                                         max_file_bytes=p.budget.max_file_bytes,
+                                        expected_headers=tuple(f.name for f in p.fields),
                                         credential=configured.credential,
                                     )
                                 )
@@ -386,19 +412,19 @@ def observe_run_use_case(
                                     )
                                 status = p.coverage_status
                                 reason = p.coverage_reason
-                                eff_depth: str | None = None
-                                eff_level: str | None = None
+                                win_depth: str | None = None
+                                win_level: str | None = None
                                 if win_res.note:
                                     status = "degraded"
                                     reason = win_res.note
                                     if not win_res.points:
-                                        eff_depth = "L0"
-                                        eff_level = "pulse"
+                                        win_depth = "L0"
+                                        win_level = "pulse"
                                 entry = _entry_from_plan(
                                     p,
                                     status=status,
-                                    depth=eff_depth,
-                                    effective=eff_level,
+                                    depth=win_depth,
+                                    effective=win_level,
                                     reason=reason,
                                     origin=win_res.origin,
                                     is_estimate=win_res.is_estimate,
@@ -749,11 +775,14 @@ def observe_set_policy_use_case(
     if min_cohort_size is not None:
         existing_raw["min_cohort_size"] = min_cohort_size
     validated_pol = ObservationPolicy.from_dict(existing_raw)
+    merged_observe = validated_pol.to_dict()
+    if isinstance(existing_raw.get("conservation"), list) and existing_raw["conservation"]:
+        merged_observe["conservation"] = list(existing_raw["conservation"])
 
     if node.annotation is not None:
         new_ann = replace(
             node.annotation,
-            observe=validated_pol.to_dict(),
+            observe=merged_observe,
             state="validated" if validate else node.annotation.state,
         )
     else:
@@ -761,7 +790,7 @@ def observe_set_policy_use_case(
             description=f"Observed object {node.label}.",
             provenance=AnnotationProvenance(source="human" if validate else "agent"),
             state="validated" if validate else "draft",
-            observe=validated_pol.to_dict(),
+            observe=merged_observe,
         )
     nodes[target_idx] = replace(node, annotation=new_ann)
     updated_doc = replace(doc, nodes=tuple(nodes))
@@ -769,7 +798,7 @@ def observe_set_policy_use_case(
     return {
         "graph": graph,
         "object_id": object_id,
-        "observe": validated_pol.to_dict(),
+        "observe": merged_observe,
         "state": new_ann.state,
         "status": "ok",
     }
@@ -996,16 +1025,13 @@ def _run_stage3_conservation(
                 (ent.object_id, None, None, upgraded)
             )
     for gname in sorted(set(obs_by_graph) | set(l3_state_updates_by_graph)):
-        sg = next(item for item in scoped_graphs if item.name == gname)
-        total_written += store.record_run(
-            run_id=f"{run_id}_{gname}_conserve",
+        total_written += store.append_to_run(
+            run_id=f"{run_id}_{gname}",
             observed_at=observed_at,
             graph_name=gname,
-            graph_revision=sg.revision,
-            physical_revision=sg.physical_revision,
             observations=obs_by_graph.get(gname, ()),
             state_updates=l3_state_updates_by_graph.get(gname, ()),
-            cost=RunCostSummary(0.0, 0, 0, 0, total_checks, 0),
+            add_stage3_checks=total_checks,
         )
     return total_written, total_checks
 
@@ -1177,16 +1203,11 @@ def _record_lineage_ratios(
                     )
                 )
     for gname, obs in by_graph.items():
-        sg = next(item for item in scoped_graphs if item.name == gname)
-        store.record_run(
-            run_id=f"{run_id}_{gname}_lineage",
+        store.append_to_run(
+            run_id=f"{run_id}_{gname}",
             observed_at=observed_at,
             graph_name=gname,
-            graph_revision=sg.revision,
-            physical_revision=sg.physical_revision,
             observations=obs,
-            state_updates=(),
-            cost=RunCostSummary(0.0, 0, 0, 0, 0, 0),
         )
 
 

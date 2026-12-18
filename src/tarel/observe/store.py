@@ -265,6 +265,70 @@ class ObservationStore:
                 )
         return len(observations)
 
+    def append_to_run(
+        self,
+        *,
+        run_id: str,
+        observed_at: str,
+        graph_name: str,
+        observations: Sequence[StoredObservation],
+        state_updates: Sequence[tuple[str, str | None, str | None, CoverageEntry]] = (),
+        add_stage3_checks: int = 0,
+    ) -> int:
+        """Attach auxiliary stage observations/state to an existing logical run."""
+        with closing(self._connect()) as conn, conn:
+            if add_stage3_checks > 0:
+                conn.execute(
+                    "UPDATE runs SET stage3_checks = stage3_checks + ? "
+                    "WHERE run_id = ? AND graph_name = ?",
+                    (add_stage3_checks, run_id, graph_name),
+                )
+            if observations:
+                conn.executemany(
+                    "INSERT INTO observations ("
+                    "run_id, observed_at, bucket_date, graph_name, object_id, field_name, "
+                    "upstream_object_id, metric, value, distribution_json, origin, is_estimate"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        (
+                            run_id,
+                            observed_at,
+                            item.bucket_date,
+                            graph_name,
+                            item.object_id,
+                            item.field_name,
+                            item.upstream_object_id,
+                            item.metric,
+                            item.value,
+                            (
+                                json.dumps(
+                                    item.distribution,
+                                    ensure_ascii=False,
+                                    sort_keys=True,
+                                    separators=(",", ":"),
+                                )
+                                if item.distribution is not None
+                                else None
+                            ),
+                            item.origin,
+                            1 if item.is_estimate else 0,
+                        )
+                        for item in observations
+                    ],
+                )
+            for object_id, _, _, cov in state_updates:
+                conn.execute(
+                    "UPDATE object_state SET coverage_json = ?, last_observed_at = ? "
+                    "WHERE graph_name = ? AND object_id = ?",
+                    (
+                        json.dumps(cov.to_dict(), ensure_ascii=False, sort_keys=True),
+                        observed_at,
+                        graph_name,
+                        object_id,
+                    ),
+                )
+        return len(observations)
+
     def load_observations(
         self,
         graphs: Sequence[str],

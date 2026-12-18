@@ -286,7 +286,32 @@ def run_conservation_check(
         d_sum = d_b.sum_value if (d_b and d_b.sum_value is not None) else 0.0
         u_rows = u_b.row_count if u_b else 0
         d_rows = d_b.row_count if d_b else 0
-        if u_sum == 0.0:
+        if abs(u_sum) < 1e-12:
+            if abs(d_sum) < 1e-12:
+                continue
+            # Upstream is 0 while downstream has nonzero mass -> explicit conservation breach!
+            breached = True
+            ratio = 0.0
+            missing = round(d_sum - u_sum, 4)
+            if worst_ratio is None or abs(ratio - 1.0) >= abs(worst_ratio - 1.0):
+                worst_ratio = ratio
+                worst_detail = {
+                    "bucket": b,
+                    "downstream_field": spec.downstream_field,
+                    "downstream_rows": d_rows,
+                    "downstream_sum": round(d_sum, 4),
+                    "grain": spec.grain,
+                    "mass_delta": missing,
+                    "mass_ratio": ratio,
+                    "mode": spec.mode,
+                    "tolerance": spec.tolerance,
+                    "upstream_field": spec.upstream_field,
+                    "upstream_label": upstream.label,
+                    "upstream_object_id": upstream.object_id,
+                    "upstream_rows": u_rows,
+                    "upstream_sum": round(u_sum, 4),
+                    "upstream_zero_breach": True,
+                }
             continue
         ratio = round(d_sum / u_sum, 6)
         missing = round(d_sum - u_sum, 4)

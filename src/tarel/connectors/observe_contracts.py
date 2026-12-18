@@ -83,6 +83,7 @@ class ObserveMetadataRequest:
     url: str = field(repr=False)
     database: str | None
     objects: tuple[ObserveObjectRef, ...]
+    allow_aggregate_fallback: bool = False
     credential: Credential | None = field(default=None, repr=False)
 
 
@@ -256,6 +257,7 @@ class ObserveWindowRequest:
     max_columns: int = 24
     timeout_seconds: float = 10.0
     max_file_bytes: int | None = None
+    expected_headers: tuple[str, ...] = ()
     credential: Credential | None = field(default=None, repr=False)
 
 

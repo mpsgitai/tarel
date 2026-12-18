@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import posixpath
 import re
 import time
 import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -186,10 +187,7 @@ class FilesConnector:
             headers, row_iter = _stream_delimited(file_path, delimiter=delim)
 
         header_fp = _sha("|".join(headers))
-        expected_headers = [c.name for c in request.columns]
-        # Include time_axis field if passed separately
-        if request.time_axis and request.time_axis.field not in expected_headers:
-            expected_headers = [request.time_axis.field, *expected_headers]
+        expected_headers = list(request.expected_headers)
         header_drift = 1.0 if expected_headers and set(expected_headers) != set(headers) else 0.0
 
         col_specs = {c.name: c for c in request.columns[: max(1, request.max_columns)]}
@@ -357,21 +355,72 @@ class FilesConnector:
                 f"Measure field {request.measure_field!r} not found in {request.object_name}.",
             )
         m_idx = headers.index(request.measure_field)
-        total = 0.0
-        rows = 0
+        grain = request.grain or "total"
+        if grain not in {"total", "day", "month"}:
+            raise ConnectorFailure(
+                "invalid_request",
+                f"Unsupported conservation grain {grain!r} for files connector.",
+            )
+        t_idx: int | None = None
+        start_d: date | None = None
+        end_d: date | None = None
+        t_enc: str | None = None
+        if grain != "total":
+            if request.time_axis is None or request.time_axis.field not in headers:
+                raise ConnectorFailure(
+                    "invalid_request",
+                    f"Grain {grain!r} requires time_axis present in {request.object_name} headers.",
+                )
+            t_idx = headers.index(request.time_axis.field)
+            t_enc = request.time_axis.encoding
+            start_d = date.fromisoformat(request.time_axis.start_date)
+            end_d = date.fromisoformat(request.time_axis.end_date)
+
+        sums_by_bucket: dict[str, float] = {}
+        rows_by_bucket: dict[str, int] = {}
         for row in row_iter:
-            rows += 1
+            bucket_key = "total"
+            if t_idx is not None and t_enc is not None:
+                raw_t = row[t_idx] if t_idx < len(row) else ""
+                parsed_d = _parse_row_date(raw_t, t_enc)
+                if parsed_d is None:
+                    continue
+                if start_d is not None and parsed_d < start_d:
+                    continue
+                if end_d is not None and parsed_d > end_d:
+                    continue
+                bucket_key = (
+                    parsed_d.isoformat()
+                    if grain == "day"
+                    else f"{parsed_d.year:04d}-{parsed_d.month:02d}-01"
+                )
+            rows_by_bucket[bucket_key] = rows_by_bucket.get(bucket_key, 0) + 1
             if m_idx < len(row):
                 num = _parse_number(row[m_idx])
                 if num is not None:
-                    total += num
+                    sums_by_bucket[bucket_key] = sums_by_bucket.get(bucket_key, 0.0) + num
+                else:
+                    sums_by_bucket.setdefault(bucket_key, 0.0)
+            else:
+                sums_by_bucket.setdefault(bucket_key, 0.0)
+
+        buckets = tuple(
+            CheckBucketValue(
+                bucket=b,
+                row_count=rows_by_bucket[b],
+                sum_value=round(sums_by_bucket.get(b, 0.0), 4),
+            )
+            for b in sorted(rows_by_bucket)
+        )
+        if grain == "total" and not buckets:
+            buckets = (CheckBucketValue(bucket="total", row_count=0, sum_value=0.0),)
         return ObserveCheckResult(
             connector=self.manifest.name,
             catalog=request.database or directory.name,
             check_kind="measure_sum",
             namespace=request.namespace,
             object_name=request.object_name,
-            buckets=(CheckBucketValue(bucket="total", row_count=rows, sum_value=round(total, 4)),),
+            buckets=buckets,
             origin="file_stream",
             is_estimate=False,
             duration_ms=(time.perf_counter() - started) * 1000.0,
@@ -494,19 +543,22 @@ def _read_xlsx_rows(path: Path, sheet_name: str) -> list[list[str]]:
         with zipfile.ZipFile(path, "r") as zf:
             wb = ET.fromstring(zf.read("xl/workbook.xml"))
             sheets = wb.findall(".//main:sheets/main:sheet", _XLSX_NS)
+            rel_id: str | None = None
             sheet_idx: int | None = None
+            r_attr = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
             for idx, el in enumerate(sheets, 1):
                 if el.attrib.get("name") == sheet_name:
                     sheet_idx = idx
+                    rel_id = el.attrib.get(r_attr)
                     break
             if sheet_idx is None:
                 raise ConnectorFailure("object_not_found", f"Sheet {sheet_name!r} not found.")
+            sheet_path = _resolve_xlsx_sheet_path(zf, rel_id, sheet_idx)
             shared: list[str] = []
             if "xl/sharedStrings.xml" in zf.namelist():
                 ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
                 for si in ss_root.findall("main:si", _XLSX_NS):
                     shared.append("".join(t.text or "" for t in si.findall(".//main:t", _XLSX_NS)))
-            sheet_path = f"xl/worksheets/sheet{sheet_idx}.xml"
             sheet_root = ET.fromstring(zf.read(sheet_path))
     except ConnectorFailure:
         raise
@@ -541,6 +593,50 @@ def _read_xlsx_rows(path: Path, sheet_name: str) -> list[list[str]]:
             if any(row_list):
                 parsed_rows.append(row_list)
     return parsed_rows
+
+
+def _resolve_xlsx_sheet_path(
+    zf: zipfile.ZipFile, rel_id: str | None, fallback_idx: int
+) -> str:
+    """Resolve an OOXML worksheet XML path via xl/_rels/workbook.xml.rels."""
+    if rel_id and "xl/_rels/workbook.xml.rels" in zf.namelist():
+        rels_root = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+        for rel in rels_root:
+            if rel.tag.endswith("Relationship") and rel.attrib.get("Id") == rel_id:
+                target = rel.attrib.get("Target", "").strip()
+                if target:
+                    if target.startswith("/"):
+                        return target.lstrip("/")
+                    return posixpath.normpath(posixpath.join("xl", target))
+    return f"xl/worksheets/sheet{fallback_idx}.xml"
+
+
+def _parse_row_date(value: str, encoding: str) -> date | None:
+    """Parse a CSV/Excel date cell according to ObserveTimeAxis.encoding."""
+    raw = value.strip()
+    if not raw:
+        return None
+    if encoding == "yyyymmdd_int":
+        num = _parse_int(raw)
+        if num is None or num < 10000101 or num > 99991231:
+            return None
+        try:
+            return date(num // 10_000, (num // 100) % 100, num % 100)
+        except ValueError:
+            return None
+    if encoding in {"epoch_s", "epoch_ms"}:
+        num_f = _parse_number(raw)
+        if num_f is None:
+            return None
+        secs = num_f / 1000.0 if encoding == "epoch_ms" else num_f
+        try:
+            return datetime.fromtimestamp(secs, tz=UTC).date()
+        except (OSError, OverflowError, ValueError):
+            return None
+    try:
+        return date.fromisoformat(raw[:10])
+    except ValueError:
+        return None
 
 
 def _col_ref_to_index(cell_ref: str) -> int:
