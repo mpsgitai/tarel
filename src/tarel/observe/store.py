@@ -117,7 +117,14 @@ _PREVIOUS_AXIS_SQL = (
 
 
 def _axis_signature(cov: CoverageEntry) -> str | None:
+    """The axis of freshly sketched Stage 2 windows; None keeps the stored signature.
+
+    Skipped, budget-capped or metadata-only entries did not record windows on their axis, so
+    they must not advance it: the next run has to keep bypassing the change gate.
+    """
     if not cov.time_axis or not cov.time_encoding:
+        return None
+    if cov.status != "observed" or cov.stage2_skipped or cov.depth in {"off", "L0"}:
         return None
     return f"{cov.time_axis}|{cov.time_encoding}"
 
@@ -170,6 +177,25 @@ class ObservationStore:
                 (graph_name,),
             ).fetchall()
             return {str(r[0]): (r[1], r[2]) for r in rows}
+
+    def load_axis_signatures(self, graph_name: str) -> dict[str, str]:
+        """Return `{object_id: "time_field|time_encoding"}` of the last sketched Stage 2 windows."""
+        conn = self._connect_ro()
+        if conn is None:
+            return {}
+        with closing(conn):
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(object_state)")}
+            if not columns:
+                return {}
+            stored = "axis_signature" if "axis_signature" in columns else "NULL"
+            rows = conn.execute(
+                f"SELECT object_id, COALESCE({stored}, "
+                "json_extract(coverage_json, '$.time_axis') || '|' || "
+                "json_extract(coverage_json, '$.time_encoding')) "
+                "FROM object_state WHERE graph_name = ?",
+                (graph_name,),
+            ).fetchall()
+        return {str(r[0]): str(r[1]) for r in rows if r[1] is not None}
 
     def load_latest_coverage(self, graphs: Sequence[str]) -> dict[tuple[str, str], dict[str, Any]]:
         """Return the latest recorded CoverageEntry payload per `(graph, object_id)`."""

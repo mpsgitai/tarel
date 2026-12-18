@@ -26,6 +26,7 @@ from tarel.connectors.observe_contracts import (
     bucket_period_end,
     next_month,
     window_bucket_days,
+    window_start,
 )
 
 _TOP_K = 8
@@ -224,8 +225,8 @@ def sqlite_observe_window(
 
     axis = request.time_axis
     as_of_date = date.fromisoformat(request.as_of)
-    first_date = date.fromisoformat(axis.start_date)
     last_date = date.fromisoformat(axis.end_date)
+    first_date = window_start(date.fromisoformat(axis.start_date), last_date, axis.encoding)
 
     eligible_cols = [c for c in request.columns if c.name != axis.field]
     sampled_cols = eligible_cols[: max(1, request.max_columns)] if eligible_cols else []

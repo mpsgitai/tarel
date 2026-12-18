@@ -9,7 +9,7 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from tarel.anomaly_history import _connect as connect_pulse_store
@@ -240,6 +240,135 @@ class MonthAxisObserveTests(unittest.TestCase):
                     "mart", object_id, time_field="year_month", time_encoding="yyyy-mm"
                 )
             self.assertEqual(ctx.exception.code, "invalid_time_encoding")
+
+
+def _make_year_db(db_path: Path, *, nov_rows: int = 30) -> None:
+    """Twelve months of a monthly mart; November can be made short."""
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.execute("CREATE TABLE mart_sales_monthly (year_month TEXT, region TEXT, revenue REAL)")
+        for month in range(1, 13):
+            count = nov_rows if month == 11 else 30
+            conn.executemany(
+                "INSERT INTO mart_sales_monthly VALUES (?, ?, ?)",
+                [(f"2026-{month:02d}", "EU", 100.0) for _ in range(count)],
+            )
+        conn.commit()
+
+
+def _make_fact_and_mart(db_path: Path, *, nov_mart_sum: float = 30.0) -> None:
+    """A daily fact (one unit per day) and the monthly mart built from it."""
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE fact_sale (sale_id INTEGER PRIMARY KEY, sale_date TEXT, units REAL);
+            CREATE TABLE mart_units_monthly (year_month TEXT, units REAL);
+            """
+        )
+        day, sale_id = date(2026, 11, 1), 1
+        while day <= date(2026, 12, 18):
+            conn.execute("INSERT INTO fact_sale VALUES (?, ?, 1.0)", (sale_id, day.isoformat()))
+            day, sale_id = day + timedelta(days=1), sale_id + 1
+        conn.executemany(
+            "INSERT INTO mart_units_monthly VALUES (?, ?)",
+            [("2026-11", nov_mart_sum), ("2026-12", 18.0)],
+        )
+        conn.commit()
+
+
+def _object_id(client: Tarel, label: str) -> str:
+    return next(n.id for n in client.graph.load("mart").nodes if n.label == label)
+
+
+class MonthGrainReviewTests(unittest.TestCase):
+    """Month grains in freshness, the change gate, the detector, and conservation windows."""
+
+    def _client(self, root: Path, maker, **kwargs) -> Tarel:  # type: ignore[no-untyped-def]
+        db_path = root / "mart.sqlite"
+        maker(db_path, **kwargs)
+        client = Tarel(root / ".tarel")
+        _configure(client, db_path, permissions=("aggregates",))
+        return client
+
+    def test_unchanged_running_month_is_not_stale_days_later(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client = self._client(Path(tmp), _make_year_db)
+            mart_id = _object_id(client, "main.mart_sales_monthly")
+            client.observe.set_policy("mart", mart_id, level="watch", cadence="daily")
+            client.observe.run(graphs=("mart",), as_of="2026-12-18")
+            run = client.observe.run(graphs=("mart",), as_of="2026-12-20")
+            self.assertEqual(run.cost.stage2_skipped_unchanged, 1)
+            digest = client.observe.digest(graphs=("mart",), as_of="2026-12-20")
+            self.assertNotIn("stale_cadence", [a.rule for a in digest.anomalies])
+
+    def test_budget_capped_axis_change_keeps_bypassing_the_change_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client = self._client(Path(tmp), _make_year_db)
+            mart_id = _object_id(client, "main.mart_sales_monthly")
+            client.observe.set_policy(
+                "mart", mart_id, level="watch", time_field="year_month",
+                time_encoding="iso8601_text",
+            )  # fmt: skip
+            client.observe.run(graphs=("mart",), as_of=AS_OF)
+            client.observe.set_policy("mart", mart_id, time_encoding="yyyy_mm_text")
+            client.observe.set_source_policy("mart_src", budget={"max_source_seconds": 1e-9})
+            capped = client.observe.run(graphs=("mart",), as_of=AS_OF)
+            self.assertEqual(capped.entries[0].reason, "budget_capped")
+            client.observe.set_source_policy("mart_src", clear=True)
+            retry = client.observe.run(graphs=("mart",), as_of=AS_OF)
+            self.assertFalse(retry.entries[0].stage2_skipped)
+            self.assertEqual(retry.cost.stage2_objects, 1)
+            again = client.observe.run(graphs=("mart",), as_of=AS_OF)
+            self.assertTrue(again.entries[0].stage2_skipped)
+
+    def test_detector_judges_the_last_closed_month(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            client = self._client(root, _make_year_db, nov_rows=5)
+            mart_id = _object_id(client, "main.mart_sales_monthly")
+            client.observe.set_policy("mart", mart_id, level="watch")
+            client.observe.run(graphs=("mart",), lookback_days=330, as_of=AS_OF)
+            digest = client.observe.digest(graphs=("mart",), as_of=AS_OF)
+            self.assertIn(
+                ("volume_shift", "2026-11"),
+                [(a.category, a.summary.split(" on ")[-1][:7]) for a in digest.anomalies],
+            )
+
+            # A closed month changing later is retroactive; the running month growing is not.
+            with closing(sqlite3.connect(root / "mart.sqlite")) as conn:
+                conn.execute(
+                    "DELETE FROM mart_sales_monthly WHERE rowid = "
+                    "(SELECT MIN(rowid) FROM mart_sales_monthly WHERE year_month = '2026-11')"
+                )
+                conn.execute("INSERT INTO mart_sales_monthly VALUES ('2026-12', 'R99', 1.0)")
+                conn.commit()
+            client.observe.run(graphs=("mart",), as_of=AS_OF)  # default 7-day lookback
+            rules = {
+                a.rule: a.summary
+                for a in client.observe.digest(graphs=("mart",), as_of=AS_OF).anomalies
+            }
+            self.assertIn("2026-11-01", rules.get("retroactive_change", ""))
+            self.assertNotIn("2026-12-01", rules.get("retroactive_change", ""))
+
+    def test_month_grain_conservation_compares_whole_months(self) -> None:
+        for nov_mart_sum, breached in ((30.0, False), (25.0, True)):
+            with self.subTest(nov_mart_sum=nov_mart_sum), tempfile.TemporaryDirectory() as tmp:
+                client = self._client(Path(tmp), _make_fact_and_mart, nov_mart_sum=nov_mart_sum)
+                fact_id = _object_id(client, "main.fact_sale")
+                mart_id = _object_id(client, "main.mart_units_monthly")
+                client.observe.set_policy("mart", fact_id, level="deep", time_field="sale_date")
+                client.observe.set_policy(
+                    "mart", mart_id, level="deep", time_field="year_month",
+                    time_encoding="yyyy_mm_text",
+                )  # fmt: skip
+                client.observe.add_conservation(
+                    "mart", mart_id, upstream_object_id=fact_id, upstream_field="units",
+                    downstream_field="units", grain="month",
+                )  # fmt: skip
+                # A 30-day lookback starts on 2026-11-19, inside November.
+                client.observe.run(graphs=("mart",), lookback_days=30, as_of=AS_OF)
+                digest = client.observe.digest(graphs=("mart",), as_of=AS_OF)
+                found = [a for a in digest.anomalies if a.category == "conservation"]
+                self.assertEqual(bool(found), breached, [a.summary for a in found])
 
 
 class DigestExitStatusTests(unittest.TestCase):

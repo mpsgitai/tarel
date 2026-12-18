@@ -15,6 +15,7 @@ from tarel.connectors.application import ConfiguredConnector, configured_connect
 from tarel.connectors.contracts import ConnectorFailure
 from tarel.connectors.host import check_connector
 from tarel.connectors.observe_contracts import (
+    MONTH_ENCODINGS,
     TIME_ENCODINGS,
     ObjectMetadataSnapshot,
     ObserveMetadataConnector,
@@ -182,7 +183,7 @@ def observe_run_use_case(
                         g_state_updates.append((p.object_id, None, None, entry))
                 else:
                     prev_tokens = store.load_version_tokens(sg.name)
-                    prev_coverage = store.load_latest_coverage([sg.name])
+                    prev_axes = store.load_axis_signatures(sg.name)
                     source_budget = ObservationPolicy.from_dict(source.observe).budget
                     max_s2_objs = source_budget.max_stage2_objects if source_budget else 50
                     max_src_secs = source_budget.max_source_seconds if source_budget else 60.0
@@ -314,12 +315,13 @@ def observe_run_use_case(
 
                             # Change-gate check
                             prev_token, _ = prev_tokens.get(p.object_id, (None, None))
-                            # A new time axis annotation needs fresh windows even on unchanged data.
-                            prev_cov = prev_coverage.get((sg.name, p.object_id), {})
-                            axis_changed = p.time_axis is not None and (
-                                prev_cov.get("time_axis"),
-                                prev_cov.get("time_encoding"),
-                            ) != (p.time_axis.field, p.time_axis.encoding)
+                            # A new time axis needs fresh windows even on unchanged data, until
+                            # Stage 2 has recorded them (a budget-capped run does not count).
+                            axis_changed = (
+                                p.time_axis is not None
+                                and prev_axes.get(p.object_id)
+                                != f"{p.time_axis.field}|{p.time_axis.encoding}"
+                            )
                             if (
                                 not force_stage2
                                 and not axis_changed
@@ -484,8 +486,9 @@ def observe_run_use_case(
         total_bytes += g_bytes
 
     # Derive lineage_ratio across observed graphs for the active window
+    month_grained = {e.object_id for e in all_entries if e.time_encoding in MONTH_ENCODINGS}
     _record_lineage_ratios(
-        store, scoped_graphs, edges, run_id, observed_at, as_of_date, lookback_days
+        store, scoped_graphs, edges, run_id, observed_at, as_of_date, lookback_days, month_grained
     )
 
     # Stage 3: Cross-layer Measure Conservation & Key Referential Coverage (L3 deep / explicit)
@@ -980,7 +983,7 @@ def _run_stage3_conservation(
     first_day = as_of_date - timedelta(days=max(1, lookback_days) - 1)
     configured_cache: dict[str, ConfiguredConnector | None] = {}
 
-    def _ctx(oid: str) -> ConservationCheckContext | None:
+    def _ctx(oid: str, start_day: date) -> ConservationCheckContext | None:
         sg = graph_by_obj.get(oid)
         node = nodes_by_id.get(oid)
         entry = entry_by_obj.get(oid)
@@ -997,7 +1000,7 @@ def _run_stage3_conservation(
             ObserveTimeAxis(
                 field=entry.time_axis,
                 encoding=entry.time_encoding,
-                start_date=first_day.isoformat(),
+                start_date=start_day.isoformat(),
                 end_date=as_of_date.isoformat(),
             )
             if entry.time_axis and entry.time_encoding
@@ -1020,8 +1023,21 @@ def _run_stage3_conservation(
     outcomes_rows: list[tuple[str, str, str, str, str, float, bool, dict[str, object]]] = []
 
     for spec in specs:
-        up_ctx = _ctx(spec.upstream_object_id)
-        dn_ctx = _ctx(spec.downstream_object_id)
+        start_day = first_day
+        endpoints = (
+            entry_by_obj.get(spec.upstream_object_id),
+            entry_by_obj.get(spec.downstream_object_id),
+        )
+        if spec.grain != "total" and any(
+            e is not None and e.time_encoding in MONTH_ENCODINGS for e in endpoints
+        ):
+            # A month bucket holds its whole month: compare whole months on both sides, and a
+            # daily endpoint cannot be compared day by day with a monthly one.
+            start_day = first_day.replace(day=1)
+            if spec.grain == "day":
+                spec = replace(spec, grain="month")
+        up_ctx = _ctx(spec.upstream_object_id, start_day)
+        dn_ctx = _ctx(spec.downstream_object_id, start_day)
         if up_ctx is None or dn_ctx is None:
             continue
         obs, outcome, checks = run_conservation_check(
@@ -1223,6 +1239,7 @@ def _record_lineage_ratios(
     observed_at: str,
     as_of_date: date,
     lookback_days: int,
+    month_grained: set[str] | frozenset[str] = frozenset(),
 ) -> None:
     if not edges:
         return
@@ -1235,6 +1252,8 @@ def _record_lineage_ratios(
     first = as_of_date - timedelta(days=max(1, lookback_days) - 1)
     by_graph: dict[str, list[StoredObservation]] = {}
     for up, down in edges:
+        if up in month_grained or down in month_grained:
+            continue  # a day-by-day row ratio is meaningless when one side buckets by month
         up_rows = series.values.get((up, None, "rows", None), {})
         down_rows = series.values.get((down, None, "rows", None), {})
         if not up_rows or not down_rows or down not in owner:

@@ -37,6 +37,18 @@ def next_month(day: date) -> date:
     return (day.replace(day=1) + timedelta(days=32)).replace(day=1)
 
 
+def window_start(first: date, last: date, encoding: str | None) -> date:
+    """Return the first day a Stage 2 window reads.
+
+    Month grains always include the last closed month, so a short daily lookback still re-reads
+    the month that baselines and retroactive-change checks evaluate.
+    """
+    if encoding not in MONTH_ENCODINGS:
+        return first
+    last_closed = (last.replace(day=1) - timedelta(days=1)).replace(day=1)
+    return min(first.replace(day=1), last_closed)
+
+
 def window_bucket_days(first: date, last: date, encoding: str | None) -> list[str]:
     """Return the ISO bucket days a Stage 2 window reports for ``first``..``last``.
 

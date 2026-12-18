@@ -1361,6 +1361,7 @@ Optional read-only observation contracts shared by TAREL and `tarel.source-mcp.v
 - **Processing:**
     - `month_end`: Return the last calendar day of ``day``'s month.
     - `next_month`: Return the first day of the month after ``day``.
+    - `window_start`: Return the first day a Stage 2 window reads.
     - `window_bucket_days`: Return the ISO bucket days a Stage 2 window reports for ``first``..``last``.
     - `bucket_period_end`: Return the last day a bucket covers, never later than ``as_of``.
     - `ObserveObjectRef`: One physical object requested for Stage 1 metadata pulse.
@@ -1441,7 +1442,7 @@ Read-only Stage 1 & Stage 2 observation routines for the SQLite connector.
 - **Input:** parameters `connector_name: str`, `path: Path`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`; opens database connections
 - **Processing:**
     - `sqlite_observe_metadata`: Stage 1 zero-table-scan (or stat1/local count) pulse for SQLite objects. Calls `ObserveMetadataResult`, `ObjectMetadataSnapshot`; raises `ConnectorFailure`.
-    - `sqlite_observe_window`: Stage 2 bounded sargable window sketch for one SQLite object. Calls `ObserveWindowResult`, `window_bucket_days`, `bucket_period_end`, `WindowObservationPoint`; raises `ConnectorFailure`.
+    - `sqlite_observe_window`: Stage 2 bounded sargable window sketch for one SQLite object. Calls `window_start`, `ObserveWindowResult`, `window_bucket_days`, `bucket_period_end`, `WindowObservationPoint`; raises `ConnectorFailure`.
     - `sqlite_observe_check`: Stage 3 typed aggregate conservation/orphan check on SQLite (0 raw keys/rows). Calls `ObserveCheckResult`, `CheckBucketValue`; raises `ConnectorFailure`.
 - **Output:** returns `ObserveCheckResult`, `ObserveMetadataResult`, `ObserveWindowResult`; runs database queries
 - **Uses:** `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`
@@ -1495,7 +1496,7 @@ Read-only Stage 1 & Stage 2 observation routines for the SQL Server connector.
     - `build_tsql_range_predicate`: Build a sargable T-SQL predicate so clustered date indexes and keys prune cleanly. Calls `next_month`.
     - `build_tsql_bucket_expr`: build tsql bucket expr; returns `str`.
     - `sqlserver_observe_metadata`: Execute Stage 1 batch DMV query on SQL Server (read-only, rollback-only). Calls `ObserveMetadataResult`; raises `ConnectorFailure`.
-    - `sqlserver_observe_window`: Execute Stage 2 bounded sargable window sketch on SQL Server (read-only). Calls `ObserveWindowResult`, `window_bucket_days`, `bucket_period_end`, `WindowObservationPoint`; raises `ConnectorFailure`.
+    - `sqlserver_observe_window`: Execute Stage 2 bounded sargable window sketch on SQL Server (read-only). Calls `window_start`, `ObserveWindowResult`, `window_bucket_days`, `bucket_period_end`, `WindowObservationPoint`; raises `ConnectorFailure`.
     - `sqlserver_observe_check`: Stage 3 typed aggregate conservation/orphan check on SQL Server (rollback-only). Calls `ObserveCheckResult`, `CheckBucketValue`; raises `ConnectorFailure`.
 - **Output:** returns `ObserveCheckResult`, `ObserveMetadataResult`, `ObserveWindowResult`, `str`, `tuple[ObjectMetadataSnapshot, ...]`, `tuple[str, tuple[object, object]]`; runs database queries
 - **Uses:** `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`
@@ -4141,7 +4142,7 @@ Versioned, dependency-free contracts for integrated TAREL observation.
 
 Pure-stdlib 4-axis detection over stored aggregate sketches (zero ML dependencies).
 
-- **Input:** parameters `cadences: Mapping[str, str | None]`, `coverage_entries: Sequence[CoverageEntry]`, `day: date`, `edges: Sequence[tuple[str, str]]`, `entries: Sequence[CoverageEntry]`, `extra_signals: Sequence[Signal]`, `ignored: set[tuple[str, str | None, str]]`, `latest_runs: set[str]`, `p: dict[str, float]`, `points: dict[str, float]`, `primary_keys: Mapping[str, set[str]]`, `q: dict[str, float]` …
+- **Input:** parameters `cadences: Mapping[str, str | None]`, `coverage_entries: Sequence[CoverageEntry]`, `day: date`, `edges: Sequence[tuple[str, str]]`, `encoding: str | None`, `entries: Sequence[CoverageEntry]`, `extra_signals: Sequence[Signal]`, `ignored: set[tuple[str, str | None, str]]`, `latest_runs: set[str]`, `monthly: bool`, `p: dict[str, float]`, `points: dict[str, float]` …
 - **Processing:**
     - `Baseline`: record with fields median, scale, spread, points.
     - `Baseline.score`: score; returns `float`.
@@ -4149,11 +4150,12 @@ Pure-stdlib 4-axis detection over stored aggregate sketches (zero ML dependencie
     - `Baseline.noisy`: noisy; returns `bool`.
     - `ObservationSeries`: In-memory index of stored observations per bucket and per run.
     - `build_coverage_ledger`: build coverage ledger; returns `CoverageLedger`. Calls `CoverageLedger`.
+    - `evaluation_bucket`: The bucket judged on `day`: the day itself, or the last closed month for month grains.
     - `baseline`: baseline; returns `Baseline | None`.
     - `tvd`: tvd; returns `float`.
     - `EvaluationOutput`: record with fields findings, notable, pulse, edge_shifts, noisy.
     - `evaluate_observations`: Evaluate all 4 axes and fold signals into per-object findings & pulse entries. Calls `Signal`, `PulseEntry`.
-- **Output:** returns `Baseline | None`, `CoverageLedger`, `EvaluationOutput`, `bool`, `float`, `tuple[float, float]`
+- **Output:** returns `Baseline | None`, `CoverageLedger`, `EvaluationOutput`, `bool`, `date`, `float`, `tuple[float, float]`
 - **Uses:** `tarel.connectors.observe_contracts`, `tarel.observe.contracts`
 - **Used by:** `tarel.observe.application`
 
@@ -4185,6 +4187,7 @@ SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
 - **Processing:**
     - `ObservationStore`: Local filesystem store under `<state_root>/anomaly/` (never writes `.tarel/graphs/`).
     - `ObservationStore.load_version_tokens`: Return `{object_id: (version_token, last_modified_at)}` for change-gating Stage 2.
+    - `ObservationStore.load_axis_signatures`: Return `{object_id: "time_field|time_encoding"}` of the last sketched Stage 2 windows.
     - `ObservationStore.load_latest_coverage`: Return the latest recorded CoverageEntry payload per `(graph, object_id)`.
     - `ObservationStore.record_run`: record run; returns `int`.
     - `ObservationStore.append_to_run`: Attach auxiliary stage observations/state to an existing logical run.
@@ -4195,7 +4198,7 @@ SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
     - `ObservationStore.record_conservation_outcomes`: record conservation outcomes; returns `None`.
     - `ObservationStore.load_conservation_breaches`: Return active conservation breaches `(object_id, field, upstream, ratio, details)`.
     - `ObservationStore.write_signals_sidecar`: Atomically write `<state_root>/anomaly/<graph>.signals.json` (v0.2 contract). Calls `write_atomic`; raises `ObserveError`.
-- **Output:** returns `Path`, `dict[str, tuple[str | None, str | None]]`, `dict[tuple[str, str], dict[str, Any]]`, `int`, `list[tuple[str, str | None, str | None, float, dict[str, Any]]]`, `list[tuple[str, str, StoredObservation]]`, `set[tuple[str, str | None, str]]`, `tuple[dict[str, str], dict[str, str | None], str | None, RunCostSummary | None]`; replaces state files atomically; runs database queries
+- **Output:** returns `Path`, `dict[str, str]`, `dict[str, tuple[str | None, str | None]]`, `dict[tuple[str, str], dict[str, Any]]`, `int`, `list[tuple[str, str | None, str | None, float, dict[str, Any]]]`, `list[tuple[str, str, StoredObservation]]`, `set[tuple[str, str | None, str]]`, `tuple[dict[str, str], dict[str, str | None], str | None, RunCostSummary | None]`; replaces state files atomically; runs database queries
 - **Uses:** `tarel.atomic`, `tarel.observe.contracts`
 - **Used by:** `tarel.observe.application`
 

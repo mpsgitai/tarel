@@ -22,6 +22,7 @@ from tarel.connectors.observe_contracts import (
     bucket_period_end,
     next_month,
     window_bucket_days,
+    window_start,
 )
 
 _TOP_K = 8
@@ -237,8 +238,8 @@ def sqlserver_observe_window(
 
     axis = request.time_axis
     as_of_date = date.fromisoformat(request.as_of)
-    first = date.fromisoformat(axis.start_date)
     last = date.fromisoformat(axis.end_date)
+    first = window_start(date.fromisoformat(axis.start_date), last, axis.encoding)
 
     eligible = [
         c
