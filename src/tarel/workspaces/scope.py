@@ -271,6 +271,14 @@ def _selected_systems(
     )
 
 
+def selected_zone_keys(
+    workspace: WorkspaceDocument, selection: ScopeSelection
+) -> frozenset[tuple[str, str]]:
+    """The ``(system, zone)`` pairs a selection names; empty when it names no zone."""
+    systems = _selected_systems(workspace, selection.systems)
+    return frozenset(_selected_named_members(systems, selection.zones, member_type="zone"))
+
+
 def _selected_named_members(
     systems: tuple[WorkspaceSystem, ...],
     selectors: tuple[str, ...],

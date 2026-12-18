@@ -195,9 +195,11 @@ function setHealthLens(lens) {
   const pulseAllowed = Boolean(state.data?.anomaly?.enabled);
   if (lens === "health") healthState.lens = "health";
   else if (lens === "pulse" && pulseAllowed) healthState.lens = "pulse";
+  else if (lens === "measures" && typeof liveMetrics === "function" && liveMetrics().length) healthState.lens = "measures";
   else healthState.lens = "schema";
   document.body.classList.toggle("health-lens", healthState.lens === "health");
   document.body.classList.toggle("pulse-lens", healthState.lens === "pulse");
+  document.body.classList.toggle("measures-lens", healthState.lens === "measures");
   $$("[data-canvas-lens]").forEach(btn => {
     const active = btn.dataset.canvasLens === healthState.lens;
     btn.classList.toggle("is-active", active);
@@ -207,6 +209,8 @@ function setHealthLens(lens) {
   if (legend) legend.hidden = healthState.lens !== "health";
   const pulseLegend = $("#pulse-legend");
   if (pulseLegend) pulseLegend.hidden = healthState.lens !== "pulse";
+  const measuresLegend = $("#measures-legend");
+  if (measuresLegend) measuresLegend.hidden = healthState.lens !== "measures";
   applyHealthCanvasDecorations();
 }
 
@@ -252,6 +256,7 @@ function applyHealthCanvasDecorations(cy = state.cy) {
     }
   });
   if (typeof applyAnomalyCanvasDecorations === "function") applyAnomalyCanvasDecorations(cy);
+  if (typeof applyMetricCanvasDecorations === "function") applyMetricCanvasDecorations(cy);
 }
 
 function initializeHealthSignals() {

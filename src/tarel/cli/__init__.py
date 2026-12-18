@@ -50,6 +50,7 @@ _COMMAND_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("family", ("family",)),
     ("binding", ("binding",)),
     ("concept", ("concept",)),
+    ("metric", ("metric",)),
     ("logical_join", ("logical-join",)),
     ("reference_mapping", ("reference-mapping",)),
     ("focus", ("focus",)),

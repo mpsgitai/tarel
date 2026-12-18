@@ -10,6 +10,7 @@ from tarel.annotations.states import DEFAULT_CONTEXT_ANNOTATION_STATES
 from tarel.context.hints import LogicalContextHints
 
 DEFAULT_MAX_CONTEXT_CHARACTERS = 24_000
+MIN_CONTEXT_CHARACTERS = 1_000
 CONTEXT_CONTRACT_VERSION = "tarel.context.v0.2"
 SCOPED_CONTEXT_CONTRACT_VERSION = "tarel.context.v0.3"
 
@@ -254,6 +255,9 @@ class ContextPacket:
     # Opt-in data-pulse and anomaly signals belong strictly to the dynamic part so stable_hash
     # and reusable prompt prefixes never change when signals are attached.
     anomaly_signals: dict[str, object] | None = None
+    # Scoped-metric anchors (tarel.metrics.retrieval) are reviewed metadata, so they belong to the
+    # stable part; a workspace without metrics leaves the key out and the packet unchanged.
+    scoped_metrics: tuple[dict[str, object], ...] = ()
 
     def stable_dict(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -270,6 +274,8 @@ class ContextPacket:
         }
         if self.logical_hints is not None:
             payload["logical_hints"] = self.logical_hints.stable_dict()
+        if self.scoped_metrics:
+            payload["scoped_metrics"] = list(self.scoped_metrics)
         return payload
 
     def dynamic_dict(self) -> dict[str, object]:

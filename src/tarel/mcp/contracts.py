@@ -48,6 +48,9 @@ Workflow:
    or `tarel_graph_inspect(mode='slice')` before writing SQL or analytics code.
 4. Lineage & focuses: use `tarel_lineage_trace` (direction up | down | both, a batch of
    `references`, or mode='tables') and `tarel_focus` (list | show) to verify ETL origins.
+   Scoped metrics: `tarel_metrics` (list | show | check | candidates) names which existing
+   measure a business term means in each workspace scope, with aggregation guardrails;
+   when a term has several definitions, ask which scope is meant instead of picking one.
 5. Execution boundary: run SQL, DuckDB, Python, or BI queries in your separate
    data-execution MCP/tool, never through TAREL.
 

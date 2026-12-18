@@ -58,6 +58,17 @@ CLI_STEPS: tuple[tuple[str, ...], ...] = (
     ("workspace", "system", "define", "shop", "retail", "--graph", "retail-demo"),
     ("workspace", "show", "shop"),
     ("workspace", "scope", "shop", "--system", "retail"),
+    ("workspace", "area", "define", "shop", "retail", "sales", "--schema", "retail-demo:main"),
+    ("workspace", "zone", "define", "shop", "retail", "finance",
+     "--object", "retail-demo:main.F_SLS_01"),
+    ("metric", "candidates", "--workspace", "shop", "--limit", "3"),
+    ("metric", "pin", "--workspace", "shop", "--system", "retail", "--zone", "finance",
+     "--object", "retail-demo:main.F_SLS_01", "--field", "NET_AMT", "--name", "Net revenue",
+     "--agg", "SUM", "--additivity", "additive", "--currency-field", "CURR_CD",
+     "--authority", "canonical"),
+    ("metric", "show", "net revenue", "--workspace", "shop"),
+    ("metric", "check", "--workspace", "shop"),
+    ("search", "--workspace", "shop", "net revenue", "--limit", "2"),
     ("focus", "list"),
     ("knowledge", "list"),
     ("provider", "list"),
@@ -88,6 +99,8 @@ def run_sdk(root: Path) -> list[str]:
     packet = tarel.context.graph("retail-demo", "revenue by channel")
     parts = tarel.context.split(packet)
     workspace = tarel.workspace.load("shop")
+    metrics = tarel.metrics.list("shop")
+    check = tarel.metrics.check("shop")
     return [
         f"graphs={tarel.graph.list()}",
         f"revision={header.revision}",
@@ -95,6 +108,7 @@ def run_sdk(root: Path) -> list[str]:
         f"search={[hit.id for hit in results.hits]}",
         f"packet={packet.packet_hash} stable={parts.stable_hash}",
         f"workspace={workspace.name} systems={[system.name for system in workspace.systems]}",
+        f"metrics={[metric.id for metric in metrics.metrics]} check={check.outcome}",
         f"sources={tarel.source.list()}",
         f"focuses={tarel.focus.list()}",
     ]

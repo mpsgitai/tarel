@@ -22,7 +22,7 @@ from tarel.budget import apply_budget
 from tarel.errors import unknown_name_error
 from tarel.graph.contracts import GraphDocument, GraphEdge, GraphFailure, GraphNode
 from tarel.graph.projection import SLICE_BUDGET, compact_slice_dict
-from tarel.graph.revision import graph_revision, physical_graph_revision, physical_schema_revision
+from tarel.graph.revision import graph_revision, object_schema_revision, physical_graph_revision
 
 if TYPE_CHECKING:
     from tarel.graph.store import FileGraphStore
@@ -534,28 +534,14 @@ def _metadata_text(node: GraphNode, key: str) -> str | None:
 
 
 def _schema_hashes(graph: GraphDocument) -> tuple[tuple[str, str | None], ...]:
-    schemas: dict[str, list[tuple[str, str, bool]]] = {
+    fields: dict[str, list[GraphNode]] = {
         node.id: [] for node in graph.nodes if node.type in {"table", "view"}
     }
-    unavailable: set[str] = set()
     for node in graph.nodes:
         parent = node.metadata.get("object_id")
-        if node.type != "field" or not isinstance(parent, str) or parent not in schemas:
-            continue
-        data_type, nullable = node.metadata.get("data_type"), node.metadata.get("nullable")
-        if not isinstance(data_type, str) or type(nullable) is not bool:
-            unavailable.add(parent)
-        else:
-            schemas[parent].append((node.label, data_type, nullable))
-    return tuple(
-        (
-            parent,
-            physical_schema_revision(tuple(fields))
-            if fields and parent not in unavailable
-            else None,
-        )
-        for parent, fields in schemas.items()
-    )
+        if node.type == "field" and isinstance(parent, str) and parent in fields:
+            fields[parent].append(node)
+    return tuple((parent, object_schema_revision(nodes)) for parent, nodes in fields.items())
 
 
 def _cache_paths(source: Path) -> tuple[Path, Path]:

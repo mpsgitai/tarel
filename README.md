@@ -107,6 +107,12 @@ Every packet also has a compact brief for agent conversations: current area, loa
 coverage, evidence-backed gaps, and stable continuity IDs. Comparing packets explains what was
 added, kept, removed, or resolved instead of forcing a person or agent to interpret raw JSON.
 
+Pin scoped metrics to record which existing measure a business word means in a zone, system, or
+workspace, how the source aggregates it, and which caveats apply. Competing definitions stay side by
+side: search and context show them as anchors with aggregation guardrails instead of picking one.
+TAREL describes the measure and never calculates it; see
+[scoped metrics](docs/contracts.md#scoped-metrics).
+
 Your agent receives a focused slice with source identity, SQL dialect, evidence, and visible gaps.
 The same graph supports many questions without sending the entire estate into every conversation.
 

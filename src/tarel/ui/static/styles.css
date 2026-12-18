@@ -660,3 +660,45 @@ footer #footer-status { margin-left: auto; }
 .anomaly-pulse-link { justify-self: start; min-height: 24px; padding: 2px 8px; font-size: 11px; text-decoration: none; color: inherit; }
 .pulse-page-link { display: inline-grid; place-items: center; text-decoration: none; }
 .anomaly-finding-actions button { min-height: 24px; padding: 2px 8px; font-size: 11px; }
+
+/* Scoped metrics: quiet pills, inspector cards, the pin drawer, shelves and the Σ Measures lens. */
+.metric-pill { display: inline-block; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-high); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.metric-pill.is-additive { border-color: rgb(16 185 129 / 40%); color: #6ee7b7; background: rgb(16 185 129 / 10%); }
+.metric-pill.is-semi { border-color: rgb(245 158 11 / 45%); color: #fcd34d; background: rgb(245 158 11 / 12%); }
+.metric-pill.is-ratio { border-color: rgb(244 63 94 / 40%); color: #fda4af; background: rgb(244 63 94 / 10%); }
+.metric-pill.is-guard { border-style: dashed; }
+.metric-pill.is-candidate { border-style: dashed; color: var(--subtle); }
+.metric-pill.is-scope { color: var(--indigo-bright); }
+.metric-section .metric-list, .metric-shelf-list { display: grid; gap: 6px; }
+.metric-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-low); }
+.metric-card.is-focused { border-color: var(--indigo-bright); }
+.metric-card > summary { display: grid; gap: 6px; padding: 8px; cursor: pointer; list-style: none; }
+.metric-card > summary::-webkit-details-marker { display: none; }
+.metric-card-title { display: grid; gap: 2px; min-width: 0; }
+.metric-card-title small { overflow-wrap: anywhere; color: var(--subtle); }
+.metric-badges, .metric-anchor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.metric-pill { flex: 0 0 auto; align-self: center; height: auto; line-height: 1.4; }
+.metric-guardrails { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: var(--fs-sm, 12px); }
+.metric-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.metric-alternatives { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.metric-drawer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 10px; border: 1px solid var(--indigo); border-radius: var(--radius); background: var(--surface-low); }
+.metric-drawer > * { flex: 1 1 100%; }
+.metric-drawer > .form-half { flex: 1 1 calc(50% - 8px); }
+.metric-drawer label { display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-xs, 10px); }
+.metric-drawer input, .metric-drawer select, .metric-drawer textarea { width: 100%; background: var(--black); border: 1px solid var(--line-strong); border-radius: 4px; padding: 6px; }
+.metric-drawer textarea { min-height: 48px; resize: vertical; }
+.metric-pin-open { margin-top: 6px; }
+.metric-shelf { margin-top: 6px; }
+.metric-shelf > summary { cursor: pointer; color: var(--indigo-bright); font-size: var(--fs-xs, 11px); }
+.metric-shelf-item { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 6px; text-align: left; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+.metric-shelf-item small { margin-left: auto; color: var(--subtle); }
+.metric-strip { display: grid; gap: 6px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--indigo); border-radius: var(--radius); background: rgb(99 102 241 / 7%); }
+.metric-anchor { display: grid; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-low); }
+.metric-context .metric-anchor { margin-bottom: 6px; }
+.hl-swatch.is-measure-additive { border-color: #10b981; }
+.hl-swatch.is-measure-semi { border-color: #f59e0b; }
+.hl-swatch.is-measure-ratio { border-color: #f43f5e; }
+.hl-swatch.is-measure-fanout { height: 0; border-width: 0 0 3px; border-style: dashed; border-color: #f59e0b; border-radius: 0; }
+.metric-strip, .metric-anchor, .metric-card, .metric-drawer { min-width: 0; max-width: 100%; }
+.metric-anchor .mono, .metric-guardrails li, .metric-shelf-item strong { overflow-wrap: anywhere; }
+.metric-pill.is-scope { white-space: normal; overflow-wrap: anywhere; }

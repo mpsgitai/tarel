@@ -177,3 +177,35 @@ def render_compact(payload: dict[str, object], *, output_format: str) -> None:
             print(f"{key[:-1]}: {value}")
     if payload.get("truncated"):
         print("truncated: yes")
+
+
+def aggregation_text(rule: object) -> str:
+    """``SUM, LAST_NON_EMPTY over time (semi_additive) in EUR`` for any aggregation record."""
+    if not isinstance(rule, dict):
+        return ""
+    text = str(rule.get("default_aggregation", ""))
+    if rule.get("time_aggregation"):
+        text += f", {rule['time_aggregation']} over time"
+    text += f" ({rule.get('additivity', '')})"
+    if rule.get("unit"):
+        text += f" in {rule['unit']}"
+    return text
+
+
+def metric_anchor_lines(anchor: dict[str, object]) -> list[str]:
+    """A scoped-metric anchor (``tarel.metrics.retrieval``) as plain ``text`` lines."""
+    alternatives = anchor.get("alternatives")
+    also = (
+        f"; also defined as {', '.join(str(item) for item in alternatives)}"
+        if isinstance(alternatives, list) and alternatives
+        else ""
+    )
+    lines = [
+        f"Scoped metric: {anchor['name']} [{anchor['scope']}; {anchor['authority']}; "
+        f"{anchor['state']}] {anchor['measure']}{also}",
+        f"  Aggregation: {aggregation_text(anchor.get('aggregation'))}",
+    ]
+    guardrails = anchor.get("guardrails")
+    if isinstance(guardrails, list):
+        lines.extend(f"  Guardrail: {line}" for line in guardrails)
+    return lines

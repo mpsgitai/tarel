@@ -281,7 +281,8 @@ function renderProjectSearch() {
   };
   const similarityOnly = hits.filter(semanticOnly).length;
   status.textContent = `${hits.length} result${hits.length === 1 ? "" : "s"} · ${SEARCH_MODE_NAMES[mode] || mode}${similarityOnly ? ` · ${similarityOnly} by similarity only` : ""}${inventory ? ` · ${inventory.objects_after_filters}/${inventory.objects_in_scope} objects after filters` : ""}`;
-  $("#object-list").innerHTML = hits.map((hit, index) => {
+  const metricStrip = typeof metricSearchStrip === "function" ? metricSearchStrip(queryTools.searchResult?.results.scoped_metrics || []) : "";
+  $("#object-list").innerHTML = metricStrip + (hits.map((hit, index) => {
     const object = searchHitObject(hit);
     const metadata = hit.metadata || {};
     const isSemOnly = semanticOnly(hit);
@@ -308,7 +309,7 @@ function renderProjectSearch() {
       </div>
       <div class="compact-hit-line2"><span class="compact-hit-loc">${escapeHtml(loc)}</span><span class="compact-hit-sep">·</span><span class="compact-hit-snippet">${escapeHtml(snippet)}</span></div>
     </div>`;
-  }).join("") || '<div class="empty-state compact"><h2>No metadata matches</h2><p>Try a field name, synonym or a shorter topic. Clear search to return to the object list.</p></div>';
+  }).join("") || '<div class="empty-state compact"><h2>No metadata matches</h2><p>Try a field name, synonym or a shorter topic. Clear search to return to the object list.</p></div>');
   $$('[data-search-hit]').forEach(row => {
     row.addEventListener("click", event => {
       if (event.target.closest("[data-context-hit]")) return;
@@ -326,6 +327,7 @@ function renderProjectSearch() {
     });
   });
   $$('[data-context-hit]').forEach(input => input.addEventListener("change", () => selectSearchHitForContext(hits[Number(input.dataset.contextHit)])));
+  if (metricStrip) bindMetricSearchStrip();
   if (typeof applySearchSpotlight === "function") applySearchSpotlight(hits);
   if (typeof renderContextActionBar === "function") renderContextActionBar();
 }
@@ -552,6 +554,7 @@ function renderContextPreview(packet, brief, delta) {
     ${hints.some(item => item.usage === "exploratory_only") ? '<p class="logical-warning">This packet contains exploratory logical hints. Validate them before analytical use.</p>' : ""}
     ${!stable.objects.length ? '<p class="logical-warning">No physical objects were selected. This packet is not a sufficient basis for a data query.</p>' : ""}
     <section class="context-omissions"><strong>${briefGaps.length ? `${briefGaps.length} context gap${briefGaps.length === 1 ? "" : "s"}` : "No context gaps detected"}</strong>${briefGaps.map(gap => `<article class="context-gap"><span>${escapeHtml(gap.category)} · ${gap.count}</span><p>${escapeHtml(gap.message)}</p><small>Next: ${escapeHtml(gap.action)}</small></article>`).join("")}<details class="optional-details${issueCount ? " has-issues" : ""}"><summary><span>Compiler omissions and warnings · ${issueCount}</span>${issueCount ? "<small class=\"caution\">Check before use</small>" : ""}</summary><div class="optional-body"><p>${omitted.map(([name, count]) => `${escapeHtml(name)}: ${count}`).join(" · ") || "No bounded metadata omissions."}</p>${omissions.reasons.length ? `<ul>${omissions.reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>` : ""}${hintOmissions.length ? `<p>Logical hints omitted: ${hintOmissions.map(([reason, count]) => `${escapeHtml(reason)}: ${count}`).join(" · ")}</p>` : ""}${hintWarnings.map(warning => `<p class="logical-warning">${escapeHtml(warning)}</p>`).join("")}</div></details></section>
+    ${typeof metricContextSection === "function" ? metricContextSection(stable.scoped_metrics || []) : ""}
     <details class="optional-details" open><summary><span>Selected objects · ${stable.objects.length}</span></summary><div class="optional-body context-object-list">${stable.objects.map(item => { const omittedFields = selections.get(item.id)?.omitted_fields || 0; const why = selectionLabel(selections.get(item.id)); return `<article class="${why.anchor ? "is-anchor" : "is-added"}"><strong>${escapeHtml(item.label)}</strong><span class="context-why">${escapeHtml(why.text)}</span><small>${item.fields.length} fields · Source review state: ${escapeHtml(item.annotation_state || "not recorded")}</small>${item.description ? `<p>${escapeHtml(item.description)}</p>` : '<p>Semantic text not included.</p>'}${omittedFields ? `<button class="quiet-button" data-expand-context-object="${escapeHtml(item.id)}">Load fuller field list · ${omittedFields} omitted</button>` : ""}</article>`; }).join("")}</div></details>
     <section id="context-expansion" hidden></section>
     <details class="optional-details"><summary><span>Exact CLI / SDK packet</span><small>${escapeHtml(packet.contract_version)}</small></summary><div class="optional-body">${budgetUp ? "" : `<div class="context-counts">${budget}</div>`}<p class="semantic-origin">Packet ${escapeHtml(String(brief?.continuity?.packet_hash || packet.identity.packet_hash || "unknown").slice(0, 12))} · stable ${escapeHtml(String(brief?.continuity?.stable_hash || packet.identity.stable_hash || "unknown").slice(0, 12))}</p><pre id="context-json" tabindex="0"></pre></div></details>`;

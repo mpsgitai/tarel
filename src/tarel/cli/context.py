@@ -17,7 +17,7 @@ from tarel.cli._args import (
     graph_scope_object_ids,
     require_graph_or_workspace,
 )
-from tarel.cli._output import print_json
+from tarel.cli._output import metric_anchor_lines, print_json
 from tarel.cli._pretty_catalog import render_context
 from tarel.context.application import (
     DEFAULT_BOOTSTRAP_BUDGET_TOKENS,
@@ -285,6 +285,11 @@ def _render_context(
     if result.logical_hints is not None:
         print("\n## Stable logical hints")
         print(canonical_json(result.logical_hints.stable_dict()))
+
+    if result.scoped_metrics:
+        print("\n## Stable scoped metrics")
+        for anchor in result.scoped_metrics:
+            print("\n".join(metric_anchor_lines(anchor)))
 
     print("\n## Dynamic request")
     print(f"Dynamic hash: {result.dynamic_hash}")

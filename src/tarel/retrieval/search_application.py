@@ -281,10 +281,16 @@ def search_workspace_use_case(
             combined, hits=tuple(capped[:limit]),
             omitted_by_diversity=tuple(sorted(omitted.items())),
         )
-    return rerank_results(
+    ranked = rerank_results(
         combined, tuple(loaded[name] for name in scope.graph_names), runtime=runtime,
         limit=requested_limit, n_threads=n_threads,
     )
+    from tarel.metrics.retrieval import workspace_metric_anchors_use_case
+
+    anchors = workspace_metric_anchors_use_case(
+        scope, query, validated_only=validated_only, runtime=runtime,
+    )
+    return replace(ranked, scoped_metrics=anchors) if anchors else ranked
 
 
 def _search_loaded_graph(

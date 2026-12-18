@@ -195,6 +195,8 @@ class SearchResults:
     diversity: str | None = None
     omitted_by_diversity: tuple[tuple[str, int], ...] = ()
     duplicates_collapsed: int = 0
+    # Scoped-metric anchors (tarel.metrics.retrieval); only workspace search fills them.
+    scoped_metrics: tuple[dict[str, object], ...] = ()
 
     def to_compact_dict(
         self,
@@ -239,6 +241,8 @@ class SearchResults:
             }
         if self.duplicates_collapsed:
             payload["duplicates_collapsed"] = self.duplicates_collapsed
+        if self.scoped_metrics:
+            payload["scoped_metrics"] = list(self.scoped_metrics)
         if self.workspace is not None:
             payload.update(
                 {

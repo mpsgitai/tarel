@@ -27,6 +27,7 @@ from tarel.workspaces.store import FileWorkspaceStore
 
 if TYPE_CHECKING:
     from tarel.logical_joins.store import FileLogicalJoinStore
+    from tarel.metrics.store import FileScopedMetricStore
     from tarel.object_families.store import FileObjectFamilyStore
     from tarel.reference_mapping.store import FileReferenceMappingStore
     from tarel.retrieval.settings import RetrievalSettings
@@ -173,6 +174,11 @@ class TarelRuntime:
         from tarel.logical_joins.store import FileLogicalJoinStore
 
         return FileLogicalJoinStore(self.root / "logical-joins")
+
+    def metric_store(self) -> FileScopedMetricStore:
+        from tarel.metrics.store import FileScopedMetricStore
+
+        return FileScopedMetricStore(self.root / "metrics")
 
     def semantic_concept_store(self) -> FileSemanticConceptStore:
         from tarel.semantic_concepts.store import FileSemanticConceptStore
