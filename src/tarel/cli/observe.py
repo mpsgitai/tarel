@@ -1,0 +1,383 @@
+"""`tarel observe`: integrated 4-axis observation (Coverage, Liveness, Shape, Conservation)."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from tarel.cli._args import Subcommands, add_format_argument, add_scope_arguments
+from tarel.cli._output import print_json
+from tarel.observe.contracts import (
+    OBSERVE_LEVELS,
+    VALID_CADENCES,
+    ObserveCoverageResult,
+    ObserveDigestResult,
+    ObserveRunResult,
+)
+
+
+def register(subcommands: Subcommands) -> None:
+    """Register the `observe` command group."""
+    observe = subcommands.add_parser(
+        "observe",
+        help="Run aggregate-only observations, inspect coverage honesty, and compress digests.",
+    )
+    actions = observe.add_subparsers(dest="observe_action")
+
+    run_p = actions.add_parser(
+        "run",
+        help="Run Stage 1 metadata pulse and change-gated Stage 2/3 sketches.",
+    )
+    _add_target_args(run_p)
+    run_p.add_argument("--lookback-days", type=int, default=7, help="Recent window size in days.")
+    run_p.add_argument("--as-of", help="Replay or anchor observation date (YYYY-MM-DD).")
+    run_p.add_argument(
+        "--max-level",
+        choices=OBSERVE_LEVELS,
+        help="Clamp observation intensity for this run.",
+    )
+    run_p.add_argument(
+        "--force-stage2",
+        action="store_true",
+        help="Bypass version-token change gate and refresh Stage 2 sketches.",
+    )
+    run_p.add_argument(
+        "--include-draft-observe",
+        action="store_true",
+        help="Allow unvalidated draft annotation intensity levels above watch.",
+    )
+    add_format_argument(run_p, default="text")
+
+    digest_p = actions.add_parser(
+        "digest",
+        help="Render the compressed 4-axis digest (Coverage, Findings, Pulse).",
+    )
+    _add_target_args(digest_p)
+    digest_p.add_argument("--as-of", help="Evaluation date (YYYY-MM-DD).")
+    digest_p.add_argument(
+        "--include-notable",
+        action="store_true",
+        help="Include below-threshold notable movements.",
+    )
+    digest_p.add_argument(
+        "--format",
+        choices=("text", "brief", "json"),
+        default="brief",
+        help="Output format (default: brief).",
+    )
+
+    cov_p = actions.add_parser(
+        "coverage",
+        help="Inspect Coverage Ledger (observed/degraded/blind with typed reasons).",
+    )
+    _add_target_args(cov_p)
+    add_format_argument(cov_p, default="text")
+
+    ign_p = actions.add_parser(
+        "ignore",
+        help="Record an explained date window so future baselines stay clean.",
+    )
+    ign_p.add_argument(
+        "--state-root",
+        type=Path,
+        help="Explicit private TAREL state root; defaults to .tarel in the current directory.",
+    )
+    ign_p.add_argument(
+        "--object",
+        action="append",
+        dest="objects",
+        required=True,
+        help="Object id to ignore; repeat for multiple objects.",
+    )
+    ign_p.add_argument("--date", required=True, help="Bucket date to ignore (YYYY-MM-DD).")
+    ign_p.add_argument("--reason", required=True, help="Human-readable explanation.")
+    ign_p.add_argument("--metric", help="Optional single metric to ignore (default: all).")
+    add_format_argument(ign_p, default="text")
+
+    pol_p = actions.add_parser(
+        "policy",
+        help="Set annotation-driven observation policy on a graph object.",
+    )
+    pol_p.add_argument("graph", help="Target graph name.")
+    pol_p.add_argument("object_id", help="Exact object node id.")
+    pol_p.add_argument(
+        "--state-root",
+        type=Path,
+        help="Explicit private TAREL state root; defaults to .tarel in the current directory.",
+    )
+    pol_p.add_argument("--level", choices=OBSERVE_LEVELS, help="Observation intensity level.")
+    pol_p.add_argument("--cadence", choices=sorted(VALID_CADENCES), help="Expected update cadence.")
+    pol_p.add_argument("--time-field", help="Explicit semantic time field name.")
+    pol_p.add_argument("--time-encoding", help="Explicit semantic time encoding.")
+    pol_p.add_argument(
+        "--min-cohort-size", type=int, help="Minimum k-cohort size for quantiles/TVD."
+    )
+    pol_p.add_argument(
+        "--draft",
+        action="store_true",
+        help="Leave annotation in draft state instead of marking validated.",
+    )
+    add_format_argument(pol_p, default="text")
+
+    con_p = actions.add_parser(
+        "conserve",
+        help="Attach a cross-layer Measure Conservation rule to a downstream object.",
+    )
+    con_p.add_argument("graph", help="Downstream graph name.")
+    con_p.add_argument("downstream_object_id", help="Downstream object node id.")
+    con_p.add_argument("--upstream", required=True, help="Upstream object node id.")
+    con_p.add_argument("--upstream-field", required=True, help="Upstream additive measure column.")
+    con_p.add_argument(
+        "--downstream-field", required=True, help="Downstream aggregated measure column."
+    )
+    con_p.add_argument(
+        "--grain", choices=("total", "month", "day"), default="total", help="Alignment grain."
+    )
+    con_p.add_argument(
+        "--mode", choices=("exact", "bounded_subset"), default="exact", help="Conservation mode."
+    )
+    con_p.add_argument("--tolerance", type=float, default=0.001, help="Relative ratio tolerance.")
+    con_p.add_argument(
+        "--state-root",
+        type=Path,
+        help="Explicit private TAREL state root; defaults to .tarel in the current directory.",
+    )
+    add_format_argument(con_p, default="text")
+
+
+def dispatch(args: argparse.Namespace) -> int | None:
+    """Dispatch `tarel observe ...` to application use cases."""
+    if args.command != "observe":
+        return None
+    from tarel.observe.application import (
+        observe_add_conservation_use_case,
+        observe_coverage_use_case,
+        observe_digest_use_case,
+        observe_ignore_use_case,
+        observe_run_use_case,
+        observe_set_policy_use_case,
+    )
+    from tarel.runtime import TarelRuntime
+
+    state_root = getattr(args, "state_root", None)
+    runtime = TarelRuntime.local(state_root) if state_root is not None else None
+    action = getattr(args, "observe_action", None)
+
+    if action == "run":
+        result = observe_run_use_case(
+            graphs=tuple(args.graphs or ()),
+            workspace=args.workspace,
+            systems=tuple(args.systems or ()),
+            areas=tuple(args.areas or ()),
+            zones=tuple(args.zones or ()),
+            lookback_days=args.lookback_days,
+            as_of=args.as_of,
+            max_level=args.max_level,
+            force_stage2=bool(args.force_stage2),
+            include_draft_observe=bool(args.include_draft_observe),
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json(result.to_dict())
+        else:
+            print(_format_run(result))
+        return 0
+
+    if action == "digest":
+        digest = observe_digest_use_case(
+            graphs=tuple(args.graphs or ()),
+            workspace=args.workspace,
+            systems=tuple(args.systems or ()),
+            areas=tuple(args.areas or ()),
+            zones=tuple(args.zones or ()),
+            as_of=args.as_of,
+            include_notable=bool(args.include_notable),
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json(digest.to_dict())
+        else:
+            print(_format_digest(digest))
+        return 6 if digest.anomalies else 0
+
+    if action == "coverage":
+        cov = observe_coverage_use_case(
+            graphs=tuple(args.graphs or ()),
+            workspace=args.workspace,
+            systems=tuple(args.systems or ()),
+            areas=tuple(args.areas or ()),
+            zones=tuple(args.zones or ()),
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json(cov.to_dict())
+        else:
+            print(_format_coverage(cov))
+        return 0
+
+    if action == "ignore":
+        ign = observe_ignore_use_case(
+            object_ids=tuple(args.objects or ()),
+            bucket_date=args.date,
+            reason=args.reason,
+            metric=args.metric,
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json(ign.to_dict())
+        else:
+            print(f"Ignored {ign.recorded} window(s) for {ign.bucket_date}: {ign.reason}")
+        return 0
+
+    if action == "policy":
+        updated = observe_set_policy_use_case(
+            graph=args.graph,
+            object_id=args.object_id,
+            level=args.level,
+            cadence=args.cadence,
+            time_field=args.time_field,
+            time_encoding=args.time_encoding,
+            min_cohort_size=args.min_cohort_size,
+            validate=not bool(args.draft),
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json(updated)
+        else:
+            print(
+                f"Updated observe policy on {args.object_id} ({updated['state']}): "
+                f"{updated['observe']}"
+            )
+        return 0
+
+    if action == "conserve":
+        added = observe_add_conservation_use_case(
+            graph=args.graph,
+            downstream_object_id=args.downstream_object_id,
+            upstream_object_id=args.upstream,
+            upstream_field=args.upstream_field,
+            downstream_field=args.downstream_field,
+            grain=args.grain,
+            mode=args.mode,
+            tolerance=args.tolerance,
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json(added)
+        else:
+            print(
+                f"Added conservation rule on {args.downstream_object_id}: "
+                f"{args.upstream}.{args.upstream_field} -> {args.downstream_field} "
+                f"({args.mode}, grain={args.grain}, tol={args.tolerance})"
+            )
+        return 0
+
+    return None
+
+
+def _add_target_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--state-root",
+        type=Path,
+        help="Explicit private TAREL state root; defaults to .tarel in the current directory.",
+    )
+    parser.add_argument("--workspace", help="Observe a workspace across one or more graphs.")
+    add_scope_arguments(parser)
+
+
+def _format_run(res: ObserveRunResult) -> str:
+    cov = res.coverage
+    lines = [
+        f"TAREL OBSERVE RUN · {res.run_id} · as_of={res.as_of} "
+        f"(wall: {res.cost.duration_ms:.0f}ms · s1={res.cost.stage1_objects} "
+        f"s2={res.cost.stage2_objects} skipped={res.cost.stage2_skipped_unchanged} "
+        f"s3={res.cost.stage3_checks})",
+        _format_ledger_block(cov),
+        f"Observations written: {res.observations_written} · "
+        f"sidecars: {', '.join(res.sidecars_written)}",
+    ]
+    return "\n".join(lines)
+
+
+def _format_digest(digest: ObserveDigestResult) -> str:
+    cost_str = ""
+    if digest.cost is not None:
+        cost_str = (
+            f" (wall: {digest.cost.duration_ms:.0f}ms · s1={digest.cost.stage1_objects} "
+            f"s2={digest.cost.stage2_objects} skipped={digest.cost.stage2_skipped_unchanged})"
+        )
+    raw_graphs = digest.scope.get("graphs")
+    graph_list = raw_graphs if isinstance(raw_graphs, list) else []
+    scope_label = (
+        f"workspace={digest.scope['workspace']}"
+        if "workspace" in digest.scope
+        else f"graphs={','.join(str(g) for g in graph_list)}"
+    )
+    lines = [
+        f"TAREL OBSERVE DIGEST · {scope_label} · as_of={digest.as_of}{cost_str}",
+        "",
+        _format_ledger_block(digest.coverage),
+        "",
+        f"FINDINGS ({len(digest.anomalies)} active)",
+    ]
+    if not digest.anomalies:
+        lines.append("  None.")
+    else:
+        for idx, item in enumerate(digest.anomalies, 1):
+            lines.append(
+                f"  {idx}. [{item.severity.upper()} · {item.category.upper()}] {item.object_id}"
+            )
+            lines.append(f"     {item.summary} [origin: {item.origin}]")
+            if item.downstream_affected:
+                lines.append(f"     downstream_affected: {', '.join(item.downstream_affected)}")
+            if item.schema_change_report:
+                lines.append(f"     schema_change_report: {item.schema_change_report}")
+
+    active = sum(1 for p in digest.pulse if p.state == "active")
+    static = sum(1 for p in digest.pulse if p.state == "static")
+    empty = sum(1 for p in digest.pulse if p.state == "empty")
+    anomalous = sum(1 for p in digest.pulse if p.state == "anomalous")
+    blind = sum(1 for p in digest.pulse if p.state == "blind")
+    lines.extend(
+        [
+            "",
+            "LIVENESS PULSE",
+            f"  active: {active} · static: {static} · empty: {empty} · "
+            f"anomalous: {anomalous} · blind: {blind}",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _format_coverage(cov: ObserveCoverageResult) -> str:
+    lines = [_format_ledger_block(cov.coverage), ""]
+    for entry in cov.entries:
+        reason = f" ({entry.reason})" if entry.reason else ""
+        axis = f" axis={entry.time_axis}:{entry.time_encoding}" if entry.time_axis else ""
+        skip = " [unchanged->s2_skipped]" if entry.stage2_skipped else ""
+        lines.append(
+            f"  [{entry.status.upper():8s} {entry.depth:3s}] {entry.graph}/{entry.label} "
+            f"via {entry.connector}{reason}{axis}{skip}"
+        )
+    return "\n".join(lines)
+
+
+def _format_ledger_block(cov: object) -> str:
+    # Accept CoverageLedger cleanly
+    from tarel.observe.contracts import CoverageLedger
+
+    assert isinstance(cov, CoverageLedger)
+    obs_pct = round(100.0 * cov.observed / cov.total, 1) if cov.total else 0.0
+    deg_pct = round(100.0 * cov.degraded / cov.total, 1) if cov.total else 0.0
+    bld_pct = round(100.0 * cov.blind / cov.total, 1) if cov.total else 0.0
+    depths = " · ".join(f"{k}: {v}" for k, v in sorted(cov.by_depth.items())) or "none"
+    deg_r = " · ".join(f"{k}: {v}" for k, v in sorted(cov.degraded_reasons.items())) or "none"
+    bld_r = " · ".join(f"{k}: {v}" for k, v in sorted(cov.blind_reasons.items())) or "none"
+    return "\n".join(
+        [
+            f"COVERAGE LEDGER ({cov.total} objects)",
+            f"  Observed  {cov.observed:3d} ({obs_pct:5.1f}%)  [{depths}]",
+            f"  Degraded  {cov.degraded:3d} ({deg_pct:5.1f}%)  [{deg_r}]",
+            f"  Blind     {cov.blind:3d} ({bld_pct:5.1f}%)  [{bld_r}]",
+        ]
+    )

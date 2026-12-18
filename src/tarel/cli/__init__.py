@@ -40,6 +40,7 @@ _COMMAND_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("model", ("model",)),
     ("index", ("index",)),
     ("graph", ("graph",)),
+    ("observe", ("observe",)),
     ("ui", ("ui",)),
     ("mcp", ("mcp",)),
     ("lineage", ("lineage",)),

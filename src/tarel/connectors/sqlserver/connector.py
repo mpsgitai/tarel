@@ -32,6 +32,19 @@ from tarel.connectors.contracts import (
     SampleResult,
     ValueCount,
 )
+from tarel.connectors.observe_contracts import (
+    ObserveCheckRequest,
+    ObserveCheckResult,
+    ObserveMetadataRequest,
+    ObserveMetadataResult,
+    ObserveWindowRequest,
+    ObserveWindowResult,
+)
+from tarel.connectors.sqlserver.observe import (
+    sqlserver_observe_check,
+    sqlserver_observe_metadata,
+    sqlserver_observe_window,
+)
 
 _PROBE_SQL = """
 SELECT
@@ -582,6 +595,67 @@ class SqlServerConnector:
             profiles=tuple(profiles),
         )
 
+    def observe_metadata(self, request: ObserveMetadataRequest) -> ObserveMetadataResult:
+        target = _parse_target(request)
+        connection = _open_sqlserver_connection(target, timeout=15)
+        try:
+            return sqlserver_observe_metadata(
+                self.manifest.name, connection, target.database, request
+            )
+        finally:
+            with suppress(Exception):
+                connection.close()
+
+    def observe_window(self, request: ObserveWindowRequest) -> ObserveWindowResult:
+        target = _parse_target(request)
+        timeout = max(1, int(request.timeout_seconds))
+        connection = _open_sqlserver_connection(target, timeout=timeout)
+        try:
+            return sqlserver_observe_window(
+                self.manifest.name, connection, target.database, request
+            )
+        finally:
+            with suppress(Exception):
+                connection.close()
+
+    def observe_check(self, request: ObserveCheckRequest) -> ObserveCheckResult:
+        target = _parse_target(request)
+        timeout = max(1, int(request.timeout_seconds))
+        connection = _open_sqlserver_connection(target, timeout=timeout)
+        try:
+            return sqlserver_observe_check(
+                self.manifest.name, connection, target.database, request
+            )
+        finally:
+            with suppress(Exception):
+                connection.close()
+
+
+def _open_sqlserver_connection(target: _ConnectionTarget, *, timeout: int) -> Any:
+    try:
+        import pymssql
+    except ImportError as exc:
+        raise ConnectorFailure(
+            "missing_dependency",
+            "SQL Server requires the optional pymssql dependency.",
+        ) from exc
+    try:
+        kwargs: dict[str, Any] = {
+            "server": target.host,
+            "port": str(target.port),
+            **_login(target),
+            "database": target.database,
+            "login_timeout": 5,
+            "timeout": timeout,
+        }
+        return pymssql.connect(**kwargs)
+    except Exception as exc:
+        raise ConnectorFailure(
+            "connection_failed",
+            f"SQL Server connection failed for {target.host}/{target.database} "
+            f"({type(exc).__name__}).",
+        ) from exc
+
 
 def create_connector(manifest: ConnectorManifest) -> SqlServerConnector:
     return SqlServerConnector(manifest)
@@ -594,6 +668,9 @@ def _parse_target(
         | SampleRequest
         | ObjectProfileRequest
         | RelationshipProbeRequest
+        | ObserveMetadataRequest
+        | ObserveWindowRequest
+        | ObserveCheckRequest
     ),
 ) -> _ConnectionTarget:
     parsed = urlsplit(request.url)

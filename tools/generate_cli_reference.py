@@ -437,6 +437,22 @@ GROUPS = {
         "retail-demo.md",
         "tarel relationship list warehouse",
     ),
+    "observe": (
+        "Aggregate-only observation",
+        (
+            "Track coverage, freshness, distribution drift, and measure "
+            "conservation without storing raw rows."
+        ),
+        (
+            "Run executes bounded, change-gated observation across registered graphs "
+            "and persists aggregate-only sketches in .tarel/observe/ plus sidecar "
+            "signals for the browser Pulse view. Digest, coverage, and policy inspect "
+            "stored state without querying sources. Ignore suppresses a rule on one "
+            "object; conserve declares a cross-layer measure or key-orphan invariant."
+        ),
+        "contracts.md",
+        "tarel observe digest --workspace enterprise",
+    ),
 }
 NOTES = {
     "metric pin": (
@@ -924,6 +940,11 @@ RESULTS = {
         "Relationship records, bounded pair-profile evidence, discovery c"
         "andidates, or decision result. Validation is a separate explicit"
         " state change."
+    ),
+    "observe": (
+        "Observation run summary with explicit coverage and cost accounting, digest of "
+        "active findings, honest coverage ledger (observed, degraded, blind), resolved "
+        "annotation policy, suppression acknowledgement, or conservation rule update."
     ),
 }
 CLI_MODULE_OVERRIDES = {"agent": "discovery", "version": "__init__"}

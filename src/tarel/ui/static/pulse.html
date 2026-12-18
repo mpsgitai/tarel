@@ -28,6 +28,8 @@
           <div class="pl-chips" role="group" aria-label="State filter">
             <button type="button" data-state="all">All</button>
             <button type="button" data-state="anomalous">Anomalous</button>
+            <button type="button" data-state="degraded">Degraded</button>
+            <button type="button" data-state="blind">Blind</button>
             <button type="button" data-state="empty">Empty</button>
             <button type="button" data-state="active">Active</button>
             <button type="button" data-state="static">Static</button>
@@ -42,6 +44,7 @@
           </label>
         </div>
         <p id="pl-status" class="pl-status" role="status"></p>
+        <section id="pl-coverage" class="pl-coverage" aria-label="Coverage ledger" hidden></section>
         <div id="pl-notices" class="pl-notices"></div>
         <div id="pl-grid" class="pl-grid"></div>
       </section>

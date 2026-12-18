@@ -258,6 +258,23 @@ def _authoring_reference_template(name: str) -> str:
 
 - Document metadata APIs or query categories here.
 
+## Optional observation capabilities (`tarel.source-mcp.v1`)
+
+To participate in integrated `tarel observe` (Coverage, Liveness, Shape, Conservation),
+declare optional capabilities in `manifest.toml` and implement the matching methods:
+
+- `observe_metadata` (Stage 1, zero table scan / zero file download): return native
+  catalog/DMV/manifest/eTag counts and `version_token` (`pg_stat_user_tables`,
+  `system.parts`, Iceberg snapshot manifests, `_delta_log`, Graph API `eTag`).
+  Never auto-`COUNT(*)` virtual SQL views; return `row_count=None, note="virtual_view"`.
+- `observe_window` (Stage 2, change-gated bounded sketch): compile sargable native range
+  predicates (`native_date`, `yyyymmdd_int`, `iso8601_text`, `epoch_s`/`epoch_ms`),
+  respect `min_cohort_size` and `max_file_bytes`, and label approximations honestly
+  (`origin="approx_window_query", is_estimate=True`).
+- `observe_check` (Stage 3, L3 integrity): implement typed `measure_sum` and/or
+  `key_orphan_rate` aggregate checks without ever returning raw keys or rows.
+
+
 ## Version constraints
 
 - Document verified product or driver constraints here.

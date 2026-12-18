@@ -295,6 +295,33 @@ def create_mcp_server(
             )
         )
 
+    @server.tool()
+    def tarel_observe(
+        action: str = "digest",
+        graph: str | None = None,
+        graphs: list[str] | None = None,
+        workspace: str | None = None,
+        systems: list[str] | None = None,
+        areas: list[str] | None = None,
+        zones: list[str] | None = None,
+        as_of: str | None = None,
+        include_notable: bool = False,
+    ) -> str:
+        """Read-only observation digest (action='digest') or coverage ledger (action='coverage')."""
+        return _dump(
+            dispatcher.observe(
+                action=action,
+                graph=graph,
+                graphs=graphs,
+                workspace=workspace,
+                systems=systems,
+                areas=areas,
+                zones=zones,
+                as_of=as_of,
+                include_notable=include_notable,
+            )
+        )
+
     if config.profile == "meta-write":
 
         @server.tool()

@@ -61,13 +61,14 @@ You may also supply the state root via `TAREL_STATE_ROOT=/path/to/.tarel`.
 | `tarel_lineage_trace` | `meta`, `meta-write` | One `reference` with `direction` `up` \| `down` \| `both`, a batch of `references`, or `mode="tables"`. Sources (`lineages`, `graphs`, `sources`, `workspace`) resolve automatically when omitted. |
 | `tarel_focus` | `meta`, `meta-write` | `action="list"` or `action="show"` for curated focus scopes. |
 | `tarel_metrics` | `meta`, `meta-write` | Scoped metrics of a `workspace`: `action="list"`, `"show"` (`term`), `"check"` or `"candidates"`; `system` and `zone` narrow the scope. Read-only. |
+| `tarel_observe` | `meta`, `meta-write` | Aggregate-only observation state: `action="digest"` (findings, coverage ledger, cost) or `action="coverage"` (per-graph/object observed, degraded, and blind breakdown). Read-only; never queries live sources. |
 | `tarel_annotate_draft` | `meta-write` only | Applies draft proposals with provenance; rejects overwriting `validated` or human-reviewed annotations. |
 
 Every tool enforces hard caps and returns explicit `truncated` fields. Failures return structured JSON (`status: "error"`, `code`, `message`, `hint`, `retryable`, and `details` such as `candidates` or a corrected `suggestion`) without raw tracebacks.
 
 ### Same payload as the CLI
 
-Lineage traces and batches, `tarel_focus(action="show")`, `tarel_graph_inspect(mode="slice")`, `tarel_metrics` and `tarel_search` return `{"status": "ok", ...}` plus exactly the compact JSON that the matching CLI command prints with `--format json` (`lineage trace|batch`, `focus show --view compact`, `graph slice --view compact`, `metric list|show|check|candidates`, `search --view compact`); slice and batch results add `mode`, metric results add `action`. Workspace searches and contexts carry `scoped_metrics` anchors only when the workspace defines metrics. Both come from the same use cases, so the shapes in [contracts](contracts.md#compact-projections-and-errors) apply unchanged.
+Lineage traces and batches, `tarel_focus(action="show")`, `tarel_graph_inspect(mode="slice")`, `tarel_metrics`, `tarel_observe` and `tarel_search` return `{"status": "ok", ...}` plus exactly the compact JSON that the matching CLI command prints with `--format json` (`lineage trace|batch`, `focus show --view compact`, `graph slice --view compact`, `metric list|show|check|candidates`, `observe digest|coverage`, `search --view compact`); slice and batch results add `mode`, metric and observe results add `action`. Workspace searches and contexts carry `scoped_metrics` anchors only when the workspace defines metrics. Both come from the same use cases, so the shapes in [contracts](contracts.md#compact-projections-and-errors) apply unchanged.
 
 Every tool result is JSON on one line without indentation, as the CLI prints compact JSON.
 

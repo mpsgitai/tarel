@@ -33,6 +33,7 @@ How to read an entry:
 | `tarel.metrics` | Scoped metrics: descriptive aggregation metadata over existing measures, per workspace scope. |
 | `tarel.object_bindings` | Optional, metadata-only object-to-value bindings. |
 | `tarel.object_families` | Experimental public object-family declarations; no query execution. |
+| `tarel.observe` | Integrated Core Observation & Anomaly Detection domain for TAREL. |
 | `tarel.packages` | Portable, dependency-free TAREL state packages. |
 | `tarel.providers` | Optional structured-generation providers used by annotation runners. |
 | `tarel.reference_mapping` | Auditable, directed reference-mapping candidates. |
@@ -233,7 +234,7 @@ Read-only access to TAREL Anomaly's ``sketches.sqlite`` time memory for the puls
     - `pulse_object`: Every stored metric of one in-scope object, aligned on one time axis.
 - **Output:** returns `dict[str, object]`, `int | None`; runs database queries
 - **Uses:** `tarel.anomaly_signals`
-- **Used by:** `tarel.ui.backend`
+- **Used by:** `tarel.ui.backend`, `tarel.ui.payloads.graph`
 
 ### `src/tarel/anomaly_signals.py`
 
@@ -271,7 +272,7 @@ Crash-safe replacement of state files.
     - `write_atomic`: Replace ``path`` with ``text`` atomically. Calls `state_write_lock`.
 - **Output:** deletes files; writes temporary files
 - **Uses:** `tarel.file_lock`
-- **Used by:** `tarel.demo`, `tarel.discovery.store`, `tarel.entity_resolution.store`, `tarel.focus.store`, `tarel.graph.change_store`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.store`, `tarel.lineage.change_store`, `tarel.lineage.store`, `tarel.logical_joins.store`, `tarel.metrics.store`, `tarel.object_bindings.application`, `tarel.object_families.proposals`, `tarel.object_families.store`, `tarel.reference_mapping.store`, `tarel.retrieval.settings`, `tarel.semantic_concepts.store`, `tarel.semantics.store`, `tarel.sources.store`, `tarel.sync.store`, `tarel.topology.store`, `tarel.workspaces.store`
+- **Used by:** `tarel.demo`, `tarel.discovery.store`, `tarel.entity_resolution.store`, `tarel.focus.store`, `tarel.graph.change_store`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.store`, `tarel.lineage.change_store`, `tarel.lineage.store`, `tarel.logical_joins.store`, `tarel.metrics.store`, `tarel.object_bindings.application`, `tarel.object_families.proposals`, `tarel.object_families.store`, `tarel.observe.store`, `tarel.reference_mapping.store`, `tarel.retrieval.settings`, `tarel.semantic_concepts.store`, `tarel.semantics.store`, `tarel.sources.store`, `tarel.sync.store`, `tarel.topology.store`, `tarel.workspaces.store`
 
 ### `src/tarel/budget.py`
 
@@ -445,7 +446,7 @@ Argument groups shared by several command groups.
     - `require_graph_or_workspace`: Exactly one of the positional graph name and ``--workspace NAME``. Raises `WorkspaceFailure`.
 - **Output:** returns `dict[str, Any]`, `tuple[str, ...]`
 - **Uses:** `tarel.budget`, `tarel.cli._terminal`, `tarel.knowledge.contracts`, `tarel.search`, `tarel.workspaces.contracts`
-- **Used by:** `tarel.cli.annotation`, `tarel.cli.binding`, `tarel.cli.bundle`, `tarel.cli.concept`, `tarel.cli.connector`, `tarel.cli.context`, `tarel.cli.context_expand`, `tarel.cli.demo`, `tarel.cli.discovery`, `tarel.cli.entity`, `tarel.cli.family`, `tarel.cli.family_proposals`, `tarel.cli.focus`, `tarel.cli.graph`, `tarel.cli.graph_reads`, `tarel.cli.grounding`, `tarel.cli.hub`, `tarel.cli.index`, `tarel.cli.knowledge`, `tarel.cli.lineage`, `tarel.cli.lineage_trace`, `tarel.cli.logical_join`, `tarel.cli.mcp`, `tarel.cli.metric`, `tarel.cli.model`, `tarel.cli.package`, `tarel.cli.provider`, `tarel.cli.reference_mapping`, `tarel.cli.relationship`, `tarel.cli.retrieval`, `tarel.cli.search`, `tarel.cli.semantic`, `tarel.cli.source`, `tarel.cli.sync`, `tarel.cli.topology`, `tarel.cli.ui`, `tarel.cli.workspace`
+- **Used by:** `tarel.cli.annotation`, `tarel.cli.binding`, `tarel.cli.bundle`, `tarel.cli.concept`, `tarel.cli.connector`, `tarel.cli.context`, `tarel.cli.context_expand`, `tarel.cli.demo`, `tarel.cli.discovery`, `tarel.cli.entity`, `tarel.cli.family`, `tarel.cli.family_proposals`, `tarel.cli.focus`, `tarel.cli.graph`, `tarel.cli.graph_reads`, `tarel.cli.grounding`, `tarel.cli.hub`, `tarel.cli.index`, `tarel.cli.knowledge`, `tarel.cli.lineage`, `tarel.cli.lineage_trace`, `tarel.cli.logical_join`, `tarel.cli.mcp`, `tarel.cli.metric`, `tarel.cli.model`, `tarel.cli.observe`, `tarel.cli.package`, `tarel.cli.provider`, `tarel.cli.reference_mapping`, `tarel.cli.relationship`, `tarel.cli.retrieval`, `tarel.cli.search`, `tarel.cli.semantic`, `tarel.cli.source`, `tarel.cli.sync`, `tarel.cli.topology`, `tarel.cli.ui`, `tarel.cli.workspace`
 
 ### `src/tarel/cli/_bundle_dialog.py`
 
@@ -491,7 +492,7 @@ Text and JSON renderers shared by several command groups.
     - `metric_anchor_lines`: A scoped-metric anchor (``tarel.metrics.retrieval``) as plain ``text`` lines.
 - **Output:** returns `list[str]`, `str`; prints JSON to stdout; prints to the terminal
 - **Uses:** `tarel.annotations.contracts`, `tarel.connectors.contracts`, `tarel.graph.contracts`
-- **Used by:** `tarel.cli._pretty_metrics`, `tarel.cli.annotation`, `tarel.cli.binding`, `tarel.cli.bundle`, `tarel.cli.concept`, `tarel.cli.connector`, `tarel.cli.context`, `tarel.cli.context_expand`, `tarel.cli.demo`, `tarel.cli.discovery`, `tarel.cli.entity`, `tarel.cli.family`, `tarel.cli.family_proposals`, `tarel.cli.focus`, `tarel.cli.graph`, `tarel.cli.graph_reads`, `tarel.cli.hub`, `tarel.cli.index`, `tarel.cli.knowledge`, `tarel.cli.lineage`, `tarel.cli.lineage_trace`, `tarel.cli.logical_join`, `tarel.cli.metric`, `tarel.cli.model`, `tarel.cli.package`, `tarel.cli.provider`, `tarel.cli.reference_mapping`, `tarel.cli.relationship`, `tarel.cli.retrieval`, `tarel.cli.search`, `tarel.cli.semantic`, `tarel.cli.source`, `tarel.cli.sync`, `tarel.cli.topology`, `tarel.cli.workspace`
+- **Used by:** `tarel.cli._pretty_metrics`, `tarel.cli.annotation`, `tarel.cli.binding`, `tarel.cli.bundle`, `tarel.cli.concept`, `tarel.cli.connector`, `tarel.cli.context`, `tarel.cli.context_expand`, `tarel.cli.demo`, `tarel.cli.discovery`, `tarel.cli.entity`, `tarel.cli.family`, `tarel.cli.family_proposals`, `tarel.cli.focus`, `tarel.cli.graph`, `tarel.cli.graph_reads`, `tarel.cli.hub`, `tarel.cli.index`, `tarel.cli.knowledge`, `tarel.cli.lineage`, `tarel.cli.lineage_trace`, `tarel.cli.logical_join`, `tarel.cli.metric`, `tarel.cli.model`, `tarel.cli.observe`, `tarel.cli.package`, `tarel.cli.provider`, `tarel.cli.reference_mapping`, `tarel.cli.relationship`, `tarel.cli.retrieval`, `tarel.cli.search`, `tarel.cli.semantic`, `tarel.cli.source`, `tarel.cli.sync`, `tarel.cli.topology`, `tarel.cli.workspace`
 
 ### `src/tarel/cli/_pretty.py`
 
@@ -933,6 +934,17 @@ CLI adapters for logical relationship audit, review and policy-gated lookup.
 - **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
 - **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.retrieval.application`, `tarel.retrieval.local`
 
+### `src/tarel/cli/observe.py`
+
+`tarel observe`: integrated 4-axis observation (Coverage, Liveness, Shape, Conservation).
+
+- **Input:** parameters `args: argparse.Namespace`, `subcommands: Subcommands`
+- **Processing:**
+    - `register`: Register the `observe` command group. Calls `add_format_argument`.
+    - `dispatch`: Dispatch `tarel observe ...` to application use cases. Calls `print_json`.
+- **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
+- **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.observe.application`, `tarel.observe.contracts`, `tarel.runtime`
+
 ### `src/tarel/cli/package.py`
 
 CLI surface for portable TAREL packages.
@@ -1156,7 +1168,7 @@ Connector use cases: check, probe, discover, sample and profile a configured sou
     - `connection_url`: connection url; returns `str`. Raises `ConnectorFailure`.
 - **Output:** returns `CatalogResult`, `ConfiguredConnector`, `ConnectorCheck`, `Iterator[ConfiguredConnector]`, `ObjectProfileResult`, `ProbeResult`, `SampleResult`, `ScaffoldResult`, `dict[str, Any]`, `str`
 - **Uses:** `tarel.connectors.authoring`, `tarel.connectors.contracts`, `tarel.connectors.credentials`, `tarel.connectors.host`
-- **Used by:** `tarel.annotations.application`, `tarel.cli.connector`, `tarel.graph.application`, `tarel.relationships.application`, `tarel.sdk.connectors`, `tarel.sdk.setup`, `tarel.sources.application`
+- **Used by:** `tarel.annotations.application`, `tarel.cli.connector`, `tarel.graph.application`, `tarel.observe.application`, `tarel.observe.conservation`, `tarel.relationships.application`, `tarel.sdk.connectors`, `tarel.sdk.setup`, `tarel.sources.application`
 
 ### `src/tarel/connectors/authoring.py`
 
@@ -1238,7 +1250,7 @@ Small contracts shared by TAREL and source connectors.
     - `RelationshipProbeConnector.probe_relationships`: probe relationships; returns `RelationshipProbeResult`.
 - **Output:** returns `CatalogResult`, `ConnectorManifest`, `ObjectProfileResult`, `ProbeResult`, `RelationshipProbeResult`, `SampleResult`, `dict[str, object]`, `dict[str, str]`, `float`
 - **Uses:** `tarel.errors`
-- **Used by:** `tarel.annotations.application`, `tarel.annotations.tasks`, `tarel.cli._output`, `tarel.cli.connector`, `tarel.cli.relationship`, `tarel.connectors.application`, `tarel.connectors.authoring`, `tarel.connectors.catalog`, `tarel.connectors.credentials`, `tarel.connectors.host`, `tarel.connectors.mcp_bridge`, `tarel.connectors.mcp_runtime`, `tarel.connectors.sqlite.connector`, `tarel.connectors.sqlserver.connector`, `tarel.enrichment`, `tarel.graph.application`, `tarel.graph.build`, `tarel.relationships.application`, `tarel.relationships.core`, `tarel.sdk.annotation`, `tarel.sdk.connectors`, `tarel.sdk.graph`, `tarel.sdk.relationship`, `tarel.sdk.sources`, `tarel.sources.application`
+- **Used by:** `tarel.annotations.application`, `tarel.annotations.tasks`, `tarel.cli._output`, `tarel.cli.connector`, `tarel.cli.relationship`, `tarel.connectors.application`, `tarel.connectors.authoring`, `tarel.connectors.catalog`, `tarel.connectors.credentials`, `tarel.connectors.files.connector`, `tarel.connectors.files.server`, `tarel.connectors.host`, `tarel.connectors.mcp_bridge`, `tarel.connectors.mcp_runtime`, `tarel.connectors.observe_contracts`, `tarel.connectors.sqlite.connector`, `tarel.connectors.sqlite.observe`, `tarel.connectors.sqlserver.connector`, `tarel.connectors.sqlserver.observe`, `tarel.enrichment`, `tarel.graph.application`, `tarel.graph.build`, `tarel.observe.application`, `tarel.observe.conservation`, `tarel.relationships.application`, `tarel.relationships.core`, `tarel.sdk.annotation`, `tarel.sdk.connectors`, `tarel.sdk.graph`, `tarel.sdk.relationship`, `tarel.sdk.sources`, `tarel.sources.application`
 
 ### `src/tarel/connectors/credentials.py`
 
@@ -1250,6 +1262,42 @@ Resolve the login of a configured connector section without exposing its secret.
 - **Output:** returns `Credential | None`
 - **Uses:** `tarel.connectors.contracts`
 - **Used by:** `tarel.connectors.application`
+
+### `src/tarel/connectors/files/__init__.py`
+
+Built-in zero-dependency read-only connector for CSV/TSV and Excel (.xlsx) folders.
+
+- **Input:** none (constants or declarations only)
+- **Processing:** module-level constants and imports only.
+- **Output:** no return values or effects
+
+### `src/tarel/connectors/files/connector.py`
+
+Zero-dependency read-only connector for CSV/TSV files and Excel (.xlsx) workbooks.
+
+- **Input:** parameters `manifest: ConnectorManifest`, `request: CatalogRequest`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`, `request: ProbeRequest`, `request: SampleRequest`
+- **Processing:**
+    - `FilesConnector`: class.
+    - `FilesConnector.probe`: probe; returns `ProbeResult`. Calls `ProbeResult`.
+    - `FilesConnector.discover_catalog`: discover catalog; returns `CatalogResult`. Calls `CatalogResult`.
+    - `FilesConnector.sample_rows`: sample rows; returns `SampleResult`. Raises `ConnectorFailure`.
+    - `FilesConnector.observe_metadata`: Stage 1 zero-cell-read metadata pulse (`os.stat` + `.xlsx` workbook XML peek). Calls `ObserveMetadataResult`, `ObjectMetadataSnapshot`.
+    - `FilesConnector.observe_window`: Stage 2 change-gated, size-capped streaming read with header & Excel error detection. Calls `ObserveWindowResult`, `WindowObservationPoint`; raises `ConnectorFailure`.
+    - `FilesConnector.observe_check`: Stage 3 measure_sum check for Workbook/CSV -> DWH conservation. Calls `ObserveCheckResult`, `CheckBucketValue`; raises `ConnectorFailure`.
+    - `create_connector`: create connector; returns `FilesConnector`.
+- **Output:** returns `CatalogResult`, `FilesConnector`, `ObserveCheckResult`, `ObserveMetadataResult`, `ObserveWindowResult`, `ProbeResult`, `SampleResult`
+- **Uses:** `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`
+- **Used by:** `tarel.connectors.files.server`
+
+### `src/tarel/connectors/files/server.py`
+
+MCP server entrypoint (`tarel.source-mcp.v1`) for the built-in files connector.
+
+- **Input:** parameters `argv: Sequence[str] | None`; loads stored documents
+- **Processing:**
+    - `main`: main; returns `None`. Calls `create_connector`, `serve_connector_cli`.
+- **Output:** no return values or effects
+- **Uses:** `tarel.connectors.contracts`, `tarel.connectors.files.connector`, `tarel.connectors.mcp_runtime`
 
 ### `src/tarel/connectors/host.py`
 
@@ -1263,13 +1311,13 @@ Explicit loading and checking of trusted connector manifests.
     - `load_connector`: load connector; returns `Connector`. Calls `McpEndpointConfig`, `McpSourceBridge`; raises `ConnectorFailure`.
 - **Output:** returns `Connector`, `ConnectorCheck`, `ConnectorManifest`, `tuple[ConnectorCheck, ...]`
 - **Uses:** `tarel.connectors.contracts`, `tarel.connectors.mcp_bridge`, `tarel.hub.catalog`
-- **Used by:** `tarel.connectors.application`, `tarel.connectors.sqlite.server`, `tarel.connectors.sqlserver.server`, `tarel.hub.application`, `tarel.sources.application`
+- **Used by:** `tarel.connectors.application`, `tarel.connectors.sqlite.server`, `tarel.connectors.sqlserver.server`, `tarel.hub.application`, `tarel.observe.application`, `tarel.sources.application`
 
 ### `src/tarel/connectors/mcp_bridge.py`
 
 Host-side MCP client bridge for `tarel.source-mcp.v1` source connectors.
 
-- **Input:** parameters `command: tuple[str, ...]`, `request: CatalogRequest`, `request: ObjectProfileRequest`, `request: ProbeRequest`, `request: RelationshipProbeRequest`, `request: SampleRequest`; reads environment variables; reads stdin
+- **Input:** parameters `command: tuple[str, ...]`, `request: CatalogRequest`, `request: ObjectProfileRequest`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`, `request: ProbeRequest`, `request: RelationshipProbeRequest`, `request: SampleRequest`; reads environment variables; reads stdin
 - **Processing:**
     - `resolve_mcp_command`: Expand `__python__` in a trusted manifest command to the active Python interpreter. Raises `ConnectorFailure`.
     - `is_mcp_command_available`: Check whether a manifest's MCP server command is resolvable without executing it.
@@ -1280,8 +1328,11 @@ Host-side MCP client bridge for `tarel.source-mcp.v1` source connectors.
     - `McpSourceBridge.sample_rows`: sample rows; returns `SampleResult`. Raises `ConnectorFailure`.
     - `McpSourceBridge.profile_object`: profile object; returns `ObjectProfileResult`. Raises `ConnectorFailure`.
     - `McpSourceBridge.probe_relationships`: probe relationships; returns `RelationshipProbeResult`. Raises `ConnectorFailure`.
-- **Output:** returns `CatalogResult`, `Iterator[McpSourceBridge]`, `ObjectProfileResult`, `ProbeResult`, `RelationshipProbeResult`, `SampleResult`, `bool`, `tuple[str, ...]`
-- **Uses:** `tarel.connectors.catalog`, `tarel.connectors.contracts`, `tarel.connectors.mcp_runtime`
+    - `McpSourceBridge.observe_metadata`: observe metadata; returns `ObserveMetadataResult`. Raises `ConnectorFailure`.
+    - `McpSourceBridge.observe_window`: observe window; returns `ObserveWindowResult`. Raises `ConnectorFailure`.
+    - `McpSourceBridge.observe_check`: observe check; returns `ObserveCheckResult`. Raises `ConnectorFailure`.
+- **Output:** returns `CatalogResult`, `Iterator[McpSourceBridge]`, `ObjectProfileResult`, `ObserveCheckResult`, `ObserveMetadataResult`, `ObserveWindowResult`, `ProbeResult`, `RelationshipProbeResult`, `SampleResult`, `bool`
+- **Uses:** `tarel.connectors.catalog`, `tarel.connectors.contracts`, `tarel.connectors.mcp_runtime`, `tarel.connectors.observe_contracts`
 - **Used by:** `tarel.connectors.host`
 
 ### `src/tarel/connectors/mcp_runtime.py`
@@ -1299,8 +1350,57 @@ Zero-dependency MCP runtime (`tarel.source-mcp.v1`) for TAREL source connectors.
     - `serve_connector_cli`: Standard CLI entrypoint for `tarel-mcp-<name>` source connector binaries.
     - `_run_streamable_http`: streamable http; returns `None`.
 - **Output:** returns `dict[str, Any]`, `dict[str, Any] | None`, `list[dict[str, Any]]`
+- **Uses:** `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`
+- **Used by:** `tarel.connectors.files.server`, `tarel.connectors.mcp_bridge`, `tarel.connectors.sqlite.server`, `tarel.connectors.sqlserver.server`
+
+### `src/tarel/connectors/observe_contracts.py`
+
+Optional read-only observation contracts shared by TAREL and `tarel.source-mcp.v1`.
+
+- **Input:** parameters `data: dict[str, Any]`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`
+- **Processing:**
+    - `ObserveObjectRef`: One physical object requested for Stage 1 metadata pulse.
+    - `ObserveObjectRef.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObserveObjectRef.from_dict`: from dict; returns `ObserveObjectRef`.
+    - `ColumnMetadataStat`: Optional zero-scan column stat returned by catalogs or lakehouse manifests.
+    - `ColumnMetadataStat.to_dict`: to dict; returns `dict[str, object]`.
+    - `ColumnMetadataStat.from_dict`: from dict; returns `ColumnMetadataStat`.
+    - `ObserveMetadataRequest`: Stage 1 zero-scan metadata pulse request for a batch of objects.
+    - `ObjectMetadataSnapshot`: Cheapest native Stage 1 metadata truth for one object.
+    - `ObjectMetadataSnapshot.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObjectMetadataSnapshot.from_dict`: from dict; returns `ObjectMetadataSnapshot`. Raises `ConnectorFailure`.
+    - `ObserveMetadataResult`: Batch Stage 1 metadata pulse result.
+    - `ObserveMetadataResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObserveMetadataResult.from_dict`: from dict; returns `ObserveMetadataResult`. Raises `ConnectorFailure`.
+    - `ObserveTimeAxis`: Typed semantic time axis with sargable native bounds.
+    - `ObserveTimeAxis.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObserveTimeAxis.from_dict`: from dict; returns `ObserveTimeAxis`.
+    - `ObserveColumnSpec`: Typed column descriptor sent to Stage 2 bounded window sketching.
+    - `ObserveColumnSpec.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObserveColumnSpec.from_dict`: from dict; returns `ObserveColumnSpec`.
+    - `ObserveWindowRequest`: Stage 2 bounded aggregate sketch request for one object.
+    - `WindowObservationPoint`: One aggregate sketch measurement (never raw rows).
+    - `WindowObservationPoint.to_dict`: to dict; returns `dict[str, object]`.
+    - `WindowObservationPoint.from_dict`: from dict; returns `WindowObservationPoint`. Raises `ConnectorFailure`.
+    - `ObserveWindowResult`: Stage 2 bounded aggregate sketch result for one object.
+    - `ObserveWindowResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObserveWindowResult.from_dict`: from dict; returns `ObserveWindowResult`. Raises `ConnectorFailure`.
+    - `ObserveMetadataConnector`: class based on Protocol.
+    - `ObserveMetadataConnector.observe_metadata`: observe metadata; returns `ObserveMetadataResult`.
+    - `ObserveWindowConnector`: class based on Protocol.
+    - `ObserveWindowConnector.observe_window`: observe window; returns `ObserveWindowResult`.
+    - `ObserveCheckRequest`: Stage 3 typed, parameterized aggregate integrity check (never raw SQL).
+    - `CheckBucketValue`: One aggregate bucket from Stage 3 measure_sum or key_orphan_rate.
+    - `CheckBucketValue.to_dict`: to dict; returns `dict[str, object]`.
+    - `CheckBucketValue.from_dict`: from dict; returns `CheckBucketValue`. Raises `ConnectorFailure`.
+    - `ObserveCheckResult`: Stage 3 integrity check result (strictly aggregates, zero raw keys or rows).
+    - `ObserveCheckResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObserveCheckResult.from_dict`: from dict; returns `ObserveCheckResult`. Raises `ConnectorFailure`.
+    - `ObserveCheckConnector`: class based on Protocol.
+    - `ObserveCheckConnector.observe_check`: observe check; returns `ObserveCheckResult`.
+- **Output:** returns `CheckBucketValue`, `ColumnMetadataStat`, `ObjectMetadataSnapshot`, `ObserveCheckResult`, `ObserveColumnSpec`, `ObserveMetadataResult`, `ObserveObjectRef`, `ObserveTimeAxis`, `ObserveWindowResult`, `WindowObservationPoint`
 - **Uses:** `tarel.connectors.contracts`
-- **Used by:** `tarel.connectors.mcp_bridge`, `tarel.connectors.sqlite.server`, `tarel.connectors.sqlserver.server`
+- **Used by:** `tarel.connectors.files.connector`, `tarel.connectors.mcp_bridge`, `tarel.connectors.mcp_runtime`, `tarel.connectors.sqlite.connector`, `tarel.connectors.sqlite.observe`, `tarel.connectors.sqlserver.connector`, `tarel.connectors.sqlserver.observe`, `tarel.observe.application`, `tarel.observe.conservation`, `tarel.observe.policy`
 
 ### `src/tarel/connectors/sqlite/__init__.py`
 
@@ -1314,7 +1414,7 @@ First-party SQLite connector.
 
 Read-only SQLite connector using Python's standard library.
 
-- **Input:** parameters `manifest: ConnectorManifest`, `request: CatalogRequest`, `request: ObjectProfileRequest`, `request: ProbeRequest`, `request: RelationshipProbeRequest`, `request: SampleRequest`; opens database connections
+- **Input:** parameters `manifest: ConnectorManifest`, `request: CatalogRequest`, `request: ObjectProfileRequest`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`, `request: ProbeRequest`, `request: RelationshipProbeRequest`, `request: SampleRequest`; opens database connections
 - **Processing:**
     - `SqliteConnector`: class.
     - `SqliteConnector.probe`: probe; returns `ProbeResult`. Calls `ProbeResult`; raises `ConnectorFailure`.
@@ -1322,10 +1422,26 @@ Read-only SQLite connector using Python's standard library.
     - `SqliteConnector.sample_rows`: sample rows; returns `SampleResult`. Calls `SampleResult`; raises `ConnectorFailure`.
     - `SqliteConnector.profile_object`: profile object; returns `ObjectProfileResult`. Calls `ObjectProfileResult`; raises `ConnectorFailure`.
     - `SqliteConnector.probe_relationships`: probe relationships; returns `RelationshipProbeResult`. Calls `RelationshipProbeResult`; raises `ConnectorFailure`.
+    - `SqliteConnector.observe_metadata`: observe metadata; returns `ObserveMetadataResult`. Calls `sqlite_observe_metadata`.
+    - `SqliteConnector.observe_window`: observe window; returns `ObserveWindowResult`. Calls `sqlite_observe_window`.
+    - `SqliteConnector.observe_check`: observe check; returns `ObserveCheckResult`. Calls `sqlite_observe_check`.
     - `create_connector`: create connector; returns `SqliteConnector`.
-- **Output:** returns `CatalogResult`, `ObjectProfileResult`, `ProbeResult`, `RelationshipProbeResult`, `SampleResult`, `SqliteConnector`; runs database queries
-- **Uses:** `tarel.connectors.contracts`
+- **Output:** returns `CatalogResult`, `ObjectProfileResult`, `ObserveCheckResult`, `ObserveMetadataResult`, `ObserveWindowResult`, `ProbeResult`, `RelationshipProbeResult`, `SampleResult`, `SqliteConnector`; runs database queries
+- **Uses:** `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`, `tarel.connectors.sqlite.observe`
 - **Used by:** `tarel.connectors.sqlite.server`
+
+### `src/tarel/connectors/sqlite/observe.py`
+
+Read-only Stage 1 & Stage 2 observation routines for the SQLite connector.
+
+- **Input:** parameters `connector_name: str`, `path: Path`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`; opens database connections
+- **Processing:**
+    - `sqlite_observe_metadata`: Stage 1 zero-table-scan (or stat1/local count) pulse for SQLite objects. Calls `ObserveMetadataResult`, `ObjectMetadataSnapshot`; raises `ConnectorFailure`.
+    - `sqlite_observe_window`: Stage 2 bounded sargable window sketch for one SQLite object. Calls `ObserveWindowResult`, `WindowObservationPoint`; raises `ConnectorFailure`.
+    - `sqlite_observe_check`: Stage 3 typed aggregate conservation/orphan check on SQLite (0 raw keys/rows). Calls `ObserveCheckResult`, `CheckBucketValue`; raises `ConnectorFailure`.
+- **Output:** returns `ObserveCheckResult`, `ObserveMetadataResult`, `ObserveWindowResult`; runs database queries
+- **Uses:** `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`
+- **Used by:** `tarel.connectors.sqlite.connector`
 
 ### `src/tarel/connectors/sqlite/server.py`
 
@@ -1349,7 +1465,7 @@ SQL Server connector package.
 
 Read-only SQL Server connector implemented with the optional pymssql driver.
 
-- **Input:** parameters `manifest: ConnectorManifest`, `request: CatalogRequest`, `request: ObjectProfileRequest`, `request: ProbeRequest`, `request: RelationshipProbeRequest`, `request: SampleRequest`; opens database connections
+- **Input:** parameters `manifest: ConnectorManifest`, `request: CatalogRequest`, `request: ObjectProfileRequest`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`, `request: ProbeRequest`, `request: RelationshipProbeRequest`, `request: SampleRequest`; opens database connections
 - **Processing:**
     - `SqlServerConnector`: class.
     - `SqlServerConnector.probe`: probe; returns `ProbeResult`. Calls `ProbeResult`; raises `ConnectorFailure`.
@@ -1357,10 +1473,29 @@ Read-only SQL Server connector implemented with the optional pymssql driver.
     - `SqlServerConnector.sample_rows`: sample rows; returns `SampleResult`. Calls `SampleResult`; raises `ConnectorFailure`.
     - `SqlServerConnector.profile_object`: profile object; returns `ObjectProfileResult`. Calls `ObjectProfileResult`; raises `ConnectorFailure`.
     - `SqlServerConnector.probe_relationships`: probe relationships; returns `RelationshipProbeResult`. Calls `RelationshipProbeResult`, `RelationshipPairProfile`; raises `ConnectorFailure`.
+    - `SqlServerConnector.observe_metadata`: observe metadata; returns `ObserveMetadataResult`. Calls `sqlserver_observe_metadata`.
+    - `SqlServerConnector.observe_window`: observe window; returns `ObserveWindowResult`. Calls `sqlserver_observe_window`.
+    - `SqlServerConnector.observe_check`: observe check; returns `ObserveCheckResult`. Calls `sqlserver_observe_check`.
     - `create_connector`: create connector; returns `SqlServerConnector`.
-- **Output:** returns `CatalogResult`, `ObjectProfileResult`, `ProbeResult`, `RelationshipProbeResult`, `SampleResult`, `SqlServerConnector`; runs database queries
-- **Uses:** `tarel.connectors.contracts`
+- **Output:** returns `CatalogResult`, `ObjectProfileResult`, `ObserveCheckResult`, `ObserveMetadataResult`, `ObserveWindowResult`, `ProbeResult`, `RelationshipProbeResult`, `SampleResult`, `SqlServerConnector`; runs database queries
+- **Uses:** `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`, `tarel.connectors.sqlserver.observe`
 - **Used by:** `tarel.connectors.sqlserver.server`
+
+### `src/tarel/connectors/sqlserver/observe.py`
+
+Read-only Stage 1 & Stage 2 observation routines for the SQL Server connector.
+
+- **Input:** parameters `connection: Any`, `connector_name: str`, `database: str`, `encoding: str`, `first: date`, `last: date`, `q_col: str`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`, `rows: list[dict[str, Any]]`
+- **Processing:**
+    - `parse_sqlserver_metadata_rows`: Pure parser turning DMV rows into Stage 1 snapshots (views never auto-counted). Calls `ObjectMetadataSnapshot`.
+    - `build_tsql_range_predicate`: Build a sargable T-SQL predicate so clustered date indexes and keys prune cleanly.
+    - `build_tsql_bucket_expr`: build tsql bucket expr; returns `str`.
+    - `sqlserver_observe_metadata`: Execute Stage 1 batch DMV query on SQL Server (read-only, rollback-only). Calls `ObserveMetadataResult`; raises `ConnectorFailure`.
+    - `sqlserver_observe_window`: Execute Stage 2 bounded sargable window sketch on SQL Server (read-only). Calls `ObserveWindowResult`, `WindowObservationPoint`; raises `ConnectorFailure`.
+    - `sqlserver_observe_check`: Stage 3 typed aggregate conservation/orphan check on SQL Server (rollback-only). Calls `ObserveCheckResult`, `CheckBucketValue`; raises `ConnectorFailure`.
+- **Output:** returns `ObserveCheckResult`, `ObserveMetadataResult`, `ObserveWindowResult`, `str`, `tuple[ObjectMetadataSnapshot, ...]`, `tuple[str, tuple[object, object]]`; runs database queries
+- **Uses:** `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`
+- **Used by:** `tarel.connectors.sqlserver.connector`
 
 ### `src/tarel/connectors/sqlserver/server.py`
 
@@ -2147,7 +2282,7 @@ The exception hierarchy shared by every TAREL package.
     - `unknown_name_error`: A retryable "name not found" failure that previews the names that would be accepted.
     - `name_preview`: At most five accepted names: close spellings of ``value`` first, then sorted order.
 - **Output:** returns `ErrorT`, `dict[str, object]`, `list[str]`
-- **Used by:** `tarel.agents`, `tarel.annotations.contracts`, `tarel.anomaly_signals`, `tarel.budget`, `tarel.bundle.contracts`, `tarel.cli`, `tarel.cli._pretty`, `tarel.connectors.contracts`, `tarel.context.compiler`, `tarel.demo`, `tarel.discovery.contracts`, `tarel.discovery.coverage`, `tarel.discovery.identity`, `tarel.entity_resolution.contracts`, `tarel.expansion.contracts`, `tarel.focus.contracts`, `tarel.focus.store`, `tarel.graph.application`, `tarel.graph.contracts`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.hub.contracts`, `tarel.knowledge.contracts`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.store`, `tarel.lineage.trace_application`, `tarel.logical_joins.contracts`, `tarel.mcp.contracts`, `tarel.metric_semantics`, `tarel.metrics.application`, `tarel.metrics.contracts`, `tarel.metrics.resolve`, `tarel.object_bindings.contracts`, `tarel.object_families.contracts`, `tarel.packages.contracts`, `tarel.providers.contracts`, `tarel.reference_mapping.contracts`, `tarel.relationships.core`, `tarel.retrieval.contracts`, `tarel.search`, `tarel.semantic_concepts.contracts`, `tarel.semantics.contracts`, `tarel.sources.contracts`, `tarel.sync.application`, `tarel.sync.contracts`, `tarel.sync.inbox`, `tarel.topology.contracts`, `tarel.topology.endpoint_contracts`, `tarel.ui.contracts`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.workspaces.contracts`, `tarel.workspaces.overview`, `tarel.workspaces.store`
+- **Used by:** `tarel.agents`, `tarel.annotations.contracts`, `tarel.anomaly_signals`, `tarel.budget`, `tarel.bundle.contracts`, `tarel.cli`, `tarel.cli._pretty`, `tarel.connectors.contracts`, `tarel.context.compiler`, `tarel.demo`, `tarel.discovery.contracts`, `tarel.discovery.coverage`, `tarel.discovery.identity`, `tarel.entity_resolution.contracts`, `tarel.expansion.contracts`, `tarel.focus.contracts`, `tarel.focus.store`, `tarel.graph.application`, `tarel.graph.contracts`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.hub.contracts`, `tarel.knowledge.contracts`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.store`, `tarel.lineage.trace_application`, `tarel.logical_joins.contracts`, `tarel.mcp.contracts`, `tarel.metric_semantics`, `tarel.metrics.application`, `tarel.metrics.contracts`, `tarel.metrics.resolve`, `tarel.object_bindings.contracts`, `tarel.object_families.contracts`, `tarel.observe.application`, `tarel.observe.contracts`, `tarel.packages.contracts`, `tarel.providers.contracts`, `tarel.reference_mapping.contracts`, `tarel.relationships.core`, `tarel.retrieval.contracts`, `tarel.search`, `tarel.semantic_concepts.contracts`, `tarel.semantics.contracts`, `tarel.sources.contracts`, `tarel.sync.application`, `tarel.sync.contracts`, `tarel.sync.inbox`, `tarel.topology.contracts`, `tarel.topology.endpoint_contracts`, `tarel.ui.contracts`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.workspaces.contracts`, `tarel.workspaces.overview`, `tarel.workspaces.store`
 
 ### `src/tarel/expansion/__init__.py`
 
@@ -2416,7 +2551,7 @@ Dependency-free graph contracts and explicit JSON serialization.
     - `GraphDocument.from_dict`: from dict; returns `GraphDocument`.
 - **Output:** returns `AnnotationEvidence`, `AnnotationProvenance`, `GraphAnnotation`, `GraphDocument`, `GraphEdge`, `GraphNode`, `dict[str, Any] | None`, `dict[str, GraphNode]`, `dict[str, object]`
 - **Uses:** `tarel.errors`
-- **Used by:** `tarel.annotations.application`, `tarel.annotations.apply`, `tarel.annotations.contracts`, `tarel.annotations.coverage`, `tarel.annotations.review`, `tarel.annotations.runner`, `tarel.annotations.states`, `tarel.annotations.tasks`, `tarel.anomaly_signals`, `tarel.cli._output`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.compiler`, `tarel.context.grounding`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.context.packets`, `tarel.discovery.advice`, `tarel.discovery.checks`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.enrichment`, `tarel.entity_resolution.application`, `tarel.entity_resolution.discovery`, `tarel.entity_resolution.projection`, `tarel.focus.application`, `tarel.focus.core`, `tarel.graph.application`, `tarel.graph.build`, `tarel.graph.change_store`, `tarel.graph.changes`, `tarel.graph.projection`, `tarel.graph.reads`, `tarel.graph.refresh`, `tarel.graph.revision`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.application`, `tarel.knowledge.core`, `tarel.lineage.application`, `tarel.lineage.directions`, `tarel.lineage.runtime_application`, `tarel.lineage.traversal`, `tarel.logical_joins.application`, `tarel.mcp.tools`, `tarel.metrics.application`, `tarel.metrics.candidates`, `tarel.metrics.check`, `tarel.metrics.resolve`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.packages.application`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.relationships.core`, `tarel.retrieval.checkpoint`, `tarel.retrieval.documents`, `tarel.retrieval.index`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.sdk.graph`, `tarel.sdk.relationship`, `tarel.search`, `tarel.semantic_concepts.application`, `tarel.semantics.bindings`, `tarel.semantics.cube`, `tarel.semantics.ossie`, `tarel.semantics.readers`, `tarel.semantics.sml`, `tarel.sources.application`, `tarel.sync.application`, `tarel.sync.envelope`, `tarel.sync.export`, `tarel.sync.impacts`, `tarel.sync.merge`, `tarel.sync.publish_application`, `tarel.sync.store`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.logical`, `tarel.ui.server`, `tarel.workspaces.application`, `tarel.workspaces.core`, `tarel.workspaces.projection`, `tarel.workspaces.retrieval`, `tarel.workspaces.scope`
+- **Used by:** `tarel.annotations.application`, `tarel.annotations.apply`, `tarel.annotations.contracts`, `tarel.annotations.coverage`, `tarel.annotations.review`, `tarel.annotations.runner`, `tarel.annotations.states`, `tarel.annotations.tasks`, `tarel.anomaly_signals`, `tarel.cli._output`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.compiler`, `tarel.context.grounding`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.context.packets`, `tarel.discovery.advice`, `tarel.discovery.checks`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.enrichment`, `tarel.entity_resolution.application`, `tarel.entity_resolution.discovery`, `tarel.entity_resolution.projection`, `tarel.focus.application`, `tarel.focus.core`, `tarel.graph.application`, `tarel.graph.build`, `tarel.graph.change_store`, `tarel.graph.changes`, `tarel.graph.projection`, `tarel.graph.reads`, `tarel.graph.refresh`, `tarel.graph.revision`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.application`, `tarel.knowledge.core`, `tarel.lineage.application`, `tarel.lineage.directions`, `tarel.lineage.runtime_application`, `tarel.lineage.traversal`, `tarel.logical_joins.application`, `tarel.mcp.tools`, `tarel.metrics.application`, `tarel.metrics.candidates`, `tarel.metrics.check`, `tarel.metrics.resolve`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.observe.application`, `tarel.observe.conservation`, `tarel.observe.policy`, `tarel.packages.application`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.relationships.core`, `tarel.retrieval.checkpoint`, `tarel.retrieval.documents`, `tarel.retrieval.index`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.sdk.graph`, `tarel.sdk.relationship`, `tarel.search`, `tarel.semantic_concepts.application`, `tarel.semantics.bindings`, `tarel.semantics.cube`, `tarel.semantics.ossie`, `tarel.semantics.readers`, `tarel.semantics.sml`, `tarel.sources.application`, `tarel.sync.application`, `tarel.sync.envelope`, `tarel.sync.export`, `tarel.sync.impacts`, `tarel.sync.merge`, `tarel.sync.publish_application`, `tarel.sync.store`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.logical`, `tarel.ui.server`, `tarel.workspaces.application`, `tarel.workspaces.core`, `tarel.workspaces.projection`, `tarel.workspaces.retrieval`, `tarel.workspaces.scope`
 
 ### `src/tarel/graph/freshness.py`
 
@@ -2502,7 +2637,7 @@ Deterministic revision identifiers for complete graph documents.
     - `technical_graph_fingerprint`: Hash only connector-observed topology, including descriptions and declared keys.
 - **Output:** returns `str`, `str | None`
 - **Uses:** `tarel.graph.contracts`
-- **Used by:** `tarel.anomaly_signals`, `tarel.context.application`, `tarel.context.compiler`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.context.packets`, `tarel.discovery.application`, `tarel.discovery.checks`, `tarel.discovery.coverage_application`, `tarel.entity_resolution.application`, `tarel.expansion.application`, `tarel.graph.application`, `tarel.graph.refresh`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.lineage.runtime_application`, `tarel.logical_joins.application`, `tarel.metrics.application`, `tarel.metrics.check`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.retrieval.application`, `tarel.retrieval.checkpoint`, `tarel.retrieval.index`, `tarel.sdk`, `tarel.semantic_concepts.application`, `tarel.sources.application`, `tarel.sync.application`, `tarel.sync.merge`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.logical`
+- **Used by:** `tarel.anomaly_signals`, `tarel.context.application`, `tarel.context.compiler`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.context.packets`, `tarel.discovery.application`, `tarel.discovery.checks`, `tarel.discovery.coverage_application`, `tarel.entity_resolution.application`, `tarel.expansion.application`, `tarel.graph.application`, `tarel.graph.refresh`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.lineage.runtime_application`, `tarel.logical_joins.application`, `tarel.metrics.application`, `tarel.metrics.check`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.observe.application`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.retrieval.application`, `tarel.retrieval.checkpoint`, `tarel.retrieval.index`, `tarel.sdk`, `tarel.semantic_concepts.application`, `tarel.sources.application`, `tarel.sync.application`, `tarel.sync.merge`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.logical`
 
 ### `src/tarel/graph/selective.py`
 
@@ -2863,7 +2998,7 @@ Lineage use cases: build, import, edit, review and trace static lineage document
     - `require_source_roles`: Reject a lineage name passed as a graph, or a graph name passed as a lineage. Calls `name_preview`; raises `LineageFailure`.
 - **Output:** returns `LineageChangeResult`, `LineageDocument`, `LineageReviewResult`, `LineageStatus`, `LineageTask | None`, `ManualHopResult`, `ManualJobResult`, `UpstreamTrace`, `tuple[LineageReference, ...]`, `tuple[LineageReviewItem, ...]`; saves documents to a store
 - **Uses:** `tarel.errors`, `tarel.graph.contracts`, `tarel.lineage.contracts`, `tarel.lineage.core`, `tarel.lineage.dbt`, `tarel.lineage.manual`, `tarel.lineage.refresh`, `tarel.lineage.review`, `tarel.lineage.revision`, `tarel.lineage.source`, `tarel.lineage.status`, `tarel.lineage.tasks`, `tarel.lineage.traversal`, `tarel.retrieval.local`, `tarel.retrieval.plugins`, `tarel.runtime`
-- **Used by:** `tarel.cli.lineage`, `tarel.cli.lineage_trace`, `tarel.context.grounding_application`, `tarel.focus.application`, `tarel.lineage.trace_application`, `tarel.sdk.grounding`, `tarel.sdk.lineage`, `tarel.sdk.view`, `tarel.ui.backend`
+- **Used by:** `tarel.cli.lineage`, `tarel.cli.lineage_trace`, `tarel.context.grounding_application`, `tarel.focus.application`, `tarel.lineage.trace_application`, `tarel.observe.application`, `tarel.sdk.grounding`, `tarel.sdk.lineage`, `tarel.sdk.view`, `tarel.ui.backend`
 
 ### `src/tarel/lineage/change_store.py`
 
@@ -3437,7 +3572,7 @@ Contracts, hard caps, error formatting, and instructions for ``tarel mcp serve``
     - `format_mcp_error`: Convert any exception into a structured, traceback-free MCP error payload.
 - **Output:** returns `dict[str, Any]`, `tuple[int, bool]`
 - **Uses:** `tarel.errors`
-- **Used by:** `tarel.cli.mcp`, `tarel.mcp`, `tarel.mcp.metrics_tool`, `tarel.mcp.server`, `tarel.mcp.tools`
+- **Used by:** `tarel.cli.mcp`, `tarel.mcp`, `tarel.mcp.metrics_tool`, `tarel.mcp.observe_tool`, `tarel.mcp.server`, `tarel.mcp.tools`
 
 ### `src/tarel/mcp/metrics_tool.py`
 
@@ -3446,6 +3581,17 @@ Contracts, hard caps, error formatting, and instructions for ``tarel mcp serve``
 - **Input:** parameters `args: dict[str, Any]`, `client: Tarel`, `default_workspace: str | None`
 - **Processing:**
     - `metrics_payload`: metrics payload; returns `dict[str, Any]`. Raises `McpFailure`.
+- **Output:** returns `dict[str, Any]`
+- **Uses:** `tarel.mcp.contracts`, `tarel.sdk`
+- **Used by:** `tarel.mcp.tools`
+
+### `src/tarel/mcp/observe_tool.py`
+
+Read-only `tarel_observe` MCP tool adapter (digest & coverage over stored observations).
+
+- **Input:** parameters `args: dict[str, Any]`, `client: Tarel`, `default_workspace: str | None`
+- **Processing:**
+    - `observe_payload`: Dispatch read-only `tarel_observe` (never executes live source scans). Raises `McpFailure`.
 - **Output:** returns `dict[str, Any]`
 - **Uses:** `tarel.mcp.contracts`, `tarel.sdk`
 - **Used by:** `tarel.mcp.tools`
@@ -3483,7 +3629,7 @@ MCP transport adapter for ``tarel mcp serve``.
 
 Coarse-grained, budget-enforced TAREL MCP tool dispatcher over ``Tarel(state_root)``.
 
-- **Input:** parameters `action: str`, `areas: Sequence[str] | None`, `auto_catalog: bool`, `budget_tokens: int | None`, `budget_tokens: int`, `collapse_duplicates: bool`, `cursor: str | None`, `direction: str`, `diversity: str`, `exclude_graphs: Sequence[str] | None`, `focuses: Sequence[str] | None`, `graph: str | None` …; loads stored documents
+- **Input:** parameters `action: str`, `areas: Sequence[str] | None`, `as_of: str | None`, `auto_catalog: bool`, `budget_tokens: int | None`, `budget_tokens: int`, `collapse_duplicates: bool`, `cursor: str | None`, `direction: str`, `diversity: str`, `exclude_graphs: Sequence[str] | None`, `focuses: Sequence[str] | None` …; loads stored documents
 - **Processing:**
     - `TarelMcpDispatcher`: Transport-agnostic dispatcher implementing the TAREL MCP tools.
     - `TarelMcpDispatcher.client`: The underlying explicit-root ``Tarel`` SDK client.
@@ -3498,9 +3644,10 @@ Coarse-grained, budget-enforced TAREL MCP tool dispatcher over ``Tarel(state_roo
     - `TarelMcpDispatcher.lineage_trace`: lineage trace; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.focus`: focus; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.metrics`: metrics; returns `dict[str, Any]`.
+    - `TarelMcpDispatcher.observe`: observe; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.annotate_draft`: annotate draft; returns `dict[str, Any]`.
 - **Output:** returns `Path`, `Tarel`, `dict[str, Any]`, `tuple[str, ...]`
-- **Uses:** `tarel.budget`, `tarel.context.bootstrap`, `tarel.graph.contracts`, `tarel.mcp.contracts`, `tarel.mcp.metrics_tool`, `tarel.mcp.policy`, `tarel.sdk`
+- **Uses:** `tarel.budget`, `tarel.context.bootstrap`, `tarel.graph.contracts`, `tarel.mcp.contracts`, `tarel.mcp.metrics_tool`, `tarel.mcp.observe_tool`, `tarel.mcp.policy`, `tarel.sdk`
 - **Used by:** `tarel.mcp`, `tarel.mcp.server`
 
 ## `tarel`
@@ -3894,6 +4041,158 @@ Atomic private storage for graph-bound object-family declarations.
 - **Output:** returns `ObjectFamily`, `Path`, `Path | str | None`, `bool`, `tuple[str, ...]`; replaces state files atomically
 - **Uses:** `tarel.atomic`, `tarel.object_families.contracts`
 - **Used by:** `tarel.object_families`, `tarel.runtime`
+
+## `tarel`
+
+### `src/tarel/observe/__init__.py`
+
+Integrated Core Observation & Anomaly Detection domain for TAREL.
+
+- **Input:** none (constants or declarations only)
+- **Processing:** module-level constants and imports only.
+- **Output:** no return values or effects
+- **Uses:** `tarel.observe.contracts`
+
+## `tarel.observe`
+
+### `src/tarel/observe/application.py`
+
+Observation use cases: run, digest, coverage, ignore, and annotation policy updates.
+
+- **Input:** parameters `areas: Sequence[str]`, `as_of: str | None`, `bucket_date: str`, `cadence: str | None`, `downstream_field: str`, `downstream_object_id: str`, `force_stage2: bool`, `grain: str`, `graph: str`, `graphs: Sequence[str]`, `include_draft_observe: bool`, `include_notable: bool` …; loads stored documents; reads environment variables
+- **Processing:**
+    - `observe_run_use_case`: Execute Stage 1 metadata pulse and change-gated Stage 2 sketches across scope. Calls `ObserveRunResult`, `RunCostSummary`, `build_coverage_ledger`, `CoverageEntry`, `resolve_object_plan`, `prioritize_columns` …; raises `ObserveError`.
+    - `observe_digest_use_case`: Compress stored observations into the 4-axis digest. Calls `ObservationSeries`, `evaluate_conservation_signals`, `evaluate_observations`, `ObserveDigestResult`, `build_coverage_ledger`, `CoverageEntry`; uses the graph change store.
+    - `observe_coverage_use_case`: Inspect coverage honesty across scope without touching any source database. Calls `ObserveCoverageResult`, `build_coverage_ledger`, `CoverageEntry`.
+    - `observe_ignore_use_case`: Record an explained event so future baselines stay clean. Calls `ObserveIgnoreResult`; raises `ObserveError`.
+    - `observe_set_policy_use_case`: Attach or update an annotation-driven ObservationPolicy on a graph object. Calls `GraphAnnotation`, `AnnotationProvenance`; uses the graph store; raises `ObserveError`.
+    - `observe_add_conservation_use_case`: Attach a cross-layer Measure Conservation rule directly to a downstream object annotation. Calls `GraphAnnotation`, `AnnotationProvenance`; uses the graph store; raises `ObserveError`.
+    - `_run_stage3_conservation`: Run Stage 3 Measure Conservation and correlated FK orphan checks for eligible edges. Calls `discover_conservation_specs`, `fk_targets_for_graph`, `ConservationCheckContext`, `run_conservation_check`, `ObserveTimeAxis`.
+- **Output:** returns `ObserveCoverageResult`, `ObserveDigestResult`, `ObserveIgnoreResult`, `ObserveRunResult`, `dict[str, object]`; saves documents to a store
+- **Uses:** `tarel.connectors.application`, `tarel.connectors.contracts`, `tarel.connectors.host`, `tarel.connectors.observe_contracts`, `tarel.errors`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.lineage.application`, `tarel.observe.conservation`, `tarel.observe.contracts`, `tarel.observe.detector`, `tarel.observe.policy`, `tarel.observe.store`, `tarel.runtime`, `tarel.sources.contracts`, `tarel.workspaces.application`
+- **Used by:** `tarel.cli.observe`, `tarel.sdk.observe`
+
+### `src/tarel/observe/conservation.py`
+
+Stage 3 Cross-Layer Measure Conservation & Key Referential Coverage (L3 deep).
+
+- **Input:** parameters `as_of: str`, `conservation_records: Sequence[tuple[str, str | None, str | None, float, dict[str, Any]]]`, `data: Mapping[str, Any]`, `deep_object_ids: set[str]`, `detail: Mapping[str, object]`, `doc: GraphDocument`, `documents: Sequence[GraphDocument]`, `downstream: ConservationCheckContext`, `downstream_object_id: str`, `fields_by_obj: Mapping[str, tuple[FieldMetadata, ...]]`, `labels: Mapping[str, str]`, `lineage_edges: Sequence[tuple[str, str]]` …
+- **Processing:**
+    - `JoinOrphanTarget`: Confirmed FK/lookup target on an upstream fact for correlated orphan-rate checking.
+    - `ConservationSpec`: Grain-independent mass-balance contract along a lineage edge U -> D.
+    - `ConservationSpec.to_dict`: to dict; returns `dict[str, object]`.
+    - `ConservationSpec.from_dict`: from dict; returns `ConservationSpec`. Raises `ObserveError`.
+    - `ConservationCheckContext`: Resolved execution endpoints for one side of a conservation check.
+    - `discover_conservation_specs`: Collect explicit conservation specs plus inferred measure links on L3 deep edges.
+    - `fk_targets_for_graph`: Extract confirmed foreign-key join targets per object from graph edges.
+    - `ConservationCheckOutcome`: Persisted result of one Stage 3 cross-layer conservation evaluation.
+    - `run_conservation_check`: Execute Stage 3 measure_sum on both sides + correlated key_orphan_rate on breach. Calls `StoredObservation`, `ObserveCheckRequest`.
+    - `evaluate_conservation_signals`: Turn recorded Stage 3 conservation breach payloads into crisp high-severity Signals. Calls `Signal`.
+    - `encode_conservation_meta`: encode conservation meta; returns `str`.
+- **Output:** returns `ConservationSpec`, `dict[str, object]`, `dict[str, tuple[JoinOrphanTarget, ...]]`, `list[Signal]`, `str`, `tuple[ConservationSpec, ...]`, `tuple[list[StoredObservation], ConservationCheckOutcome | None, int]`
+- **Uses:** `tarel.connectors.application`, `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`, `tarel.graph.contracts`, `tarel.observe.contracts`, `tarel.observe.policy`
+- **Used by:** `tarel.observe.application`
+
+### `src/tarel/observe/contracts.py`
+
+Versioned, dependency-free contracts for integrated TAREL observation.
+
+- **Input:** parameters `data: dict[str, Any] | None`
+- **Processing:**
+    - `ObserveError`: Base domain error for observation operations.
+    - `ObservationBudget`: Hard per-source/per-run guardrails preventing expensive scans or downloads.
+    - `ObservationBudget.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObservationBudget.from_dict`: from dict; returns `ObservationBudget`.
+    - `ObservationPolicy`: Annotation-driven observation intent on a source, object, or field.
+    - `ObservationPolicy.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObservationPolicy.from_dict`: from dict; returns `ObservationPolicy`.
+    - `TimeAxisResolution`: Resolved semantic time axis for one table or view.
+    - `CoverageEntry`: Axis 1 (Coverage): explicit honesty record for one registered object.
+    - `CoverageEntry.to_dict`: to dict; returns `dict[str, object]`.
+    - `CoverageLedger`: Summary of coverage across all in-scope objects (never hides blind spots).
+    - `CoverageLedger.to_dict`: to dict; returns `dict[str, object]`.
+    - `StoredObservation`: One persisted aggregate sketch point in sketches.sqlite.
+    - `Signal`: One fired rule on one metric before per-object folding.
+    - `Signal.to_dict`: to dict; returns `dict[str, object]`.
+    - `Finding`: One folded, actionable finding for an object on a given day.
+    - `Finding.to_dict`: to dict; returns `dict[str, object]`.
+    - `PulseEntry`: Compact one-line liveness + coverage summary for one object.
+    - `PulseEntry.to_dict`: to dict; returns `dict[str, object]`.
+    - `RunCostSummary`: Explicit cost & execution telemetry for one observation run.
+    - `RunCostSummary.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObserveRunResult`: Result of `tarel observe run`.
+    - `ObserveRunResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObserveDigestResult`: Result of `tarel observe digest`.
+    - `ObserveDigestResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObserveCoverageResult`: Result of `tarel observe coverage`.
+    - `ObserveCoverageResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `ObserveIgnoreResult`: Result of `tarel observe ignore`.
+    - `ObserveIgnoreResult.to_dict`: to dict; returns `dict[str, object]`.
+- **Output:** returns `ObservationBudget`, `ObservationPolicy`, `dict[str, object]`
+- **Uses:** `tarel.errors`
+- **Used by:** `tarel.cli.observe`, `tarel.observe`, `tarel.observe.application`, `tarel.observe.conservation`, `tarel.observe.detector`, `tarel.observe.policy`, `tarel.observe.store`, `tarel.sdk.observe`
+
+### `src/tarel/observe/detector.py`
+
+Pure-stdlib 4-axis detection over stored aggregate sketches (zero ML dependencies).
+
+- **Input:** parameters `cadences: Mapping[str, str | None]`, `coverage_entries: Sequence[CoverageEntry]`, `day: date`, `edges: Sequence[tuple[str, str]]`, `entries: Sequence[CoverageEntry]`, `extra_signals: Sequence[Signal]`, `ignored: set[tuple[str, str | None, str]]`, `latest_runs: set[str]`, `p: dict[str, float]`, `points: dict[str, float]`, `primary_keys: Mapping[str, set[str]]`, `q: dict[str, float]` …
+- **Processing:**
+    - `Baseline`: record with fields median, scale, spread, points.
+    - `Baseline.score`: score; returns `float`.
+    - `Baseline.band`: band; returns `tuple[float, float]`.
+    - `Baseline.noisy`: noisy; returns `bool`.
+    - `ObservationSeries`: In-memory index of stored observations per bucket and per run.
+    - `build_coverage_ledger`: build coverage ledger; returns `CoverageLedger`. Calls `CoverageLedger`.
+    - `baseline`: baseline; returns `Baseline | None`.
+    - `tvd`: tvd; returns `float`.
+    - `EvaluationOutput`: record with fields findings, notable, pulse, edge_shifts, noisy.
+    - `evaluate_observations`: Evaluate all 4 axes and fold signals into per-object findings & pulse entries. Calls `Signal`, `PulseEntry`.
+- **Output:** returns `Baseline | None`, `CoverageLedger`, `EvaluationOutput`, `bool`, `float`, `tuple[float, float]`
+- **Uses:** `tarel.observe.contracts`
+- **Used by:** `tarel.observe.application`
+
+### `src/tarel/observe/policy.py`
+
+Annotation-driven policy inheritance, Tarel Wall clamping, and Semantic TimeAxis resolution.
+
+- **Input:** parameters `cli_max_level: str | None`, `connector: str`, `connector_available: bool`, `connector_capabilities: frozenset[str]`, `fields: tuple[FieldMetadata, ...]`, `graph: str`, `include_draft_observe: bool`, `max_columns: int`, `node: GraphNode`, `obj_policy: ObservationPolicy`, `source: SourceProfile`, `time_field: str | None`
+- **Processing:**
+    - `FieldMetadata`: Normalized physical + semantic view of one field on an object.
+    - `FieldMetadata.base_type`: base type; returns `str`.
+    - `FieldMetadata.is_pii`: is pii; returns `bool`.
+    - `FieldMetadata.is_measure`: is measure; returns `bool`.
+    - `FieldMetadata.is_text`: is text; returns `bool`.
+    - `FieldMetadata.to_column_spec`: to column spec; returns `ObserveColumnSpec`. Calls `ObserveColumnSpec`.
+    - `ResolvedObjectPlan`: Effective observation plan for one object after inheritance and Tarel Wall clamping.
+    - `resolve_object_plan`: Resolve monitoring intent via annotation inheritance and clamp by Tarel Wall. Calls `ObservationBudget`.
+    - `resolve_time_axis`: Resolve the Semantic Time Axis in strict 4-step precedence order. Calls `TimeAxisResolution`.
+    - `prioritize_columns`: Deterministically prioritize columns up to max_columns to keep wide ERP tables cheap.
+- **Output:** returns `ObserveColumnSpec`, `ResolvedObjectPlan`, `TimeAxisResolution | None`, `bool`, `str`, `tuple[ObserveColumnSpec, ...]`
+- **Uses:** `tarel.connectors.observe_contracts`, `tarel.graph.contracts`, `tarel.observe.contracts`, `tarel.sources.contracts`
+- **Used by:** `tarel.observe.application`, `tarel.observe.conservation`
+
+### `src/tarel/observe/store.py`
+
+SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
+
+- **Input:** parameters `add_stage3_checks: int`, `bucket_date: str`, `cost: RunCostSummary | None`, `cost: RunCostSummary`, `coverage: CoverageLedger`, `created_at: str`, `edge_shifts: Sequence[dict[str, object]]`, `findings: Iterable[Finding]`, `graph_name: str`, `graph_revision: str`, `graphs: Sequence[str]`, `metric: str | None` …; opens database connections
+- **Processing:**
+    - `ObservationStore`: Local filesystem store under `<state_root>/anomaly/` (never writes `.tarel/graphs/`).
+    - `ObservationStore.load_version_tokens`: Return `{object_id: (version_token, last_modified_at)}` for change-gating Stage 2.
+    - `ObservationStore.load_latest_coverage`: Return the latest recorded CoverageEntry payload per `(graph, object_id)`.
+    - `ObservationStore.record_run`: record run; returns `int`.
+    - `ObservationStore.append_to_run`: Attach auxiliary stage observations/state to an existing logical run.
+    - `ObservationStore.load_observations`: Load `(graph_name, run_id, StoredObservation)` ordered chronologically. Calls `StoredObservation`.
+    - `ObservationStore.load_latest_runs`: Return `(latest_run_id_by_graph, previous_phys_rev_by_graph, max_observed_at, cost)`. Calls `RunCostSummary`.
+    - `ObservationStore.load_ignored`: load ignored; returns `set[tuple[str, str | None, str]]`.
+    - `ObservationStore.add_ignore`: add ignore; returns `int`. Raises `ObserveError`.
+    - `ObservationStore.record_conservation_outcomes`: record conservation outcomes; returns `None`.
+    - `ObservationStore.load_conservation_breaches`: Return active conservation breaches `(object_id, field, upstream, ratio, details)`.
+    - `ObservationStore.write_signals_sidecar`: Atomically write `<state_root>/anomaly/<graph>.signals.json` (v0.2 contract). Calls `write_atomic`; raises `ObserveError`.
+- **Output:** returns `Path`, `dict[str, tuple[str | None, str | None]]`, `dict[tuple[str, str], dict[str, Any]]`, `int`, `list[tuple[str, str | None, str | None, float, dict[str, Any]]]`, `list[tuple[str, str, StoredObservation]]`, `set[tuple[str, str | None, str]]`, `tuple[dict[str, str], dict[str, str | None], str | None, RunCostSummary | None]`; replaces state files atomically; runs database queries
+- **Uses:** `tarel.atomic`, `tarel.observe.contracts`
+- **Used by:** `tarel.observe.application`
 
 ## `tarel`
 
@@ -4564,7 +4863,7 @@ Explicit local state boundary shared by the CLI and SDK.
     - `resolve_runtime`: The runtime a use case reads and writes with.
 - **Output:** returns `Any`, `FileDiscoveryStore`, `FileEntityResolutionStore`, `FileFocusStore`, `FileGraphChangeStore`, `FileGraphStore`, `FileKnowledgeStore`, `FileLineageAnalysisCache`, `FileLineageChangeStore`, `FileLineageStore`
 - **Uses:** `tarel.discovery.store`, `tarel.entity_resolution.store`, `tarel.focus.store`, `tarel.graph.change_store`, `tarel.graph.store`, `tarel.knowledge.store`, `tarel.lineage.analysis_cache`, `tarel.lineage.change_store`, `tarel.lineage.runtime_store`, `tarel.lineage.store`, `tarel.logical_joins.store`, `tarel.metrics.store`, `tarel.object_families.store`, `tarel.reference_mapping.store`, `tarel.retrieval.contracts`, `tarel.retrieval.index`, `tarel.retrieval.local`, `tarel.retrieval.settings`, `tarel.semantic_concepts.store`, `tarel.semantics.store`, `tarel.sources.store`, `tarel.sync.store`, `tarel.topology.store`, `tarel.workspaces.store`
-- **Used by:** `tarel.annotations.application`, `tarel.anomaly_signals`, `tarel.cli.sync`, `tarel.cli.ui`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.discovery.advice`, `tarel.discovery.application`, `tarel.discovery.checks`, `tarel.discovery.coverage_application`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.entity_resolution.application`, `tarel.expansion.application`, `tarel.expansion.projections`, `tarel.focus.application`, `tarel.graph.application`, `tarel.graph.reads`, `tarel.knowledge.application`, `tarel.lineage.analysis_application`, `tarel.lineage.application`, `tarel.lineage.runtime_application`, `tarel.lineage.trace_application`, `tarel.logical_joins.application`, `tarel.metrics.application`, `tarel.metrics.retrieval`, `tarel.object_bindings.application`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.retrieval.application`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.retrieval.settings`, `tarel.sdk`, `tarel.sdk._base`, `tarel.sdk._scope`, `tarel.sdk.client`, `tarel.sdk.retrieval`, `tarel.semantic_concepts.application`, `tarel.semantics.application`, `tarel.sources.application`, `tarel.sync.admin_application`, `tarel.sync.application`, `tarel.sync.impacts`, `tarel.sync.inbox`, `tarel.sync.publish_application`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.metrics`, `tarel.ui.query_tools`, `tarel.ui.server`, `tarel.workspaces.application`
+- **Used by:** `tarel.annotations.application`, `tarel.anomaly_signals`, `tarel.cli.observe`, `tarel.cli.sync`, `tarel.cli.ui`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.discovery.advice`, `tarel.discovery.application`, `tarel.discovery.checks`, `tarel.discovery.coverage_application`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.entity_resolution.application`, `tarel.expansion.application`, `tarel.expansion.projections`, `tarel.focus.application`, `tarel.graph.application`, `tarel.graph.reads`, `tarel.knowledge.application`, `tarel.lineage.analysis_application`, `tarel.lineage.application`, `tarel.lineage.runtime_application`, `tarel.lineage.trace_application`, `tarel.logical_joins.application`, `tarel.metrics.application`, `tarel.metrics.retrieval`, `tarel.object_bindings.application`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.observe.application`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.retrieval.application`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.retrieval.settings`, `tarel.sdk`, `tarel.sdk._base`, `tarel.sdk._scope`, `tarel.sdk.client`, `tarel.sdk.retrieval`, `tarel.semantic_concepts.application`, `tarel.semantics.application`, `tarel.sources.application`, `tarel.sync.admin_application`, `tarel.sync.application`, `tarel.sync.impacts`, `tarel.sync.inbox`, `tarel.sync.publish_application`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.metrics`, `tarel.ui.query_tools`, `tarel.ui.server`, `tarel.workspaces.application`
 
 ### `src/tarel/sdk/__init__.py`
 
@@ -4574,7 +4873,7 @@ Small embedded Python surface over TAREL application use cases.
 - **Processing:** module-level constants and imports only.
 - **Output:** no return values or effects
 - **Uses:** `tarel.context.caching`, `tarel.context.grounding`, `tarel.context.guidance`, `tarel.discovery.coverage`, `tarel.discovery.identity`, `tarel.discovery.logical_program`, `tarel.discovery.programs`, `tarel.discovery.runs`, `tarel.entity_resolution.candidates`, `tarel.entity_resolution.evidence`, `tarel.expansion.contracts`, `tarel.graph.revision`, `tarel.graph.selective`, `tarel.hub.contracts`, `tarel.knowledge.contracts`, `tarel.lineage.runtime_logical`, `tarel.logical_joins.contracts`, `tarel.object_bindings.application`, `tarel.object_bindings.contracts`, `tarel.object_families.application`, `tarel.object_families.contracts`, `tarel.reference_mapping.contracts`, `tarel.retrieval.settings`, `tarel.runtime`, `tarel.sdk.client`, `tarel.sdk.setup`, `tarel.search`, `tarel.semantic_concepts.contracts`, `tarel.sources.application`, `tarel.sources.contracts`, `tarel.topology.contracts`, `tarel.topology.endpoint_contracts`, `tarel.workspaces.scope`
-- **Used by:** `tarel.mcp.metrics_tool`, `tarel.mcp.tools`
+- **Used by:** `tarel.mcp.metrics_tool`, `tarel.mcp.observe_tool`, `tarel.mcp.tools`
 
 ## `tarel.sdk`
 
@@ -4588,7 +4887,7 @@ Base class and small helpers shared by the SDK facades.
     - `optional_path`: Accept ``str`` paths from SDK callers without turning ``None`` into ``Path("None")``.
 - **Output:** returns `Path | None`
 - **Uses:** `tarel.runtime`
-- **Used by:** `tarel.sdk.annotation`, `tarel.sdk.context`, `tarel.sdk.discovery`, `tarel.sdk.families`, `tarel.sdk.focus`, `tarel.sdk.graph`, `tarel.sdk.grounding`, `tarel.sdk.index`, `tarel.sdk.knowledge`, `tarel.sdk.lineage`, `tarel.sdk.logical`, `tarel.sdk.metrics`, `tarel.sdk.relationship`, `tarel.sdk.search`, `tarel.sdk.semantic`, `tarel.sdk.sources`, `tarel.sdk.sync`, `tarel.sdk.view`, `tarel.sdk.workspace`
+- **Used by:** `tarel.sdk.annotation`, `tarel.sdk.context`, `tarel.sdk.discovery`, `tarel.sdk.families`, `tarel.sdk.focus`, `tarel.sdk.graph`, `tarel.sdk.grounding`, `tarel.sdk.index`, `tarel.sdk.knowledge`, `tarel.sdk.lineage`, `tarel.sdk.logical`, `tarel.sdk.metrics`, `tarel.sdk.observe`, `tarel.sdk.relationship`, `tarel.sdk.search`, `tarel.sdk.semantic`, `tarel.sdk.sources`, `tarel.sdk.sync`, `tarel.sdk.view`, `tarel.sdk.workspace`
 
 ### `src/tarel/sdk/_scope.py`
 
@@ -4633,7 +4932,7 @@ The ``Tarel`` client: one object per state directory, one facade per domain.
     - `Tarel`: One embedded TAREL client bound to an explicit local state directory.
     - `Tarel.root`: root; returns `Path`.
 - **Output:** returns `Path`
-- **Uses:** `tarel.retrieval.settings`, `tarel.runtime`, `tarel.sdk.annotation`, `tarel.sdk.connectors`, `tarel.sdk.context`, `tarel.sdk.discovery`, `tarel.sdk.families`, `tarel.sdk.focus`, `tarel.sdk.graph`, `tarel.sdk.grounding`, `tarel.sdk.hub`, `tarel.sdk.index`, `tarel.sdk.knowledge`, `tarel.sdk.lineage`, `tarel.sdk.logical`, `tarel.sdk.metrics`, `tarel.sdk.providers`, `tarel.sdk.relationship`, `tarel.sdk.retrieval`, `tarel.sdk.search`, `tarel.sdk.semantic`, `tarel.sdk.sources`, `tarel.sdk.sync`, `tarel.sdk.view`, `tarel.sdk.workspace`
+- **Uses:** `tarel.retrieval.settings`, `tarel.runtime`, `tarel.sdk.annotation`, `tarel.sdk.connectors`, `tarel.sdk.context`, `tarel.sdk.discovery`, `tarel.sdk.families`, `tarel.sdk.focus`, `tarel.sdk.graph`, `tarel.sdk.grounding`, `tarel.sdk.hub`, `tarel.sdk.index`, `tarel.sdk.knowledge`, `tarel.sdk.lineage`, `tarel.sdk.logical`, `tarel.sdk.metrics`, `tarel.sdk.observe`, `tarel.sdk.providers`, `tarel.sdk.relationship`, `tarel.sdk.retrieval`, `tarel.sdk.search`, `tarel.sdk.semantic`, `tarel.sdk.sources`, `tarel.sdk.sync`, `tarel.sdk.view`, `tarel.sdk.workspace`
 - **Used by:** `tarel.sdk`
 
 ### `src/tarel/sdk/connectors.py`
@@ -4917,6 +5216,23 @@ TAREL Hub discovery, project suggestion, and explicit installation facade.
     - `MetricsAPI.load`: load; returns `ScopedMetricDocument`. Calls `load_metrics_use_case`.
 - **Output:** returns `MetricCandidates`, `MetricChange`, `MetricCheckReport`, `MetricListing`, `MetricResolution`, `ScopedMetricDocument`
 - **Uses:** `tarel.metrics.application`, `tarel.metrics.contracts`, `tarel.metrics.reports`, `tarel.sdk._base`
+- **Used by:** `tarel.sdk.client`
+
+### `src/tarel/sdk/observe.py`
+
+SDK facade for integrated TAREL observation (1:1 parity with `tarel observe`).
+
+- **Input:** parameters `areas: Sequence[str]`, `as_of: str | None`, `bucket_date: str`, `cadence: str | None`, `downstream_field: str`, `downstream_object_id: str`, `force_stage2: bool`, `grain: str`, `graph: str`, `graphs: Sequence[str]`, `include_draft_observe: bool`, `include_notable: bool` …
+- **Processing:**
+    - `ObserveAPI`: Run aggregate-only observations, inspect coverage honesty, and read digests.
+    - `ObserveAPI.run`: run; returns `ObserveRunResult`. Calls `observe_run_use_case`.
+    - `ObserveAPI.digest`: digest; returns `ObserveDigestResult`. Calls `observe_digest_use_case`.
+    - `ObserveAPI.coverage`: coverage; returns `ObserveCoverageResult`. Calls `observe_coverage_use_case`.
+    - `ObserveAPI.ignore`: ignore; returns `ObserveIgnoreResult`. Calls `observe_ignore_use_case`.
+    - `ObserveAPI.set_policy`: set policy; returns `dict[str, object]`. Calls `observe_set_policy_use_case`.
+    - `ObserveAPI.add_conservation`: add conservation; returns `dict[str, object]`. Calls `observe_add_conservation_use_case`.
+- **Output:** returns `ObserveCoverageResult`, `ObserveDigestResult`, `ObserveIgnoreResult`, `ObserveRunResult`, `dict[str, object]`
+- **Uses:** `tarel.observe.application`, `tarel.observe.contracts`, `tarel.sdk._base`
 - **Used by:** `tarel.sdk.client`
 
 ### `src/tarel/sdk/providers.py`
@@ -5441,13 +5757,14 @@ Versioned contracts for non-secret logical source profiles.
     - `SourceProfile.to_dict`: to dict; returns `dict[str, object]`.
     - `SourceProfile.with_graph`: with graph; returns `SourceProfile`.
     - `SourceProfile.allows_enrichment`: allows enrichment; returns `bool`.
+    - `SourceProfile.allows_metadata_stats`: Return True when zero-scan Stage 1 catalog/manifest/file stats are permitted.
     - `SourceProfile.from_dict`: from dict; returns `SourceProfile`.
     - `create_source`: create source; returns `SourceProfile`.
     - `validate_source`: validate source; returns `None`.
     - `config_reference_parts`: config reference parts; returns `tuple[str, str]`.
 - **Output:** returns `SourceProfile`, `bool`, `dict[str, object]`, `str`, `tuple[str, str]`
 - **Uses:** `tarel.errors`
-- **Used by:** `tarel.cli.source`, `tarel.context.grounding_application`, `tarel.enrichment`, `tarel.sdk`, `tarel.sdk.sources`, `tarel.sources`, `tarel.sources.application`, `tarel.sources.store`
+- **Used by:** `tarel.cli.source`, `tarel.context.grounding_application`, `tarel.enrichment`, `tarel.observe.application`, `tarel.observe.policy`, `tarel.sdk`, `tarel.sdk.sources`, `tarel.sources`, `tarel.sources.application`, `tarel.sources.store`
 
 ### `src/tarel/sources/store.py`
 
@@ -6058,7 +6375,7 @@ The Space canvas: objects, fields, edges, review state and workspace structure.
     - `edge_payload`: edge payload; returns `dict[str, Any] | None`. Calls `browser_id`.
     - `summarize_review`: Aggregate review work before visual collapse, never outside the physical scope.
 - **Output:** returns `dict[str, Any]`, `dict[str, Any] | None`, `str`
-- **Uses:** `tarel.anomaly_signals`, `tarel.discovery.coverage`, `tarel.entity_resolution.candidates`, `tarel.entity_resolution.projection`, `tarel.focus.contracts`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.lineage.contracts`, `tarel.object_families.contracts`, `tarel.reference_mapping.contracts`, `tarel.semantics.contracts`, `tarel.semantics.projection`, `tarel.topology.application`, `tarel.topology.contracts`, `tarel.ui.payloads._ids`, `tarel.ui.payloads.families`, `tarel.ui.payloads.focus`, `tarel.ui.payloads.lineage`, `tarel.ui.payloads.lineage_flows`, `tarel.ui.payloads.logical`, `tarel.ui.payloads.signals`, `tarel.workspaces.contracts`, `tarel.workspaces.scope`
+- **Uses:** `tarel.anomaly_history`, `tarel.anomaly_signals`, `tarel.discovery.coverage`, `tarel.entity_resolution.candidates`, `tarel.entity_resolution.projection`, `tarel.focus.contracts`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.lineage.contracts`, `tarel.object_families.contracts`, `tarel.reference_mapping.contracts`, `tarel.semantics.contracts`, `tarel.semantics.projection`, `tarel.topology.application`, `tarel.topology.contracts`, `tarel.ui.payloads._ids`, `tarel.ui.payloads.families`, `tarel.ui.payloads.focus`, `tarel.ui.payloads.lineage`, `tarel.ui.payloads.lineage_flows`, `tarel.ui.payloads.logical`, `tarel.ui.payloads.signals`, `tarel.workspaces.contracts`, `tarel.workspaces.scope`
 - **Used by:** `tarel.sdk.view`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.optional_metadata`
 
 ### `src/tarel/ui/payloads/lineage.py`
@@ -6201,7 +6518,7 @@ Workspace use cases: systems, areas, zones, cross-graph relationships and scopes
     - `show_workspace_zone_use_case`: show workspace zone (use case); returns `ResolvedZone`. Calls `require_system`, `resolve_zone`; uses the graph store, workspace store.
 - **Output:** returns `ResolvedScope`, `ResolvedZone`, `WorkspaceChangeResult`, `WorkspaceDocument`, `WorkspaceRelationshipChangeResult`, `dict[str, object]`, `tuple[WorkspaceDocument, dict[str, GraphDocument], ResolvedScope]`, `tuple[str, ...]`; saves documents to a store
 - **Uses:** `tarel.focus.application`, `tarel.graph.contracts`, `tarel.graph.store`, `tarel.runtime`, `tarel.workspaces.contracts`, `tarel.workspaces.core`, `tarel.workspaces.overview`, `tarel.workspaces.scope`
-- **Used by:** `tarel.annotations.application`, `tarel.cli.workspace`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.expansion.application`, `tarel.lineage.trace_application`, `tarel.retrieval.application`, `tarel.retrieval.search_application`, `tarel.sdk._scope`, `tarel.sdk.view`, `tarel.sdk.workspace`, `tarel.ui.backend`, `tarel.ui.payloads.metrics`, `tarel.ui.query_tools`
+- **Used by:** `tarel.annotations.application`, `tarel.cli.workspace`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.expansion.application`, `tarel.lineage.trace_application`, `tarel.observe.application`, `tarel.retrieval.application`, `tarel.retrieval.search_application`, `tarel.sdk._scope`, `tarel.sdk.view`, `tarel.sdk.workspace`, `tarel.ui.backend`, `tarel.ui.payloads.metrics`, `tarel.ui.query_tools`
 
 ### `src/tarel/workspaces/contracts.py`
 

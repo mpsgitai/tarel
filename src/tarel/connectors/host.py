@@ -21,6 +21,7 @@ from tarel.connectors.mcp_bridge import McpSourceBridge, is_mcp_command_availabl
 
 _CONNECTOR_ROOT = Path(__file__).resolve().parent
 _BUILTIN_MANIFESTS = {
+    "files": _CONNECTOR_ROOT / "files" / "manifest.toml",
     "sqlite": _CONNECTOR_ROOT / "sqlite" / "manifest.toml",
     "sqlserver": _CONNECTOR_ROOT / "sqlserver" / "manifest.toml",
 }

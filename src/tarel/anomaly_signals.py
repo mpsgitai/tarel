@@ -18,8 +18,12 @@ from tarel.graph.revision import physical_graph_revision
 from tarel.runtime import TarelRuntime, resolve_runtime
 
 ANOMALY_SIGNALS_CONTRACT_VERSION = "tarel.anomaly.signals.v0.1"
+OBSERVE_SIGNALS_CONTRACT_VERSION = "tarel.observe.signals.v0.2"
+SUPPORTED_SIGNAL_CONTRACTS = frozenset(
+    {ANOMALY_SIGNALS_CONTRACT_VERSION, OBSERVE_SIGNALS_CONTRACT_VERSION}
+)
 MAX_ANOMALY_SIGNAL_BYTES = 2 * 1024 * 1024
-ANOMALY_STATES = frozenset({"active", "static", "empty", "anomalous"})
+ANOMALY_STATES = frozenset({"active", "static", "empty", "anomalous", "blind"})
 
 
 class AnomalySignalsError(TarelError):
@@ -38,6 +42,8 @@ class AnomalyFinding:
     evidence_sql: str | None
     distribution_comparison: dict[str, dict[str, float]] | None
     downstream_affected: tuple[str, ...]
+    severity: str | None = None
+    details: dict[str, object] | None = None
 
     def to_dict(self, *, schema_change_report: str | None = None) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -50,6 +56,10 @@ class AnomalyFinding:
             "rule": self.rule,
             "summary": self.summary,
         }
+        if self.severity is not None:
+            payload["severity"] = self.severity
+        if self.details is not None:
+            payload["details"] = self.details
         if schema_change_report is not None:
             payload["schema_change_report"] = schema_change_report
         return payload
@@ -68,9 +78,13 @@ class ObjectAnomalySignal:
     expected_range: tuple[float, float] | None
     schema_change_report: str | None
     active_findings: tuple[AnomalyFinding, ...]
+    coverage_status: str | None = None
+    coverage_reason: str | None = None
+    depth: str | None = None
+    is_estimate: bool | None = None
 
     def to_ui_dict(self, *, observed_at: str | None, stale: bool) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "active_findings": [item.to_dict() for item in self.active_findings],
             "delta_7d_pct": self.delta_7d_pct,
             "expected_range": (
@@ -86,9 +100,18 @@ class ObjectAnomalySignal:
             "stale": stale,
             "state": self.state,
         }
+        if self.coverage_status is not None:
+            payload["coverage_status"] = self.coverage_status
+        if self.coverage_reason is not None:
+            payload["coverage_reason"] = self.coverage_reason
+        if self.depth is not None:
+            payload["depth"] = self.depth
+        if self.is_estimate is not None:
+            payload["is_estimate"] = self.is_estimate
+        return payload
 
     def to_context_dict(self, *, stale: bool) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "active_findings": [
                 {
                     "category": item.category,
@@ -106,6 +129,13 @@ class ObjectAnomalySignal:
             "stale": stale,
             "state": self.state,
         }
+        if self.coverage_status is not None:
+            payload["coverage_status"] = self.coverage_status
+        if self.coverage_reason is not None:
+            payload["coverage_reason"] = self.coverage_reason
+        if self.depth is not None:
+            payload["depth"] = self.depth
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +190,8 @@ class AnomalySignalFile:
     stale: bool
     objects: dict[str, ObjectAnomalySignal]
     edge_shifts: tuple[EdgeShift, ...]
+    coverage: dict[str, object] | None = None
+    cost: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,7 +264,7 @@ def load_anomaly_signals_file(
             "Anomaly signals root must be a JSON object.",
         )
     contract = data.get("contract_version")
-    if contract != ANOMALY_SIGNALS_CONTRACT_VERSION:
+    if contract not in SUPPORTED_SIGNAL_CONTRACTS:
         raise AnomalySignalsError(
             "unsupported_anomaly_signals_contract",
             f"Unsupported anomaly signals contract_version: {contract!r}",
@@ -269,6 +301,8 @@ def load_anomaly_signals_file(
         )
     edge_shifts = tuple(_parse_edge_shift(item) for item in raw_edge_shifts)
     stale = physical_rev != current_physical_revision
+    raw_cov = data.get("coverage")
+    raw_cost = data.get("cost")
     return AnomalySignalFile(
         graph=graph,
         graph_revision=graph_rev,
@@ -277,6 +311,8 @@ def load_anomaly_signals_file(
         stale=stale,
         objects=objects,
         edge_shifts=edge_shifts,
+        coverage=dict(raw_cov) if isinstance(raw_cov, dict) else None,
+        cost=dict(raw_cost) if isinstance(raw_cost, dict) else None,
     )
 
 
@@ -376,6 +412,15 @@ def _parse_object_signal(object_id: str, raw: object) -> ObjectAnomalySignal:
             f"Field objects[{object_id}].active_findings must be a list.",
         )
     findings = tuple(_parse_finding(item, object_id) for item in raw_findings)
+    coverage_status = _optional_str(
+        raw.get("coverage_status"), f"objects[{object_id}].coverage_status"
+    )
+    coverage_reason = _optional_str(
+        raw.get("coverage_reason"), f"objects[{object_id}].coverage_reason"
+    )
+    depth = _optional_str(raw.get("depth"), f"objects[{object_id}].depth")
+    raw_est = raw.get("is_estimate")
+    is_estimate = raw_est if isinstance(raw_est, bool) else None
     return ObjectAnomalySignal(
         object_id=object_id,
         state=state,
@@ -386,6 +431,10 @@ def _parse_object_signal(object_id: str, raw: object) -> ObjectAnomalySignal:
         expected_range=expected_range,
         schema_change_report=schema_change_report,
         active_findings=findings,
+        coverage_status=coverage_status,
+        coverage_reason=coverage_reason,
+        depth=depth,
+        is_estimate=is_estimate,
     )
 
 
@@ -419,6 +468,11 @@ def _parse_finding(raw: object, object_id: str) -> AnomalyFinding:
         raw.get("downstream_affected", []),
         f"objects[{object_id}].active_findings[].downstream_affected",
     )
+    severity = _optional_str(
+        raw.get("severity"), f"objects[{object_id}].active_findings[].severity"
+    )
+    raw_details = raw.get("details")
+    details = dict(raw_details) if isinstance(raw_details, dict) else None
     return AnomalyFinding(
         finding_id=finding_id,
         category=category,
@@ -428,6 +482,8 @@ def _parse_finding(raw: object, object_id: str) -> AnomalyFinding:
         evidence_sql=evidence_sql,
         distribution_comparison=comparison,
         downstream_affected=downstream,
+        severity=severity,
+        details=details,
     )
 
 

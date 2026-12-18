@@ -1,0 +1,16 @@
+[connector]
+contract_version = 2
+name = "files"
+version = "0.0.1"
+source_type = "files"
+transport = "mcp"
+mcp_protocol = "tarel.source-mcp.v1"
+mcp_command = ["__python__", "-m", "tarel.connectors.files.server"]
+mcp_transports = ["stdio", "streamable-http"]
+entrypoint = "tarel.connectors.files.connector:create_connector"
+extra = "files"
+capabilities = ["probe", "discover_catalog", "observe_metadata", "observe_window", "observe_check"]
+dependencies = []
+permissions = ["read"]
+dialect = "files"
+references = ["references/authoring.md", "references/dialect.md"]

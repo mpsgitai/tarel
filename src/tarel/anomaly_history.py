@@ -119,8 +119,10 @@ def pulse_overview(
             "points": points,
             "snapshots": snapshots.get(key, []),
         })
+    coverage = _aggregate_coverage(signals)
     return {
         "contract_version": PULSE_CONTRACT_VERSION,
+        "coverage": coverage,
         "source": source,
         "window": {"days": days, "from": window[0], "to": window[1]},
         "truncated": truncated,
@@ -370,13 +372,58 @@ def _signal_summary(
     signal_file = signals.files.get(key[0])
     if signal is None or signal_file is None:
         return {"state": None, "delta_7d_pct": None, "expected_range": None,
-                "finding_count": 0, "stale": False}
+                "finding_count": 0, "stale": False, "coverage_status": None,
+                "coverage_reason": None, "depth": None}
     return {
         "state": signal.state,
         "delta_7d_pct": signal.delta_7d_pct,
         "expected_range": list(signal.expected_range) if signal.expected_range else None,
         "finding_count": len(signal.active_findings),
         "stale": signal_file.stale,
+        "coverage_status": signal.coverage_status,
+        "coverage_reason": signal.coverage_reason,
+        "depth": signal.depth,
+    }
+
+
+def _aggregate_coverage(signals: LoadedAnomalySignals) -> dict[str, object] | None:
+    total = observed = degraded = blind = 0
+    by_depth: dict[str, int] = {}
+    degraded_reasons: dict[str, int] = {}
+    blind_reasons: dict[str, int] = {}
+    found = False
+    for sfile in signals.files.values():
+        cov = sfile.coverage
+        if not isinstance(cov, dict):
+            continue
+        found = True
+        total += int(cov.get("total") or 0)  # type: ignore[call-overload]
+        observed += int(cov.get("observed") or 0)  # type: ignore[call-overload]
+        degraded += int(cov.get("degraded") or 0)  # type: ignore[call-overload]
+        blind += int(cov.get("blind") or 0)  # type: ignore[call-overload]
+        raw_d = cov.get("by_depth")
+        if isinstance(raw_d, dict):
+            for k, v in raw_d.items():
+                by_depth[str(k)] = by_depth.get(str(k), 0) + int(v or 0)
+        raw_dr = cov.get("degraded_reasons")
+        if isinstance(raw_dr, dict):
+            for k, v in raw_dr.items():
+                degraded_reasons[str(k)] = degraded_reasons.get(str(k), 0) + int(v or 0)
+        raw_br = cov.get("blind_reasons")
+        if isinstance(raw_br, dict):
+            for k, v in raw_br.items():
+                blind_reasons[str(k)] = blind_reasons.get(str(k), 0) + int(v or 0)
+    if not found:
+        return None
+    return {
+        "blind": blind,
+        "blind_reasons": dict(sorted(blind_reasons.items())),
+        "by_depth": dict(sorted(by_depth.items())),
+        "degraded": degraded,
+        "degraded_reasons": dict(sorted(degraded_reasons.items())),
+        "observed": observed,
+        "observed_pct": round(100.0 * observed / total, 1) if total else 0.0,
+        "total": total,
     }
 
 
