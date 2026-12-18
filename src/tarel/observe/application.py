@@ -27,6 +27,14 @@ from tarel.errors import TarelError
 from tarel.graph.contracts import AnnotationProvenance, GraphAnnotation, GraphDocument, GraphNode
 from tarel.graph.revision import graph_revision, physical_graph_revision
 from tarel.lineage.application import table_lineage_view_use_case
+from tarel.observe.conservation import (
+    ConservationCheckContext,
+    ConservationSpec,
+    discover_conservation_specs,
+    evaluate_conservation_signals,
+    fk_targets_for_graph,
+    run_conservation_check,
+)
 from tarel.observe.contracts import (
     DEPTH_CODE,
     LEVEL_RANK,
@@ -424,6 +432,21 @@ def observe_run_use_case(
         store, scoped_graphs, edges, run_id, observed_at, as_of_date, lookback_days
     )
 
+    # Stage 3: Cross-layer Measure Conservation & Key Referential Coverage (L3 deep / explicit)
+    s3_written, s3_checks = _run_stage3_conservation(
+        rt=rt,
+        store=store,
+        scoped_graphs=scoped_graphs,
+        all_entries=all_entries,
+        edges=edges,
+        run_id=run_id,
+        observed_at=observed_at,
+        as_of_date=as_of_date,
+        lookback_days=lookback_days,
+    )
+    total_obs_written += s3_written
+    total_s3 += s3_checks
+
     # Materialize per-graph signals sidecars via digest evaluation
     digest = observe_digest_use_case(
         graphs=graphs,
@@ -550,6 +573,12 @@ def observe_digest_use_case(
                 )
 
     series = ObservationSeries(records)
+    breaches = store.load_conservation_breaches(graph_names)
+    labels_by_id = {e.object_id: e.label for e in entries}
+    conservation_signals = evaluate_conservation_signals(
+        conservation_records=breaches,
+        labels=labels_by_id,
+    )
     evaluation = evaluate_observations(
         series,
         day=as_of_date,
@@ -560,6 +589,7 @@ def observe_digest_use_case(
         edges=edges,
         ignored=ignored,
         schema_change_reports=schema_reports,
+        extra_signals=conservation_signals,
     )
     return ObserveDigestResult(
         contract_version=OBSERVE_DIGEST_CONTRACT_VERSION,
@@ -722,6 +752,213 @@ def observe_set_policy_use_case(
         "state": new_ann.state,
         "status": "ok",
     }
+
+
+def observe_add_conservation_use_case(
+    *,
+    graph: str,
+    downstream_object_id: str,
+    upstream_object_id: str,
+    upstream_field: str,
+    downstream_field: str,
+    grain: str = "total",
+    mode: str = "exact",
+    tolerance: float = 0.001,
+    validate: bool = True,
+    runtime: TarelRuntime | None = None,
+) -> dict[str, object]:
+    """Attach a cross-layer Measure Conservation rule directly to a downstream object annotation."""
+    rt = resolve_runtime(runtime)
+    gstore = rt.graph_store()
+    doc = gstore.load(graph)
+    nodes = list(doc.nodes)
+    target_idx = next((i for i, n in enumerate(nodes) if n.id == downstream_object_id), None)
+    if target_idx is None:
+        raise ObserveError(
+            "object_not_found",
+            f"Object {downstream_object_id!r} not found in graph {graph!r}.",
+        )
+    spec = ConservationSpec.from_dict(
+        {
+            "downstream_field": downstream_field,
+            "grain": grain,
+            "mode": mode,
+            "tolerance": tolerance,
+            "upstream_field": upstream_field,
+            "upstream_object_id": upstream_object_id,
+        },
+        downstream_object_id=downstream_object_id,
+    )
+    node = nodes[target_idx]
+    existing_raw = (
+        dict(node.annotation.observe) if (node.annotation and node.annotation.observe) else {}
+    )
+    existing_raw.setdefault("level", "deep")
+    raw_list = list(existing_raw.get("conservation") or [])
+    spec_dict = spec.to_dict()
+    raw_list = [
+        item
+        for item in raw_list
+        if not (
+            isinstance(item, dict)
+            and item.get("upstream_object_id") == upstream_object_id
+            and item.get("upstream_field") == upstream_field
+            and item.get("downstream_field") == downstream_field
+        )
+    ]
+    raw_list.append(spec_dict)
+    existing_raw["conservation"] = raw_list
+
+    if node.annotation is not None:
+        new_ann = replace(
+            node.annotation,
+            observe=existing_raw,
+            state="validated" if validate else node.annotation.state,
+        )
+    else:
+        new_ann = GraphAnnotation(
+            description=f"Conserved downstream object {node.label}.",
+            provenance=AnnotationProvenance(source="human" if validate else "agent"),
+            state="validated" if validate else "draft",
+            observe=existing_raw,
+        )
+    nodes[target_idx] = replace(node, annotation=new_ann)
+    gstore.save(replace(doc, nodes=tuple(nodes)))
+    return {
+        "conservation": spec_dict,
+        "graph": graph,
+        "object_id": downstream_object_id,
+        "status": "ok",
+    }
+
+
+def _run_stage3_conservation(
+    *,
+    rt: TarelRuntime,
+    store: Any,
+    scoped_graphs: Sequence[_ScopedGraph],
+    all_entries: Sequence[CoverageEntry],
+    edges: Sequence[tuple[str, str]],
+    run_id: str,
+    observed_at: str,
+    as_of_date: date,
+    lookback_days: int,
+) -> tuple[int, int]:
+    """Run Stage 3 Measure Conservation and correlated FK orphan checks for eligible edges."""
+    nodes_by_id: dict[str, GraphNode] = {}
+    fields_by_obj: dict[str, tuple[FieldMetadata, ...]] = {}
+    graph_by_obj: dict[str, _ScopedGraph] = {}
+    fk_by_obj: dict[str, tuple[Any, ...]] = {}
+    for sg in scoped_graphs:
+        fks = fk_targets_for_graph(sg.document)
+        for node in sg.objects:
+            nodes_by_id[node.id] = node
+            fields_by_obj[node.id] = sg.fields_by_obj.get(node.id, ())
+            graph_by_obj[node.id] = sg
+            if node.id in fks:
+                fk_by_obj[node.id] = fks[node.id]
+
+    entry_by_obj = {e.object_id: e for e in all_entries}
+    deep_ids = {
+        e.object_id
+        for e in all_entries
+        if e.status != "blind" and e.effective_level == "deep"
+    }
+    specs = discover_conservation_specs(
+        deep_object_ids=deep_ids,
+        nodes_by_id=nodes_by_id,
+        fields_by_obj=fields_by_obj,
+        lineage_edges=edges,
+        documents=[sg.document for sg in scoped_graphs],
+    )
+    if not specs:
+        return 0, 0
+
+    first_day = as_of_date - timedelta(days=max(1, lookback_days) - 1)
+    configured_cache: dict[str, ConfiguredConnector | None] = {}
+
+    def _ctx(oid: str) -> ConservationCheckContext | None:
+        sg = graph_by_obj.get(oid)
+        node = nodes_by_id.get(oid)
+        entry = entry_by_obj.get(oid)
+        if sg is None or node is None or entry is None or sg.source is None:
+            return None
+        if not sg.source.allows_enrichment("aggregates"):
+            return None
+        if sg.source.name not in configured_cache:
+            configured_cache[sg.source.name] = _resolve_configured_connector(rt, sg.source)
+        cfg = configured_cache[sg.source.name]
+        if cfg is None:
+            return None
+        t_axis = (
+            ObserveTimeAxis(
+                field=entry.time_axis,
+                encoding=entry.time_encoding,
+                start_date=first_day.isoformat(),
+                end_date=as_of_date.isoformat(),
+            )
+            if entry.time_axis and entry.time_encoding
+            else None
+        )
+        return ConservationCheckContext(
+            graph=sg.name,
+            object_id=oid,
+            label=node.label,
+            namespace=str(node.metadata.get("namespace") or "main"),
+            object_name=str(node.metadata.get("name") or node.label),
+            configured=cfg,
+            time_axis=t_axis,
+            fk_targets=fk_by_obj.get(oid, ()),
+        )
+
+    total_written = 0
+    total_checks = 0
+    obs_by_graph: dict[str, list[StoredObservation]] = {}
+    outcomes_rows: list[tuple[str, str, str, str, str, float, bool, dict[str, object]]] = []
+
+    for spec in specs:
+        up_ctx = _ctx(spec.upstream_object_id)
+        dn_ctx = _ctx(spec.downstream_object_id)
+        if up_ctx is None or dn_ctx is None:
+            continue
+        obs, outcome, checks = run_conservation_check(
+            spec,
+            upstream=up_ctx,
+            downstream=dn_ctx,
+            as_of=as_of_date.isoformat(),
+        )
+        total_checks += checks
+        if obs:
+            obs_by_graph.setdefault(dn_ctx.graph, []).extend(obs)
+        if outcome is not None:
+            outcomes_rows.append(
+                (
+                    outcome.graph_name,
+                    outcome.object_id,
+                    outcome.upstream_object_id,
+                    outcome.field_name,
+                    outcome.bucket_date,
+                    outcome.mass_ratio,
+                    outcome.breached,
+                    outcome.details,
+                )
+            )
+
+    if outcomes_rows:
+        store.record_conservation_outcomes(outcomes_rows, observed_at=observed_at)
+    for gname, g_obs in obs_by_graph.items():
+        sg = next(item for item in scoped_graphs if item.name == gname)
+        total_written += store.record_run(
+            run_id=f"{run_id}_{gname}_conserve",
+            observed_at=observed_at,
+            graph_name=gname,
+            graph_revision=sg.revision,
+            physical_revision=sg.physical_revision,
+            observations=g_obs,
+            state_updates=(),
+            cost=RunCostSummary(0.0, 0, 0, 0, total_checks, 0),
+        )
+    return total_written, total_checks
 
 
 def _store(rt: TarelRuntime) -> Any:

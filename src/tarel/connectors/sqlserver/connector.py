@@ -33,12 +33,15 @@ from tarel.connectors.contracts import (
     ValueCount,
 )
 from tarel.connectors.observe_contracts import (
+    ObserveCheckRequest,
+    ObserveCheckResult,
     ObserveMetadataRequest,
     ObserveMetadataResult,
     ObserveWindowRequest,
     ObserveWindowResult,
 )
 from tarel.connectors.sqlserver.observe import (
+    sqlserver_observe_check,
     sqlserver_observe_metadata,
     sqlserver_observe_window,
 )
@@ -615,6 +618,18 @@ class SqlServerConnector:
             with suppress(Exception):
                 connection.close()
 
+    def observe_check(self, request: ObserveCheckRequest) -> ObserveCheckResult:
+        target = _parse_target(request)
+        timeout = max(1, int(request.timeout_seconds))
+        connection = _open_sqlserver_connection(target, timeout=timeout)
+        try:
+            return sqlserver_observe_check(
+                self.manifest.name, connection, target.database, request
+            )
+        finally:
+            with suppress(Exception):
+                connection.close()
+
 
 def _open_sqlserver_connection(target: _ConnectionTarget, *, timeout: int) -> Any:
     try:
@@ -655,6 +670,7 @@ def _parse_target(
         | RelationshipProbeRequest
         | ObserveMetadataRequest
         | ObserveWindowRequest
+        | ObserveCheckRequest
     ),
 ) -> _ConnectionTarget:
     parsed = urlsplit(request.url)

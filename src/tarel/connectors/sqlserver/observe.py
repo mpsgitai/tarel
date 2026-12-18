@@ -9,7 +9,10 @@ from typing import Any
 
 from tarel.connectors.contracts import ConnectorFailure
 from tarel.connectors.observe_contracts import (
+    CheckBucketValue,
     ObjectMetadataSnapshot,
+    ObserveCheckRequest,
+    ObserveCheckResult,
     ObserveColumnSpec,
     ObserveMetadataRequest,
     ObserveMetadataResult,
@@ -492,6 +495,127 @@ def _tsql_categories(
             )
         )
     return points
+
+
+def sqlserver_observe_check(
+    connector_name: str,
+    connection: Any,
+    database: str,
+    request: ObserveCheckRequest,
+) -> ObserveCheckResult:
+    """Stage 3 typed aggregate conservation/orphan check on SQL Server (rollback-only)."""
+    started = time.perf_counter()
+    q_ref = f"{_bracket(request.namespace)}.{_bracket(request.object_name)}"
+    where_sql = "1 = 1"
+    where_params: tuple[object, ...] = ()
+    day_expr: str | None = None
+    if request.time_axis is not None:
+        q_date = _bracket(request.time_axis.field)
+        first = date.fromisoformat(request.time_axis.start_date)
+        last = date.fromisoformat(request.time_axis.end_date)
+        where_sql, where_params = build_tsql_range_predicate(
+            q_date, request.time_axis.encoding, first, last
+        )
+        day_expr = build_tsql_bucket_expr(q_date, request.time_axis.encoding)
+
+    cursor: Any | None = None
+    buckets: list[CheckBucketValue] = []
+    try:
+        cursor = connection.cursor()
+        if request.check_kind == "measure_sum":
+            if not request.measure_field:
+                raise ConnectorFailure("invalid_request", "measure_sum requires measure_field.")
+            q_m = _bracket(request.measure_field)
+            if request.grain == "total" or day_expr is None:
+                cursor.execute(
+                    f"SELECT COUNT_BIG(*), SUM(CAST({q_m} AS float)) "
+                    f"FROM {q_ref} WHERE {where_sql}",
+                    where_params or None,
+                )
+                row = cursor.fetchone()
+                buckets.append(
+                    CheckBucketValue(
+                        bucket="total",
+                        row_count=int(row[0] or 0),
+                        sum_value=float(row[1]) if row[1] is not None else None,
+                    )
+                )
+            else:
+                grp = f"LEFT({day_expr}, 7)" if request.grain == "month" else day_expr
+                cursor.execute(
+                    f"SELECT {grp} AS b, COUNT_BIG(*), SUM(CAST({q_m} AS float)) "
+                    f"FROM {q_ref} WHERE {where_sql} GROUP BY {grp} ORDER BY b",
+                    where_params or None,
+                )
+                for b_val, cnt, total in cursor.fetchall():
+                    if b_val is not None:
+                        buckets.append(
+                            CheckBucketValue(
+                                bucket=str(b_val),
+                                row_count=int(cnt or 0),
+                                sum_value=float(total) if total is not None else None,
+                            )
+                        )
+        else:
+            if not (request.key_field and request.dim_object and request.dim_key_field):
+                raise ConnectorFailure(
+                    "invalid_request",
+                    "key_orphan_rate requires key_field, dim_object, and dim_key_field.",
+                )
+            dim_ns = request.dim_namespace or request.namespace
+            q_dim = f"{_bracket(dim_ns)}.{_bracket(request.dim_object)}"
+            q_fk = _bracket(request.key_field)
+            q_dk = _bracket(request.dim_key_field)
+            q_where = where_sql
+            if request.time_axis is not None:
+                q_date = _bracket(request.time_axis.field)
+                q_where = where_sql.replace(q_date, f"f.{q_date}")
+            cursor.execute(
+                f"SELECT COUNT_BIG(*), "
+                f"SUM(CASE WHEN f.{q_fk} IS NOT NULL AND d.{q_dk} IS NULL THEN 1 ELSE 0 END) "
+                f"FROM {q_ref} AS f "
+                f"LEFT JOIN {q_dim} AS d ON f.{q_fk} = d.{q_dk} "
+                f"WHERE {q_where}",
+                where_params or None,
+            )
+            row = cursor.fetchone()
+            total_rows = int(row[0] or 0)
+            orphans = int(row[1] or 0)
+            rate = round(orphans / total_rows, 6) if total_rows > 0 else 0.0
+            buckets.append(
+                CheckBucketValue(
+                    bucket="total",
+                    row_count=total_rows,
+                    orphan_rows=orphans,
+                    orphan_rate=rate,
+                )
+            )
+    except ConnectorFailure:
+        raise
+    except Exception as exc:
+        raise ConnectorFailure(
+            "observe_failed",
+            f"SQL Server observe_check failed for {request.namespace}.{request.object_name} "
+            f"({type(exc).__name__}).",
+        ) from exc
+    finally:
+        if cursor is not None:
+            with suppress(Exception):
+                cursor.close()
+        with suppress(Exception):
+            connection.rollback()
+
+    return ObserveCheckResult(
+        connector=connector_name,
+        catalog=database,
+        check_kind=request.check_kind,
+        namespace=request.namespace,
+        object_name=request.object_name,
+        buckets=tuple(buckets),
+        origin="conservation_query",
+        is_estimate=False,
+        duration_ms=(time.perf_counter() - started) * 1000.0,
+    )
 
 
 def _bracket(identifier: str) -> str:

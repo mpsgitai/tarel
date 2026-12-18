@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from tarel.observe.application import (
+    observe_add_conservation_use_case,
     observe_coverage_use_case,
     observe_digest_use_case,
     observe_ignore_use_case,
@@ -127,6 +128,32 @@ class ObserveAPI(RuntimeAPI):
             time_field=time_field,
             time_encoding=time_encoding,
             min_cohort_size=min_cohort_size,
+            validate=validate,
+            runtime=self._runtime,
+        )
+
+    def add_conservation(
+        self,
+        graph: str,
+        downstream_object_id: str,
+        *,
+        upstream_object_id: str,
+        upstream_field: str,
+        downstream_field: str,
+        grain: str = "total",
+        mode: str = "exact",
+        tolerance: float = 0.001,
+        validate: bool = True,
+    ) -> dict[str, object]:
+        return observe_add_conservation_use_case(
+            graph=graph,
+            downstream_object_id=downstream_object_id,
+            upstream_object_id=upstream_object_id,
+            upstream_field=upstream_field,
+            downstream_field=downstream_field,
+            grain=grain,
+            mode=mode,
+            tolerance=tolerance,
             validate=validate,
             runtime=self._runtime,
         )

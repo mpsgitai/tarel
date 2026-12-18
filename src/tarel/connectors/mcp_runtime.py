@@ -29,6 +29,8 @@ from tarel.connectors.contracts import (
     SampleRequest,
 )
 from tarel.connectors.observe_contracts import (
+    ObserveCheckConnector,
+    ObserveCheckRequest,
     ObserveColumnSpec,
     ObserveMetadataConnector,
     ObserveMetadataRequest,
@@ -47,6 +49,7 @@ TOOL_PROFILE_OBJECT = "tarel_source_profile_object"
 TOOL_PROBE_RELATIONSHIPS = "tarel_source_probe_relationships"
 TOOL_OBSERVE_METADATA = "tarel_source_observe_metadata"
 TOOL_OBSERVE_WINDOW = "tarel_source_observe_window"
+TOOL_OBSERVE_CHECK = "tarel_source_observe_check"
 
 _TARGET_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -201,6 +204,34 @@ class SourceMcpDispatcher:
                     },
                 }
             )
+        if "observe_check" in caps:
+            tools.append(
+                {
+                    "name": TOOL_OBSERVE_CHECK,
+                    "description": (
+                        f"Run a Stage 3 typed aggregate conservation/orphan check in "
+                        f"{self.manifest.name}."
+                    ),
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "target": _TARGET_SCHEMA,
+                            "check_kind": {"type": "string"},
+                            "namespace": {"type": "string"},
+                            "object_name": {"type": "string"},
+                            "time_axis": {"type": ["object", "null"]},
+                            "measure_field": {"type": ["string", "null"]},
+                            "grain": {"type": "string", "default": "total"},
+                            "key_field": {"type": ["string", "null"]},
+                            "dim_namespace": {"type": ["string", "null"]},
+                            "dim_object": {"type": ["string", "null"]},
+                            "dim_key_field": {"type": ["string", "null"]},
+                            "timeout_seconds": {"type": "number", "default": 10.0},
+                        },
+                        "required": ["check_kind", "namespace", "object_name"],
+                    },
+                }
+            )
         return tools
 
     def call_tool(self, name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
@@ -220,6 +251,8 @@ class SourceMcpDispatcher:
             return self._observe_metadata(args)
         if name == TOOL_OBSERVE_WINDOW:
             return self._observe_window(args)
+        if name == TOOL_OBSERVE_CHECK:
+            return self._observe_check(args)
         raise ConnectorFailure("unknown_tool", f"Unknown source MCP tool: {name}")
 
     def _probe(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -438,6 +471,41 @@ class SourceMcpDispatcher:
                 max_columns=_int_arg(args.get("max_columns", 24), "max_columns"),
                 timeout_seconds=float(raw_timeout),
                 max_file_bytes=max_file_bytes,
+                credential=credential,
+            )
+        )
+        return result.to_dict()
+
+    def _observe_check(self, args: dict[str, Any]) -> dict[str, Any]:
+        if "observe_check" not in self.manifest.capabilities or not hasattr(
+            self.connector, "observe_check"
+        ):
+            raise ConnectorFailure(
+                "unsupported_capability",
+                f"Connector {self.manifest.name} does not support observe_check.",
+            )
+        url, database, credential = _extract_target(args)
+        raw_axis = args.get("time_axis")
+        time_axis = ObserveTimeAxis.from_dict(raw_axis) if isinstance(raw_axis, dict) else None
+        raw_timeout = args.get("timeout_seconds", 10.0)
+        if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (int, float)):
+            raise ConnectorFailure("invalid_request", "timeout_seconds must be a number.")
+        checker = cast(ObserveCheckConnector, self.connector)
+        result = checker.observe_check(
+            ObserveCheckRequest(
+                url=url,
+                database=database,
+                check_kind=_required_str(args.get("check_kind"), "check_kind"),
+                namespace=_required_str(args.get("namespace"), "namespace"),
+                object_name=_required_str(args.get("object_name"), "object_name"),
+                time_axis=time_axis,
+                measure_field=_optional_str(args.get("measure_field"), "measure_field"),
+                grain=_optional_str(args.get("grain"), "grain") or "total",
+                key_field=_optional_str(args.get("key_field"), "key_field"),
+                dim_namespace=_optional_str(args.get("dim_namespace"), "dim_namespace"),
+                dim_object=_optional_str(args.get("dim_object"), "dim_object"),
+                dim_key_field=_optional_str(args.get("dim_key_field"), "dim_key_field"),
+                timeout_seconds=float(raw_timeout),
                 credential=credential,
             )
         )

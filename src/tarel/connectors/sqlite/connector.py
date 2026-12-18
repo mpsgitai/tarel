@@ -29,12 +29,18 @@ from tarel.connectors.contracts import (
     ValueCount,
 )
 from tarel.connectors.observe_contracts import (
+    ObserveCheckRequest,
+    ObserveCheckResult,
     ObserveMetadataRequest,
     ObserveMetadataResult,
     ObserveWindowRequest,
     ObserveWindowResult,
 )
-from tarel.connectors.sqlite.observe import sqlite_observe_metadata, sqlite_observe_window
+from tarel.connectors.sqlite.observe import (
+    sqlite_observe_check,
+    sqlite_observe_metadata,
+    sqlite_observe_window,
+)
 
 _MAX_SAMPLE_FIELDS = 32
 _MAX_SAMPLE_VALUE_CHARS = 256
@@ -237,6 +243,9 @@ class SqliteConnector:
 
     def observe_window(self, request: ObserveWindowRequest) -> ObserveWindowResult:
         return sqlite_observe_window(self.manifest.name, _database_path(request.url), request)
+
+    def observe_check(self, request: ObserveCheckRequest) -> ObserveCheckResult:
+        return sqlite_observe_check(self.manifest.name, _database_path(request.url), request)
 
 
 def create_connector(manifest: ConnectorManifest) -> SqliteConnector:

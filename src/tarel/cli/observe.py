@@ -119,12 +119,38 @@ def register(subcommands: Subcommands) -> None:
     )
     add_format_argument(pol_p, default="text")
 
+    con_p = actions.add_parser(
+        "conserve",
+        help="Attach a cross-layer Measure Conservation rule to a downstream object.",
+    )
+    con_p.add_argument("graph", help="Downstream graph name.")
+    con_p.add_argument("downstream_object_id", help="Downstream object node id.")
+    con_p.add_argument("--upstream", required=True, help="Upstream object node id.")
+    con_p.add_argument("--upstream-field", required=True, help="Upstream additive measure column.")
+    con_p.add_argument(
+        "--downstream-field", required=True, help="Downstream aggregated measure column."
+    )
+    con_p.add_argument(
+        "--grain", choices=("total", "month", "day"), default="total", help="Alignment grain."
+    )
+    con_p.add_argument(
+        "--mode", choices=("exact", "bounded_subset"), default="exact", help="Conservation mode."
+    )
+    con_p.add_argument("--tolerance", type=float, default=0.001, help="Relative ratio tolerance.")
+    con_p.add_argument(
+        "--state-root",
+        type=Path,
+        help="Explicit private TAREL state root; defaults to .tarel in the current directory.",
+    )
+    add_format_argument(con_p, default="text")
+
 
 def dispatch(args: argparse.Namespace) -> int | None:
     """Dispatch `tarel observe ...` to application use cases."""
     if args.command != "observe":
         return None
     from tarel.observe.application import (
+        observe_add_conservation_use_case,
         observe_coverage_use_case,
         observe_digest_use_case,
         observe_ignore_use_case,
@@ -221,6 +247,28 @@ def dispatch(args: argparse.Namespace) -> int | None:
             print(
                 f"Updated observe policy on {args.object_id} ({updated['state']}): "
                 f"{updated['observe']}"
+            )
+        return 0
+
+    if action == "conserve":
+        added = observe_add_conservation_use_case(
+            graph=args.graph,
+            downstream_object_id=args.downstream_object_id,
+            upstream_object_id=args.upstream,
+            upstream_field=args.upstream_field,
+            downstream_field=args.downstream_field,
+            grain=args.grain,
+            mode=args.mode,
+            tolerance=args.tolerance,
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json(added)
+        else:
+            print(
+                f"Added conservation rule on {args.downstream_object_id}: "
+                f"{args.upstream}.{args.upstream_field} -> {args.downstream_field} "
+                f"({args.mode}, grain={args.grain}, tol={args.tolerance})"
             )
         return 0
 

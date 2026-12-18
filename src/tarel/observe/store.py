@@ -75,6 +75,19 @@ CREATE TABLE IF NOT EXISTS object_state (
     coverage_json    TEXT NOT NULL,
     PRIMARY KEY (graph_name, object_id)
 );
+
+CREATE TABLE IF NOT EXISTS conservation_results (
+    graph_name         TEXT NOT NULL,
+    object_id          TEXT NOT NULL,
+    upstream_object_id TEXT NOT NULL,
+    field_name         TEXT NOT NULL,
+    bucket_date        TEXT NOT NULL,
+    mass_ratio         REAL NOT NULL,
+    breached           INTEGER NOT NULL DEFAULT 0,
+    details_json       TEXT NOT NULL,
+    observed_at        TEXT NOT NULL,
+    PRIMARY KEY (graph_name, object_id, upstream_object_id, field_name)
+);
 """
 
 _RUN_EXTRA_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -388,6 +401,84 @@ class ObservationStore:
                 [(oid, metric, bucket_date, reason.strip(), created_at) for oid in object_ids],
             )
         return len(object_ids)
+
+    def record_conservation_outcomes(
+        self,
+        outcomes: Sequence[tuple[str, str, str, str, str, float, bool, dict[str, object]]],
+        *,
+        observed_at: str,
+    ) -> None:
+        if not outcomes:
+            return
+        with closing(self._connect()) as conn, conn:
+            conn.executemany(
+                "INSERT INTO conservation_results ("
+                "graph_name, object_id, upstream_object_id, field_name, bucket_date, "
+                "mass_ratio, breached, details_json, observed_at"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(graph_name, object_id, upstream_object_id, field_name) "
+                "DO UPDATE SET "
+                "bucket_date = excluded.bucket_date, "
+                "mass_ratio = excluded.mass_ratio, "
+                "breached = excluded.breached, "
+                "details_json = excluded.details_json, "
+                "observed_at = excluded.observed_at",
+                [
+                    (
+                        g,
+                        oid,
+                        up,
+                        fld,
+                        bdate,
+                        ratio,
+                        1 if breached else 0,
+                        json.dumps(details, ensure_ascii=False, sort_keys=True),
+                        observed_at,
+                    )
+                    for g, oid, up, fld, bdate, ratio, breached, details in outcomes
+                ],
+            )
+
+    def load_conservation_breaches(
+        self,
+        graphs: Sequence[str],
+    ) -> list[tuple[str, str | None, str | None, float, dict[str, Any]]]:
+        """Return active conservation breaches `(object_id, field, upstream, ratio, details)`."""
+        conn = self._connect_ro()
+        if conn is None or not graphs:
+            return []
+        with closing(conn):
+            tables = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if "conservation_results" not in tables:
+                return []
+            placeholders = ", ".join("?" for _ in graphs)
+            rows = conn.execute(
+                f"SELECT object_id, field_name, upstream_object_id, mass_ratio, details_json "
+                f"FROM conservation_results "
+                f"WHERE breached = 1 AND graph_name IN ({placeholders})",
+                tuple(graphs),
+            ).fetchall()
+        out: list[tuple[str, str | None, str | None, float, dict[str, Any]]] = []
+        for oid, fld, up, ratio, raw in rows:
+            try:
+                details = json.loads(raw)
+            except json.JSONDecodeError:
+                details = {}
+            out.append(
+                (
+                    str(oid),
+                    str(fld) if fld else None,
+                    str(up) if up else None,
+                    float(ratio),
+                    details if isinstance(details, dict) else {},
+                )
+            )
+        return out
 
     def write_signals_sidecar(
         self,

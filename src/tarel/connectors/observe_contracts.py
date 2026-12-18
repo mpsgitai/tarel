@@ -369,6 +369,123 @@ class ObserveWindowConnector(Protocol):
     def observe_window(self, request: ObserveWindowRequest) -> ObserveWindowResult: ...
 
 
+CHECK_KINDS = frozenset({"measure_sum", "key_orphan_rate"})
+CONSERVATION_GRAINS = frozenset({"day", "month", "total"})
+
+
+@dataclass(frozen=True, slots=True)
+class ObserveCheckRequest:
+    """Stage 3 typed, parameterized aggregate integrity check (never raw SQL)."""
+
+    url: str = field(repr=False)
+    database: str | None
+    check_kind: str  # measure_sum | key_orphan_rate
+    namespace: str
+    object_name: str
+    time_axis: ObserveTimeAxis | None = None
+    measure_field: str | None = None
+    grain: str = "total"  # day | month | total
+    key_field: str | None = None
+    dim_namespace: str | None = None
+    dim_object: str | None = None
+    dim_key_field: str | None = None
+    timeout_seconds: float = 10.0
+    credential: Credential | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.check_kind not in CHECK_KINDS:
+            raise ConnectorFailure(
+                "invalid_request", f"Unsupported observe check_kind: {self.check_kind}"
+            )
+        if self.grain not in CONSERVATION_GRAINS:
+            raise ConnectorFailure(
+                "invalid_request", f"Unsupported conservation grain: {self.grain}"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class CheckBucketValue:
+    """One aggregate bucket from Stage 3 measure_sum or key_orphan_rate."""
+
+    bucket: str
+    row_count: int
+    sum_value: float | None = None
+    orphan_rows: int | None = None
+    orphan_rate: float | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "bucket": self.bucket,
+            "orphan_rate": self.orphan_rate,
+            "orphan_rows": self.orphan_rows,
+            "row_count": self.row_count,
+            "sum_value": self.sum_value,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> CheckBucketValue:
+        rc = _opt_int(data.get("row_count"), "row_count")
+        if rc is None:
+            raise ConnectorFailure("invalid_mcp_response", "Check bucket requires row_count.")
+        return cls(
+            bucket=_req_str(data.get("bucket"), "bucket"),
+            row_count=rc,
+            sum_value=_opt_float(data.get("sum_value"), "sum_value"),
+            orphan_rows=_opt_int(data.get("orphan_rows"), "orphan_rows"),
+            orphan_rate=_opt_float(data.get("orphan_rate"), "orphan_rate"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ObserveCheckResult:
+    """Stage 3 integrity check result (strictly aggregates, zero raw keys or rows)."""
+
+    connector: str
+    catalog: str
+    check_kind: str
+    namespace: str
+    object_name: str
+    buckets: tuple[CheckBucketValue, ...]
+    origin: str = "conservation_query"
+    is_estimate: bool = False
+    duration_ms: float = 0.0
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "buckets": [item.to_dict() for item in self.buckets],
+            "catalog": self.catalog,
+            "check_kind": self.check_kind,
+            "connector": self.connector,
+            "duration_ms": round(self.duration_ms, 2),
+            "is_estimate": self.is_estimate,
+            "namespace": self.namespace,
+            "object_name": self.object_name,
+            "origin": self.origin,
+            "status": "ok",
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ObserveCheckResult:
+        raw_buckets = data.get("buckets")
+        if not isinstance(raw_buckets, list):
+            raise ConnectorFailure("invalid_mcp_response", "buckets must be a list.")
+        return cls(
+            connector=_req_str(data.get("connector"), "connector"),
+            catalog=_req_str(data.get("catalog"), "catalog"),
+            check_kind=_req_str(data.get("check_kind"), "check_kind"),
+            namespace=_req_str(data.get("namespace"), "namespace"),
+            object_name=_req_str(data.get("object_name"), "object_name"),
+            buckets=tuple(CheckBucketValue.from_dict(item) for item in raw_buckets),
+            origin=_req_str(data.get("origin", "conservation_query"), "origin"),
+            is_estimate=bool(data.get("is_estimate", False)),
+            duration_ms=_opt_float(data.get("duration_ms"), "duration_ms") or 0.0,
+        )
+
+
+class ObserveCheckConnector(Protocol):
+    def observe_check(self, request: ObserveCheckRequest) -> ObserveCheckResult: ...
+
+
 def _req_str(value: object, label: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ConnectorFailure("invalid_request", f"{label} must be a non-empty string.")

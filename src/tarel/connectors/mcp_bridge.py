@@ -43,6 +43,7 @@ from tarel.connectors.contracts import (
 from tarel.connectors.mcp_runtime import (
     MCP_PROTOCOL_VERSION,
     TOOL_DISCOVER_CATALOG,
+    TOOL_OBSERVE_CHECK,
     TOOL_OBSERVE_METADATA,
     TOOL_OBSERVE_WINDOW,
     TOOL_PROBE,
@@ -51,6 +52,8 @@ from tarel.connectors.mcp_runtime import (
     TOOL_SAMPLE_ROWS,
 )
 from tarel.connectors.observe_contracts import (
+    ObserveCheckRequest,
+    ObserveCheckResult,
     ObserveMetadataRequest,
     ObserveMetadataResult,
     ObserveWindowRequest,
@@ -401,6 +404,31 @@ class McpSourceBridge:
             },
         )
         return ObserveWindowResult.from_dict(payload)
+
+    def observe_check(self, request: ObserveCheckRequest) -> ObserveCheckResult:
+        if "observe_check" not in self.manifest.capabilities:
+            raise ConnectorFailure(
+                "unsupported_capability",
+                f"Connector {self.manifest.name} does not support observe_check.",
+            )
+        payload = self._call_tool(
+            TOOL_OBSERVE_CHECK,
+            {
+                "target": _target_dict(request.url, request.database, request.credential),
+                "check_kind": request.check_kind,
+                "namespace": request.namespace,
+                "object_name": request.object_name,
+                "time_axis": request.time_axis.to_dict() if request.time_axis else None,
+                "measure_field": request.measure_field,
+                "grain": request.grain,
+                "key_field": request.key_field,
+                "dim_namespace": request.dim_namespace,
+                "dim_object": request.dim_object,
+                "dim_key_field": request.dim_key_field,
+                "timeout_seconds": request.timeout_seconds,
+            },
+        )
+        return ObserveCheckResult.from_dict(payload)
 
     def _call_tool(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if self._endpoint.transport == "streamable-http":

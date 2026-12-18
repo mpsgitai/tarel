@@ -11,7 +11,10 @@ from typing import Any
 
 from tarel.connectors.contracts import ConnectorFailure
 from tarel.connectors.observe_contracts import (
+    CheckBucketValue,
     ObjectMetadataSnapshot,
+    ObserveCheckRequest,
+    ObserveCheckResult,
     ObserveColumnSpec,
     ObserveMetadataRequest,
     ObserveMetadataResult,
@@ -505,6 +508,115 @@ def _sqlite_categories(
             )
         )
     return points
+
+
+def sqlite_observe_check(
+    connector_name: str,
+    path: Path,
+    request: ObserveCheckRequest,
+) -> ObserveCheckResult:
+    """Stage 3 typed aggregate conservation/orphan check on SQLite (0 raw keys/rows)."""
+    started = time.perf_counter()
+    q_table = _quote(request.object_name)
+    where_sql = "1 = 1"
+    where_params: tuple[object, ...] = ()
+    day_expr: str | None = None
+    if request.time_axis is not None:
+        q_date = _quote(request.time_axis.field)
+        first = date.fromisoformat(request.time_axis.start_date)
+        last = date.fromisoformat(request.time_axis.end_date)
+        where_sql, where_params = _sqlite_range_predicate(
+            q_date, request.time_axis.encoding, first, last
+        )
+        day_expr = _sqlite_bucket_expr(q_date, request.time_axis.encoding)
+
+    buckets: list[CheckBucketValue] = []
+    try:
+        with closing(_connect_ro(path)) as conn:
+            if request.check_kind == "measure_sum":
+                if not request.measure_field:
+                    raise ConnectorFailure("invalid_request", "measure_sum requires measure_field.")
+                q_m = _quote(request.measure_field)
+                if request.grain == "total" or day_expr is None:
+                    row = conn.execute(
+                        f"SELECT COUNT(*), SUM(CAST({q_m} AS REAL)) "
+                        f"FROM {q_table} WHERE {where_sql}",
+                        where_params,
+                    ).fetchone()
+                    buckets.append(
+                        CheckBucketValue(
+                            bucket="total",
+                            row_count=int(row[0] or 0),
+                            sum_value=_to_float(row[1]),
+                        )
+                    )
+                else:
+                    grp = f"substr({day_expr}, 1, 7)" if request.grain == "month" else day_expr
+                    rows = conn.execute(
+                        f"SELECT {grp} AS b, COUNT(*), SUM(CAST({q_m} AS REAL)) "
+                        f"FROM {q_table} WHERE {where_sql} GROUP BY b ORDER BY b",
+                        where_params,
+                    ).fetchall()
+                    for b_val, cnt, total in rows:
+                        if b_val is not None:
+                            buckets.append(
+                                CheckBucketValue(
+                                    bucket=str(b_val),
+                                    row_count=int(cnt or 0),
+                                    sum_value=_to_float(total),
+                                )
+                            )
+            else:  # key_orphan_rate
+                if not (request.key_field and request.dim_object and request.dim_key_field):
+                    raise ConnectorFailure(
+                        "invalid_request",
+                        "key_orphan_rate requires key_field, dim_object, and dim_key_field.",
+                    )
+                q_fk = _quote(request.key_field)
+                q_dim = _quote(request.dim_object)
+                q_dk = _quote(request.dim_key_field)
+                qualified_where = where_sql
+                if request.time_axis is not None:
+                    q_date = _quote(request.time_axis.field)
+                    qualified_where = where_sql.replace(q_date, f"f.{q_date}")
+                row = conn.execute(
+                    f"SELECT COUNT(*), "
+                    f"SUM(CASE WHEN f.{q_fk} IS NOT NULL AND d.{q_dk} IS NULL THEN 1 ELSE 0 END) "
+                    f"FROM {q_table} AS f "
+                    f"LEFT JOIN {q_dim} AS d ON f.{q_fk} = d.{q_dk} "
+                    f"WHERE {qualified_where}",
+                    where_params,
+                ).fetchone()
+                total_rows = int(row[0] or 0)
+                orphans = int(row[1] or 0)
+                rate = round(orphans / total_rows, 6) if total_rows > 0 else 0.0
+                buckets.append(
+                    CheckBucketValue(
+                        bucket="total",
+                        row_count=total_rows,
+                        orphan_rows=orphans,
+                        orphan_rate=rate,
+                    )
+                )
+    except ConnectorFailure:
+        raise
+    except sqlite3.Error as exc:
+        raise ConnectorFailure(
+            "observe_failed",
+            f"SQLite observe_check failed for {request.object_name} ({type(exc).__name__}).",
+        ) from exc
+
+    return ObserveCheckResult(
+        connector=connector_name,
+        catalog=request.database or path.stem,
+        check_kind=request.check_kind,
+        namespace=request.namespace,
+        object_name=request.object_name,
+        buckets=tuple(buckets),
+        origin="conservation_query",
+        is_estimate=False,
+        duration_ms=(time.perf_counter() - started) * 1000.0,
+    )
 
 
 def _load_sqlite_stat1(conn: sqlite3.Connection) -> dict[str, int]:
