@@ -44,12 +44,14 @@ from tarel.observe.contracts import (
     OBSERVE_COVERAGE_CONTRACT_VERSION,
     OBSERVE_DIGEST_CONTRACT_VERSION,
     CoverageEntry,
+    IgnoredWindow,
     ObservationPolicy,
     ObserveCoverageResult,
     ObserveDigestResult,
     ObserveError,
     ObserveIgnoreResult,
     ObserveRunResult,
+    PulseEntry,
     RunCostSummary,
     StoredObservation,
 )
@@ -569,6 +571,38 @@ def observe_run_use_case(
     )
 
 
+_DIGEST_STATUS_FILTERS = frozenset(
+    {"observed", "degraded", "blind", "anomalous", "active", "static", "empty"}
+)
+_COVERAGE_STATUS_FILTERS = frozenset({"observed", "degraded", "blind"})
+_COVERAGE_STATUS_RANK = {"observed": 0, "degraded": 1, "blind": 2}
+_PULSE_STATE_RANK = {"anomalous": 0, "empty": 1, "active": 2, "static": 3, "blind": 4}
+_DEPTH_PRIORITY = {"L3": 0, "L2": 1, "L1": 2, "L0": 3, "off": 4}
+DEFAULT_COMPACT_COVERAGE_ENTRIES = 100
+
+
+def _validate_projection_args(
+    *,
+    max_entries: int | None,
+    status_filter: str | None,
+    valid_statuses: frozenset[str],
+) -> str | None:
+    if max_entries is not None and max_entries < 0:
+        raise ObserveError("invalid_limit", "max_entries must be >= 0.")
+    if status_filter is None:
+        return None
+    cleaned = status_filter.strip().lower()
+    if not cleaned:
+        return None
+    if cleaned not in valid_statuses:
+        raise ObserveError(
+            "invalid_status_filter",
+            f"Unknown status_filter {status_filter!r}; expected one of: "
+            f"{', '.join(sorted(valid_statuses))}.",
+        )
+    return cleaned
+
+
 def observe_digest_use_case(
     *,
     graphs: Sequence[str] = (),
@@ -578,11 +612,19 @@ def observe_digest_use_case(
     zones: Sequence[str] = (),
     as_of: str | None = None,
     include_notable: bool = False,
+    compact: bool = False,
+    max_entries: int | None = None,
+    status_filter: str | None = None,
     runtime: TarelRuntime | None = None,
 ) -> ObserveDigestResult:
     """Compress stored observations into the 4-axis digest."""
     rt = resolve_runtime(runtime)
     as_of_date = _parse_as_of(as_of)
+    norm_status = _validate_projection_args(
+        max_entries=max_entries,
+        status_filter=status_filter,
+        valid_statuses=_DIGEST_STATUS_FILTERS,
+    )
     scope_desc, scoped_graphs, edges = _resolve_scope(
         rt, graphs=graphs, workspace=workspace, systems=systems, areas=areas, zones=zones
     )
@@ -656,6 +698,46 @@ def observe_digest_use_case(
         schema_change_reports=schema_reports,
         extra_signals=conservation_signals,
     )
+    full_pulse = evaluation.pulse
+    pulse_counts = {
+        "active": sum(1 for item in full_pulse if item.state == "active"),
+        "anomalous": sum(1 for item in full_pulse if item.state == "anomalous"),
+        "blind": sum(1 for item in full_pulse if item.state == "blind"),
+        "empty": sum(1 for item in full_pulse if item.state == "empty"),
+        "static": sum(1 for item in full_pulse if item.state == "static"),
+        "tables_total": len(full_pulse),
+    }
+
+    projected_pulse: tuple[PulseEntry, ...] = full_pulse
+    if norm_status is not None:
+        projected_pulse = tuple(
+            item
+            for item in projected_pulse
+            if item.state == norm_status or item.coverage_status == norm_status
+        )
+    if compact or max_entries is not None:
+        projected_pulse = tuple(
+            sorted(
+                projected_pulse,
+                key=lambda item: (
+                    _PULSE_STATE_RANK.get(item.state, 9),
+                    _COVERAGE_STATUS_RANK.get(item.coverage_status, 9),
+                    _DEPTH_PRIORITY.get(item.depth, 9),
+                    item.graph,
+                    item.label,
+                ),
+            )
+        )
+    effective_cap = max_entries
+    if compact and effective_cap is None:
+        effective_cap = 0 if norm_status is None else DEFAULT_COMPACT_COVERAGE_ENTRIES
+    pulse_truncated = False
+    if effective_cap is not None and len(projected_pulse) > effective_cap:
+        projected_pulse = projected_pulse[:effective_cap]
+        pulse_truncated = True
+    elif norm_status is not None and len(projected_pulse) < len(full_pulse):
+        pulse_truncated = True
+
     return ObserveDigestResult(
         contract_version=OBSERVE_DIGEST_CONTRACT_VERSION,
         scope=scope_desc,
@@ -665,9 +747,13 @@ def observe_digest_use_case(
         cost=cost,
         anomalies=evaluation.findings,
         notable_shifts=evaluation.notable if include_notable else (),
-        pulse=evaluation.pulse,
+        pulse=projected_pulse,
         edge_shifts=evaluation.edge_shifts,
         noisy_series=evaluation.noisy,
+        suppressed_findings=evaluation.suppressed_findings,
+        pulse_counts=pulse_counts,
+        pulse_truncated=pulse_truncated,
+        compact=compact,
     )
 
 
@@ -678,10 +764,18 @@ def observe_coverage_use_case(
     systems: Sequence[str] = (),
     areas: Sequence[str] = (),
     zones: Sequence[str] = (),
+    compact: bool = False,
+    max_entries: int | None = None,
+    status_filter: str | None = None,
     runtime: TarelRuntime | None = None,
 ) -> ObserveCoverageResult:
     """Inspect coverage honesty across scope without touching any source database."""
     rt = resolve_runtime(runtime)
+    norm_status = _validate_projection_args(
+        max_entries=max_entries,
+        status_filter=status_filter,
+        valid_statuses=_COVERAGE_STATUS_FILTERS,
+    )
     scope_desc, scoped_graphs, _ = _resolve_scope(
         rt, graphs=graphs, workspace=workspace, systems=systems, areas=areas, zones=zones
     )
@@ -711,12 +805,37 @@ def observe_coverage_use_case(
                         reason="never_observed",
                     )
                 )
+
+    ledger = build_coverage_ledger(entries)
+    filtered = [e for e in entries if norm_status is None or e.status == norm_status]
+    if compact or max_entries is not None:
+        filtered.sort(
+            key=lambda e: (
+                _COVERAGE_STATUS_RANK.get(e.status, 9),
+                _DEPTH_PRIORITY.get(e.depth, 9),
+                e.graph,
+                e.label,
+            )
+        )
+    effective_cap = max_entries
+    if compact and effective_cap is None:
+        effective_cap = DEFAULT_COMPACT_COVERAGE_ENTRIES
+    truncated = False
+    if effective_cap is not None and len(filtered) > effective_cap:
+        filtered = filtered[:effective_cap]
+        truncated = True
+    elif norm_status is not None and len(filtered) < len(entries):
+        truncated = True
+
     return ObserveCoverageResult(
         contract_version=OBSERVE_COVERAGE_CONTRACT_VERSION,
         scope=scope_desc,
         observed_at=latest_obs_at,
-        coverage=build_coverage_ledger(entries),
-        entries=tuple(entries),
+        coverage=ledger,
+        entries=tuple(filtered),
+        total_entries=len(entries),
+        truncated=truncated,
+        compact=compact,
     )
 
 
@@ -728,7 +847,7 @@ def observe_ignore_use_case(
     metric: str | None = None,
     runtime: TarelRuntime | None = None,
 ) -> ObserveIgnoreResult:
-    """Record an explained event so future baselines stay clean."""
+    """Record an explained event so active alerts and future baselines stay clean."""
     rt = resolve_runtime(runtime)
     if not object_ids:
         raise ObserveError("invalid_ignore", "Pass at least one --object id.")
@@ -749,6 +868,113 @@ def observe_ignore_use_case(
         reason=reason.strip(),
         recorded=recorded,
     )
+
+
+def observe_list_ignores_use_case(
+    *,
+    object_id: str | None = None,
+    bucket_date: str | None = None,
+    runtime: TarelRuntime | None = None,
+) -> list[IgnoredWindow]:
+    """List recorded ignored windows, optionally filtered by object or bucket date."""
+    rt = resolve_runtime(runtime)
+    if bucket_date is not None:
+        _parse_as_of(bucket_date)
+    return _store(rt).list_ignores(object_id=object_id, bucket_date=bucket_date)
+
+
+def observe_unignore_use_case(
+    *,
+    object_id: str | None = None,
+    bucket_date: str | None = None,
+    metric: str | None = None,
+    ignore_id: int | None = None,
+    runtime: TarelRuntime | None = None,
+) -> dict[str, object]:
+    """Remove matching ignored-window rows so suppressed findings surface again."""
+    rt = resolve_runtime(runtime)
+    if bucket_date is not None:
+        _parse_as_of(bucket_date)
+    removed = _store(rt).remove_ignore(
+        object_id=object_id,
+        bucket_date=bucket_date,
+        metric=metric,
+        ignore_id=ignore_id,
+    )
+    return {
+        "bucket_date": bucket_date,
+        "ignore_id": ignore_id,
+        "metric": metric,
+        "object_id": object_id,
+        "removed": removed,
+        "status": "ok",
+    }
+
+
+def observe_get_policy_use_case(
+    *,
+    graph: str,
+    object_id: str,
+    include_draft_observe: bool = False,
+    runtime: TarelRuntime | None = None,
+) -> dict[str, object]:
+    """Read raw annotation policy and resolved observation plan for one graph object."""
+    rt = resolve_runtime(runtime)
+    _, scoped_graphs, _ = _resolve_scope(
+        rt, graphs=(graph,), workspace=None, systems=(), areas=(), zones=()
+    )
+    sg = scoped_graphs[0]
+    node = next((n for n in sg.objects if n.id == object_id), None)
+    if node is None:
+        raise ObserveError(
+            "object_not_found", f"Object {object_id!r} not found in graph {graph!r}."
+        )
+    raw_observe = (
+        dict(node.annotation.observe) if (node.annotation and node.annotation.observe) else {}
+    )
+    raw_conservation = (
+        [item for item in raw_observe.get("conservation", []) if isinstance(item, dict)]
+        if isinstance(raw_observe.get("conservation"), list)
+        else []
+    )
+    resolved_payload: dict[str, object] | None = None
+    if sg.source is not None:
+        conn_check = _safe_check_connector(sg.source.connector)
+        caps = frozenset(conn_check.capabilities) if conn_check else frozenset()
+        available = bool(conn_check and conn_check.available)
+        plan = resolve_object_plan(
+            graph=sg.name,
+            node=node,
+            fields=sg.fields_by_obj.get(node.id, ()),
+            source=sg.source,
+            connector_capabilities=caps,
+            connector_available=available,
+            include_draft_observe=include_draft_observe,
+        )
+        resolved_payload = {
+            "budget": plan.budget.to_dict(),
+            "cadence": plan.cadence,
+            "connector": sg.source.connector,
+            "coverage_reason": plan.coverage_reason,
+            "coverage_status": plan.coverage_status,
+            "depth": DEPTH_CODE.get(plan.effective_level, "off"),
+            "effective_level": plan.effective_level,
+            "min_cohort_size": plan.min_cohort_size,
+            "requested_level": plan.requested_level,
+            "source": sg.source.name,
+            "time_axis": plan.time_axis.field if plan.time_axis else None,
+            "time_encoding": plan.time_axis.encoding if plan.time_axis else None,
+        }
+    return {
+        "annotation_state": node.annotation.state if node.annotation else None,
+        "conservation": raw_conservation,
+        "graph": graph,
+        "label": node.label,
+        "object_id": object_id,
+        "observe": raw_observe,
+        "resolved": resolved_payload,
+        "status": "ok",
+    }
 
 
 def observe_set_policy_use_case(
@@ -940,6 +1166,89 @@ def observe_add_conservation_use_case(
         "conservation": spec_dict,
         "graph": graph,
         "object_id": downstream_object_id,
+        "status": "ok",
+    }
+
+
+def observe_remove_conservation_use_case(
+    *,
+    graph: str,
+    downstream_object_id: str,
+    upstream_object_id: str | None = None,
+    upstream_field: str | None = None,
+    downstream_field: str | None = None,
+    remove_all: bool = False,
+    runtime: TarelRuntime | None = None,
+) -> dict[str, object]:
+    """Remove matching Measure Conservation rule(s) from a downstream object annotation."""
+    if not remove_all and not any((upstream_object_id, upstream_field, downstream_field)):
+        raise ObserveError(
+            "invalid_conservation_filter",
+            "Provide upstream_object_id, upstream_field, downstream_field, or remove_all=True.",
+        )
+    rt = resolve_runtime(runtime)
+    gstore = rt.graph_store()
+    doc = gstore.load(graph)
+    nodes = list(doc.nodes)
+    target_idx = next((i for i, n in enumerate(nodes) if n.id == downstream_object_id), None)
+    if target_idx is None:
+        raise ObserveError(
+            "object_not_found",
+            f"Object {downstream_object_id!r} not found in graph {graph!r}.",
+        )
+    node = nodes[target_idx]
+    existing_raw = (
+        dict(node.annotation.observe) if (node.annotation and node.annotation.observe) else {}
+    )
+    raw_list = list(existing_raw.get("conservation") or [])
+    if remove_all:
+        removed_items = [item for item in raw_list if isinstance(item, dict)]
+        remaining: list[object] = []
+    else:
+        removed_items = []
+        remaining = []
+        for item in raw_list:
+            matched = (
+                isinstance(item, dict)
+                and (
+                    upstream_object_id is None
+                    or item.get("upstream_object_id") == upstream_object_id
+                )
+                and (upstream_field is None or item.get("upstream_field") == upstream_field)
+                and (downstream_field is None or item.get("downstream_field") == downstream_field)
+            )
+            if matched:
+                removed_items.append(item)
+            else:
+                remaining.append(item)
+    removed = len(raw_list) - len(remaining)
+    if removed > 0 and node.annotation is not None:
+        if remaining:
+            existing_raw["conservation"] = remaining
+        else:
+            existing_raw.pop("conservation", None)
+        new_ann = replace(node.annotation, observe=existing_raw or None)
+        nodes[target_idx] = replace(node, annotation=new_ann)
+        gstore.save(replace(doc, nodes=tuple(nodes)))
+        removed_specs = [
+            (
+                str(item["upstream_object_id"]) if item.get("upstream_object_id") else None,
+                str(item["upstream_field"]) if item.get("upstream_field") else None,
+                str(item["downstream_field"]) if item.get("downstream_field") else None,
+            )
+            for item in removed_items
+        ]
+        _store(rt).remove_conservation_outcomes(
+            graph_name=graph,
+            object_id=downstream_object_id,
+            removed_specs=removed_specs,
+            remove_all=remove_all,
+        )
+    return {
+        "graph": graph,
+        "object_id": downstream_object_id,
+        "remaining": remaining,
+        "removed": removed,
         "status": "ok",
     }
 

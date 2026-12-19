@@ -433,17 +433,32 @@ class ObserveDigestResult:
     pulse: tuple[PulseEntry, ...]
     edge_shifts: tuple[dict[str, object], ...]
     noisy_series: tuple[str, ...]
+    suppressed_findings: int = 0
+    pulse_counts: dict[str, int] | None = None
+    pulse_truncated: bool = False
+    compact: bool = False
 
     def to_dict(self) -> dict[str, object]:
-        pulse_counts = {
-            "active": sum(1 for item in self.pulse if item.state == "active"),
-            "anomalous": sum(1 for item in self.pulse if item.state == "anomalous"),
-            "blind": sum(1 for item in self.pulse if item.state == "blind"),
-            "empty": sum(1 for item in self.pulse if item.state == "empty"),
-            "static": sum(1 for item in self.pulse if item.state == "static"),
-            "tables_total": len(self.pulse),
+        counts = (
+            dict(self.pulse_counts)
+            if self.pulse_counts is not None
+            else {
+                "active": sum(1 for item in self.pulse if item.state == "active"),
+                "anomalous": sum(1 for item in self.pulse if item.state == "anomalous"),
+                "blind": sum(1 for item in self.pulse if item.state == "blind"),
+                "empty": sum(1 for item in self.pulse if item.state == "empty"),
+                "static": sum(1 for item in self.pulse if item.state == "static"),
+                "tables_total": len(self.pulse),
+            }
+        )
+        pulse_block: dict[str, object] = {
+            **counts,
+            "objects": [item.to_dict() for item in self.pulse],
         }
-        return {
+        if self.pulse_truncated or self.compact:
+            pulse_block["returned"] = len(self.pulse)
+            pulse_block["truncated"] = self.pulse_truncated
+        payload: dict[str, object] = {
             "anomalies": [item.to_dict() for item in self.anomalies],
             "as_of": self.as_of,
             "contract_version": self.contract_version,
@@ -453,13 +468,15 @@ class ObserveDigestResult:
             "noisy_series": list(self.noisy_series),
             "notable_shifts": [item.to_dict() for item in self.notable_shifts],
             "observed_at": self.observed_at,
-            "pulse": {
-                **pulse_counts,
-                "objects": [item.to_dict() for item in self.pulse],
-            },
+            "pulse": pulse_block,
             "scope": self.scope,
             "status": "ok",
+            "suppressed_findings": self.suppressed_findings,
         }
+        if self.compact or self.pulse_truncated:
+            payload["compact"] = self.compact
+            payload["truncated"] = self.pulse_truncated
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -471,15 +488,46 @@ class ObserveCoverageResult:
     observed_at: str | None
     coverage: CoverageLedger
     entries: tuple[CoverageEntry, ...]
+    total_entries: int | None = None
+    truncated: bool = False
+    compact: bool = False
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        total = self.total_entries if self.total_entries is not None else len(self.entries)
+        payload: dict[str, object] = {
             "contract_version": self.contract_version,
             "coverage": self.coverage.to_dict(),
             "entries": [item.to_dict() for item in self.entries],
             "observed_at": self.observed_at,
             "scope": self.scope,
             "status": "ok",
+            "total_entries": total,
+            "truncated": self.truncated,
+        }
+        if self.compact:
+            payload["compact"] = True
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
+class IgnoredWindow:
+    """One persisted ignored-window annotation in sketches.sqlite."""
+
+    id: int
+    object_id: str
+    metric: str | None
+    bucket_date: str
+    reason: str
+    created_at: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "bucket_date": self.bucket_date,
+            "created_at": self.created_at,
+            "id": self.id,
+            "metric": self.metric,
+            "object_id": self.object_id,
+            "reason": self.reason,
         }
 
 

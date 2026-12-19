@@ -61,7 +61,7 @@ You may also supply the state root via `TAREL_STATE_ROOT=/path/to/.tarel`.
 | `tarel_lineage_trace` | `meta`, `meta-write` | One `reference` with `direction` `up` \| `down` \| `both`, a batch of `references`, or `mode="tables"`. Sources (`lineages`, `graphs`, `sources`, `workspace`) resolve automatically when omitted. |
 | `tarel_focus` | `meta`, `meta-write` | `action="list"` or `action="show"` for curated focus scopes. |
 | `tarel_metrics` | `meta`, `meta-write` | Scoped metrics of a `workspace`: `action="list"`, `"show"` (`term`), `"check"` or `"candidates"`; `system` and `zone` narrow the scope. Read-only. |
-| `tarel_observe` | `meta`, `meta-write` | Aggregate-only observation state: `action="digest"` (findings, coverage ledger, cost) or `action="coverage"` (per-graph/object observed, degraded, and blind breakdown). Read-only; never queries live sources. |
+| `tarel_observe` | `meta`, `meta-write` | Aggregate-only observation state: `action="digest"` (findings, coverage ledger, cost) or `action="coverage"` (per-graph/object observed, degraded, and blind breakdown). Defaults to `compact=True` (bounded, token-safe; pass `max_entries`, `status_filter`, or `compact=False`). Read-only; never queries live sources. |
 | `tarel_annotate_draft` | `meta-write` only | Applies draft proposals with provenance; rejects overwriting `validated` or human-reviewed annotations. |
 
 Every tool enforces hard caps and returns explicit `truncated` fields. Failures return structured JSON (`status: "error"`, `code`, `message`, `hint`, `retryable`, and `details` such as `candidates` or a corrected `suggestion`) without raw tracebacks.

@@ -15,6 +15,7 @@ from tarel.observe.contracts import (
     CoverageEntry,
     CoverageLedger,
     Finding,
+    IgnoredWindow,
     ObserveError,
     PulseEntry,
     RunCostSummary,
@@ -553,6 +554,78 @@ class ObservationStore:
             )
         return len(object_ids)
 
+    def list_ignores(
+        self,
+        *,
+        object_id: str | None = None,
+        bucket_date: str | None = None,
+    ) -> list[IgnoredWindow]:
+        """List recorded ignored windows, optionally filtered by object or bucket date."""
+        conn = self._connect_ro()
+        if conn is None:
+            return []
+        clauses: list[str] = []
+        params: list[object] = []
+        if object_id is not None:
+            clauses.append("object_id = ?")
+            params.append(object_id)
+        if bucket_date is not None:
+            clauses.append("bucket_date = ?")
+            params.append(bucket_date)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with closing(conn):
+            rows = conn.execute(
+                f"SELECT id, object_id, metric, bucket_date, reason, created_at "
+                f"FROM ignored_windows{where} ORDER BY id DESC",
+                tuple(params),
+            ).fetchall()
+        return [
+            IgnoredWindow(
+                id=int(r[0]),
+                object_id=str(r[1]),
+                metric=str(r[2]) if r[2] is not None else None,
+                bucket_date=str(r[3]),
+                reason=str(r[4]),
+                created_at=str(r[5]),
+            )
+            for r in rows
+        ]
+
+    def remove_ignore(
+        self,
+        *,
+        object_id: str | None = None,
+        bucket_date: str | None = None,
+        metric: str | None = None,
+        ignore_id: int | None = None,
+    ) -> int:
+        """Delete matching ignored-window rows and return how many were removed."""
+        if ignore_id is None and object_id is None:
+            raise ObserveError(
+                "invalid_unignore",
+                "Specify either ignore_id or object_id when removing an ignore window.",
+            )
+        if not self.db_path.is_file():
+            return 0
+        clauses: list[str] = []
+        params: list[object] = []
+        if ignore_id is not None:
+            clauses.append("id = ?")
+            params.append(ignore_id)
+        if object_id is not None:
+            clauses.append("object_id = ?")
+            params.append(object_id)
+        if bucket_date is not None:
+            clauses.append("bucket_date = ?")
+            params.append(bucket_date)
+        if metric is not None:
+            clauses.append("metric = ?")
+            params.append(metric)
+        where = " AND ".join(clauses)
+        with closing(self._connect()) as conn, conn:
+            cur = conn.execute(f"DELETE FROM ignored_windows WHERE {where}", tuple(params))
+            return int(cur.rowcount or 0)
+
     def record_conservation_outcomes(
         self,
         outcomes: Sequence[tuple[str, str, str, str, str, float, bool, dict[str, object]]],
@@ -589,6 +662,59 @@ class ObservationStore:
                     for g, oid, up, fld, bdate, ratio, breached, details in outcomes
                 ],
             )
+
+    def remove_conservation_outcomes(
+        self,
+        *,
+        graph_name: str,
+        object_id: str,
+        removed_specs: Sequence[tuple[str | None, str | None, str | None]] = (),
+        remove_all: bool = False,
+    ) -> int:
+        """Delete retired conservation_results rows matching removed rule identities."""
+        if not self.db_path.is_file():
+            return 0
+        with closing(self._connect()) as conn, conn:
+            if remove_all:
+                cur = conn.execute(
+                    "DELETE FROM conservation_results WHERE graph_name = ? AND object_id = ?",
+                    (graph_name, object_id),
+                )
+                return int(cur.rowcount or 0)
+            deleted = 0
+            for upstream_id, upstream_field, field_name in removed_specs:
+                clauses = ["graph_name = ?", "object_id = ?"]
+                params: list[object] = [graph_name, object_id]
+                if upstream_id is not None:
+                    clauses.append("upstream_object_id = ?")
+                    params.append(upstream_id)
+                if field_name is not None:
+                    clauses.append("field_name = ?")
+                    params.append(field_name)
+                rows = conn.execute(
+                    f"SELECT upstream_object_id, field_name, details_json "
+                    f"FROM conservation_results WHERE {' AND '.join(clauses)}",
+                    tuple(params),
+                ).fetchall()
+                for row_up, row_field, raw_details in rows:
+                    if upstream_field is not None:
+                        try:
+                            details = json.loads(raw_details)
+                        except json.JSONDecodeError:
+                            details = {}
+                        stored_up_field = (
+                            details.get("upstream_field") if isinstance(details, dict) else None
+                        )
+                        if stored_up_field is not None and stored_up_field != upstream_field:
+                            continue
+                    cur = conn.execute(
+                        "DELETE FROM conservation_results "
+                        "WHERE graph_name = ? AND object_id = ? "
+                        "AND upstream_object_id = ? AND field_name = ?",
+                        (graph_name, object_id, row_up, row_field),
+                    )
+                    deleted += int(cur.rowcount or 0)
+            return deleted
 
     def load_conservation_breaches(
         self,

@@ -306,6 +306,9 @@ def create_mcp_server(
         zones: list[str] | None = None,
         as_of: str | None = None,
         include_notable: bool = False,
+        compact: bool = True,
+        max_entries: int | None = None,
+        status_filter: str | None = None,
     ) -> str:
         """Read-only observation digest (action='digest') or coverage ledger (action='coverage')."""
         return _dump(
@@ -319,6 +322,9 @@ def create_mcp_server(
                 zones=zones,
                 as_of=as_of,
                 include_notable=include_notable,
+                compact=compact,
+                max_entries=max_entries,
+                status_filter=status_filter,
             )
         )
 

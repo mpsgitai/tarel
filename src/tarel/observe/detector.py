@@ -242,6 +242,34 @@ class EvaluationOutput:
     pulse: tuple[PulseEntry, ...]
     edge_shifts: tuple[dict[str, object], ...]
     noisy: tuple[str, ...]
+    suppressed_findings: int = 0
+
+
+def _signal_is_ignored(
+    sig: Signal,
+    bucket: str,
+    ignored: set[tuple[str, str | None, str]],
+    *,
+    metric_name: str | None = None,
+) -> bool:
+    """Return True when an ignored window covers this signal on the active bucket."""
+    if not ignored:
+        return False
+    buckets = {bucket}
+    if sig.details:
+        detail_bucket = sig.details.get("bucket_date")
+        if isinstance(detail_bucket, str) and len(detail_bucket) == 10:
+            buckets.add(detail_bucket)
+    candidate_metrics: set[str | None] = {None, sig.category, sig.rule}
+    if sig.category == "conservation":
+        candidate_metrics.add("mass_ratio")
+    if metric_name:
+        candidate_metrics.add(metric_name)
+    if sig.field:
+        candidate_metrics.add(sig.field)
+    return any(
+        (sig.object_id, m, b) in ignored for b in buckets for m in candidate_metrics
+    )
 
 
 def evaluate_observations(
@@ -259,20 +287,46 @@ def evaluate_observations(
 ) -> EvaluationOutput:
     """Evaluate all 4 axes and fold signals into per-object findings & pulse entries."""
     by_obj = {entry.object_id: entry for entry in coverage_entries}
+    as_of_bucket = day.isoformat()
     month_objs = month_grained_objects(series, coverage_entries)
 
     def grain(obj: str) -> str | None:
         """The encoding that decides bucket semantics: month only for month-start series."""
         encoding = by_obj[obj].time_encoding
         return encoding if obj in month_objs or encoding not in MONTH_ENCODINGS else None
-    alerts: list[Signal] = list(extra_signals)
+
+    alerts: list[Signal] = []
     notable: list[Signal] = []
     noisy: set[str] = set()
+    suppressed_count = 0
+
+    for sig in extra_signals:
+        if _signal_is_ignored(sig, as_of_bucket, ignored):
+            suppressed_count += 1
+            continue
+        alerts.append(sig)
 
     def skip_for(obj: str, metric: str) -> set[str]:
         return {b for o, m, b in ignored if o == obj and m in (None, metric)}
 
-    def add(sig: Signal, is_alert: bool) -> None:
+    def add(
+        sig: Signal,
+        is_alert: bool,
+        *,
+        metric_name: str | None = None,
+        eval_bucket: str | None = None,
+    ) -> None:
+        nonlocal suppressed_count
+        if is_alert and (
+            _signal_is_ignored(sig, as_of_bucket, ignored, metric_name=metric_name)
+            or (
+                eval_bucket is not None
+                and eval_bucket != as_of_bucket
+                and _signal_is_ignored(sig, eval_bucket, ignored, metric_name=metric_name)
+            )
+        ):
+            suppressed_count += 1
+            return
         if is_alert:
             alerts.append(sig)
         elif sig.score > SCORE_NOTABLE or sig.rule == "tvd_shift":
@@ -303,6 +357,7 @@ def evaluate_observations(
                     value=0.0,
                 ),
                 True,
+                metric_name="rows",
             )
         cadence = cadences.get(obj)
         fresh = _effective_freshness_h(series, obj, day, grain(obj))
@@ -323,6 +378,7 @@ def evaluate_observations(
                         expected_range=(0.0, limit),
                     ),
                     True,
+                    metric_name="freshness_h",
                 )
         # Spreadsheet / file-native quality metrics
         hdr = series.latest_scalars.get((obj, None, "header_drift"))
@@ -371,7 +427,7 @@ def evaluate_observations(
         name = f"{label}.{field_name}" if field_name else label
         if metric == "rows" and field_name is None and (monthly or bucket in points):
             for retro in _retroactive_changes(series, key, day, latest_runs, name, encoding):
-                add(retro, True)
+                add(retro, True, metric_name="rows", eval_bucket=bucket)
         if bucket not in points:
             continue
         if metric == "lineage_ratio" and (upstream, obj) not in preserving_edges:
@@ -420,6 +476,8 @@ def evaluate_observations(
                     expected_range=base.band(),
                 ),
                 is_alarm,
+                metric_name=metric,
+                eval_bucket=bucket,
             )
 
     # 3. Categorical distribution shift (TVD)
@@ -465,6 +523,8 @@ def evaluate_observations(
                 distribution_comparison={"baseline": reference, "current": current},
             ),
             distance >= TVD_ALERT,
+            metric_name="category_dist",
+            eval_bucket=bucket,
         )
 
     # 4. Fold per-object findings + upstream lineage folding + edge shifts
@@ -555,6 +615,7 @@ def evaluate_observations(
         pulse=tuple(pulse_entries),
         edge_shifts=tuple(edge_shifts),
         noisy=tuple(sorted(noisy)),
+        suppressed_findings=suppressed_count,
     )
 
 

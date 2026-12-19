@@ -1029,6 +1029,9 @@ class TarelMcpDispatcher:
         zones: Sequence[str] | None = None,
         as_of: str | None = None,
         include_notable: bool = False,
+        compact: bool = True,
+        max_entries: int | None = None,
+        status_filter: str | None = None,
     ) -> dict[str, Any]:
         from tarel.mcp.observe_tool import observe_payload
 
@@ -1038,9 +1041,12 @@ class TarelMcpDispatcher:
                 "action": action,
                 "areas": list(areas) if areas is not None else None,
                 "as_of": as_of,
+                "compact": compact,
                 "graph": graph,
                 "graphs": list(graphs) if graphs is not None else None,
                 "include_notable": include_notable,
+                "max_entries": max_entries,
+                "status_filter": status_filter,
                 "systems": list(systems) if systems is not None else None,
                 "workspace": workspace,
                 "zones": list(zones) if zones is not None else None,

@@ -72,11 +72,40 @@ class ObserveMcpAndUiTests(unittest.TestCase):
             dispatcher = TarelMcpDispatcher(McpServerConfig(state_root=state_root))
             self.assertIn("tarel_observe", dispatcher.available_tools())
 
-            # Compare MCP `tarel_observe(action='digest')` vs CLI digest JSON
-            mcp_digest = dispatcher.observe(action="digest", graph="retail", as_of="2026-12-10")
+            # Default MCP `tarel_observe(action='digest')` is compact and matches CLI --compact
+            mcp_digest_compact = dispatcher.observe(
+                action="digest", graph="retail", as_of="2026-12-10"
+            )
             buf = io.StringIO()
             with redirect_stdout(buf):
                 rc = cli_main(
+                    [
+                        "observe",
+                        "digest",
+                        "--state-root",
+                        str(state_root),
+                        "--graph",
+                        "retail",
+                        "--as-of",
+                        "2026-12-10",
+                        "--compact",
+                        "--format",
+                        "json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            cli_digest_compact = json.loads(buf.getvalue())
+            self.assertEqual(mcp_digest_compact, cli_digest_compact)
+            self.assertTrue(mcp_digest_compact["compact"])
+            self.assertEqual(mcp_digest_compact["pulse"]["objects"], [])
+
+            # Full MCP `tarel_observe(action='digest', compact=False)` matches full CLI JSON
+            mcp_digest_full = dispatcher.observe(
+                action="digest", graph="retail", as_of="2026-12-10", compact=False
+            )
+            buf_full = io.StringIO()
+            with redirect_stdout(buf_full):
+                rc_full = cli_main(
                     [
                         "observe",
                         "digest",
@@ -90,11 +119,10 @@ class ObserveMcpAndUiTests(unittest.TestCase):
                         "json",
                     ]
                 )
-            self.assertEqual(rc, 0)
-            cli_digest = json.loads(buf.getvalue())
-            self.assertEqual(mcp_digest, cli_digest)
+            self.assertEqual(rc_full, 0)
+            self.assertEqual(mcp_digest_full, json.loads(buf_full.getvalue()))
 
-            # Compare MCP `tarel_observe(action='coverage')` vs CLI coverage JSON
+            # Compare MCP `tarel_observe(action='coverage')` (compact default) vs CLI coverage JSON
             mcp_cov = dispatcher.observe(action="coverage", graph="retail")
             buf2 = io.StringIO()
             with redirect_stdout(buf2):
@@ -106,6 +134,7 @@ class ObserveMcpAndUiTests(unittest.TestCase):
                         str(state_root),
                         "--graph",
                         "retail",
+                        "--compact",
                         "--format",
                         "json",
                     ]
