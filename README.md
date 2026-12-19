@@ -1,158 +1,284 @@
 # TAREL
 
-**Help your agents understand your data estate.**
-
-```bash
-pip install tarel
-# or
-uv tool install tarel
-```
+**One graph. From a single database to your entire data estate.**
 
 [![PyPI](https://img.shields.io/pypi/v/tarel)](https://pypi.org/project/tarel/)
 [![Python](https://img.shields.io/pypi/pyversions/tarel)](https://pypi.org/project/tarel/)
 [![CI](https://github.com/mpsgitai/tarel/actions/workflows/ci.yml/badge.svg)](https://github.com/mpsgitai/tarel/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A coding agent can read a stored procedure. Understanding an entire warehouse takes a map.
+TAREL is an open-source, local-first analytics context compiler
+and knowledge graph for data engineers, data governance teams
+and AI coding agents.
 
-The **TAREL Graph** is a simple data structure designed for navigating huge information systems.
-It connects technical objects, business meaning, and data dependencies into reusable knowledge
-for engineers and agents.
+Discover databases, trace SQL lineage, understand business
+semantics and navigate dependencies across complex information
+systems.
 
-Create, annotate, and refresh graphs through the CLI or Python SDK.
+[Documentation](docs/README.md) ·
+[Getting Started](docs/retail-demo.md) ·
+[For AI Agents](#built-for-coding-agents)
 
-Runs locally. No mandatory third-party runtime dependencies.
+## Try it locally
+
+```bash
+pip install tarel
+tarel demo create retail-dwh
+tarel source configure retail-local --connector sqlite \
+  --config-ref state:demos/retail-dwh.toml --namespace main
+tarel source build retail-local retail-demo
+tarel graph objects retail-demo --limit 10
+```
+
+Build a graph from a synthetic retail data warehouse and list
+its objects. The [Retail DWH walkthrough](docs/retail-demo.md)
+continues with relationships, semantic annotations, search,
+context packets and schema drift.
+
+No credentials. No cloud services. No LLM required.
+
+## The TAREL Graph
+
+**A compact, composable file format for knowledge about
+data systems.**
+
+Each source can have its own independent graph. Combine
+these subgraphs into larger workspaces, from a single
+database to a distributed enterprise data landscape.
+
+```text
+TAREL Workspace
+│
+├── ERP Graph
+├── CRM Graph
+├── Data Warehouse Graph
+└── Business Intelligence Graph
+```
+
+Together, they provide a reusable, navigable map of
+your information systems.
+
+| Knowledge | Question |
+|---|---|
+| Structure | What exists? |
+| Semantics | What does it mean? |
+| Relationships | How is it connected? |
+| Lineage | Where does it come from? |
+| Evolution | What has changed? |
+| Anomalies | What looks unusual? |
+| Evidence | How do we know? |
+
+Store locally. Combine graphs. Refresh incrementally.
+Retrieve only what you need.
+
+No dedicated graph database or central server required.
+
+## Keep your graph up to date
+
+Run TAREL on demand or schedule it overnight alongside
+your existing ETL pipelines.
+
+- Discover new tables and columns.
+- Detect schema changes.
+- Refresh metadata incrementally.
+- Annotate newly discovered objects.
+- Monitor statistical deviations with `tarel observe`.
+
+Preserve existing knowledge and review what changed
+since the last run.
+
+**Your data systems evolve. Your graph evolves with them.**
+
+## Explore your data landscape
+
+![TAREL Space and Lineage](docs/assets/space-to-lineage.gif)
+
+### Data Engineering
+
+- Explore undocumented databases and data warehouses.
+- Trace SQL and table-level lineage.
+- Understand ETL pipelines and stored procedure dependencies.
+- Discover relationships across source systems.
+- Perform impact analysis before changing a schema.
+- Investigate unexpected changes in data quality.
+
+### Data Governance
+
+- Build a lightweight, searchable data catalog.
+- Connect business terminology to physical data.
+- Review semantic annotations and supporting evidence.
+- Document competing metric definitions across systems.
+- Trace business measures back to their original sources.
+- Integrate knowledge from existing semantic layers.
+
+### AI Agents
+
+- Give coding agents persistent database context.
+- Search metadata by technical name or business meaning.
+- Retrieve relevant subgraphs within explicit token budgets.
+- Identify what changed since the last refresh.
+- Generate and review semantic annotations.
+- Extend discovery through custom connectors.
+
+## Follow a metric back to its source
+
+*Where does the revenue figure in this report come from?*
+
+![End-to-end semantic lineage](https://raw.githubusercontent.com/mpsgitai/tarel/master/docs/assets/report-lineage.png)
+
+Follow a measure through semantic models, SQL transformations,
+ETL processes and stored procedures to its physical source
+tables.
+
+Inspect the evidence behind each connection and identify
+gaps in existing knowledge.
+
+Workflow dependencies and actual data flow remain distinct.
 
 ## Let agents build knowledge you can review
 
-TAREL helps your harness explore schemas, objects, and tables, progressively gathering metadata
-and annotations into a persistent **TAREL Graph**.
+TAREL helps agents progressively enrich technical metadata
+with descriptions, synonyms, business definitions and
+relationship proposals.
 
-**Self-annotation** turns available evidence into usable descriptions, synonyms, tags, and
-relationship proposals. Drafts can immediately help an agent; optional review and governance stay
-available when a project needs them. Rerunning the default batch fills missing table or field
-annotations without replacing existing work.
+![Semantic annotations](https://raw.githubusercontent.com/mpsgitai/tarel/master/docs/assets/tarel-field-annotation-inspector.png)
 
-TAREL treats semantics as metadata over the source—not as a second calculation engine. SQL views,
-warehouse transformations, measures, calendars, and currency logic remain authoritative where they
-already live. TAREL describes and connects those assets; it does not duplicate their expressions,
-cache query results, or require a governed semantic model before an agent can start.
+Annotations can be generated automatically, reviewed by
+humans and reused across projects, sessions and models.
 
-Graph refresh is incremental: TAREL fingerprints connector-observed schema metadata, performs no
-write for an unchanged observation, and can optionally annotate only newly added objects or fields.
-It does not scan data rows or rerun annotation across the existing graph.
+Start with an undocumented database. Build institutional
+knowledge over time.
 
-![TAREL field annotation inspector with semantic descriptions, evidence, and review state](https://raw.githubusercontent.com/mpsgitai/tarel/master/docs/assets/tarel-field-annotation-inspector.png)
+## Investigate what changed overnight
 
-*Descriptions stay prominent; evidence, provenance, and optional review unfold only when needed.*
+*Why did net revenue decline in Germany yesterday?*
 
-## Explore through Space and Lineage
+`tarel observe` adds aggregate-only historical observations
+to your existing graphs: coverage, freshness, distribution
+drift and measure conservation, without storing raw rows.
 
-**Space** shows what exists and what it means: tables, fields, relationships, and annotations.
+Combine these signals with metadata, relationships
+and lineage to investigate unexpected changes and identify
+potentially affected downstream reports.
 
-**Lineage** traces reports and measures through transformations to their sources, with evidence
-behind each connection.
+Observed deviations provide starting points for investigation.
+Root causes require supporting evidence.
 
-SQL definitions can be analyzed by a configured provider or, after installing the optional
-`tarel-lineage-sqlglot` Hub plugin, locally with SQLGlot first and provider fallback only for unresolved
-definitions. The base installation does not include or import SQLGlot. See
-[static lineage analysis](docs/static-lineage.md).
+## Built for coding agents
 
-Import declared dbt manifest dependencies without a provider or SQL parsing using
-`tarel lineage import-dbt NAME --manifest target/manifest.json`. The matching SDK method
-uses the same build/refresh path. See [dbt lineage import](docs/dbt-lineage.md) for supported
-resources, ephemeral models, evidence states, and explicit catalog mappings.
+Use TAREL with Claude Code, Codex, Cursor or your own
+agent harness through the CLI and Python SDK.
 
-![TAREL switching from schema structure to data and process lineage](docs/assets/space-to-lineage.gif)
+```bash
+tarel search retail-demo "revenue"
+```
 
-*The same information system, organized by schema or traced through data flow.
-Real GUI, synthetic demo, original animation speed.*
+```bash
+tarel graph objects retail-demo --limit 10
+```
 
-[View the static Space screenshot](https://raw.githubusercontent.com/mpsgitai/tarel/master/docs/assets/semantic-space.png)
+Built-in lexical search, optional local embeddings and
+graph traversal help agents retrieve focused context
+from large information systems.
 
-## Follow a report back to its sources
+![Agent context retrieval](https://raw.githubusercontent.com/mpsgitai/tarel/master/docs/assets/gui-context-preview.png)
 
-Start with what the business knows: a report, visual, or measure. Trace its dependencies through
-semantic models, ETL steps, and stored procedures to source tables and fields.
+Ask questions like:
 
-Each connection retains its evidence and review state. Workflow order and actual data flow remain
-distinct, so a scheduled dependency never silently becomes table lineage.
+- Which tables contain customer information?
+- How is net revenue defined across different systems?
+- Which reports depend on this stored procedure?
+- What changed overnight?
+- Which upstream dependencies could explain this anomaly?
 
-![TAREL lineage trace from a Power BI report measure to DWH source tables](https://raw.githubusercontent.com/mpsgitai/tarel/master/docs/assets/report-lineage.png)
+Agents can progressively discover, annotate and reuse
+knowledge across sessions, projects and models.
 
-*A Power BI measure traced through a semantic column, physical mart, dbt models, and an extract to
-five DWH origin tables. Draft state and changes in lineage granularity remain visible.*
+TAREL provides the context. Your agent performs the analysis.
 
-## Retrieve what matters
+## From local to multi-cloud
 
-Search the graph by technical name or business meaning using built-in BM25 or optional local
-embeddings. Expand along relevant relationships within explicit context budgets.
+Start with a single SQLite database or SQL Server warehouse.
 
-Local vector indexes reuse unchanged embeddings when graph metadata changes. Inspect and update a
-bounded group of workspace graphs through the CLI, SDK, or browser. The optional `tarel[vector]`
-extra runs vector ranking inside the existing SQLite index; see
-[local retrieval and index maintenance](docs/contracts.md#local-retrieval).
+Extend discovery to additional databases, cloud platforms,
+semantic layers and orchestration systems through connectors
+and importers.
 
-Select embedding and reranker models independently through `tarel retrieval`, `sdk.retrieval`,
-or the browser's **Search models** panel. Local CPU retrieval remains the default, with reranking
-off. Optional HTTP profiles support cloud embeddings and relevance reranking, including OpenRouter
-embeddings and Jev Decisions. Each selected embedding model keeps a separate local SQLite index;
-see [retrieval model selection](docs/contracts.md#retrieval-model-selection).
+Independent installations can publish approved metadata
+to a central workspace, enabling distributed knowledge
+management across on-premises, hybrid and multi-cloud
+environments.
 
-In the CLI, SDK, and browser you can set a hard working scope, filter physical candidates before
-ranking, inspect why each result matched, turn exact results into a stable context packet, and load
-bounded metadata deltas later without replacing the cacheable base.
+Source graphs remain independently maintainable.
 
-Every packet also has a compact brief for agent conversations: current area, loaded size, semantic
-coverage, evidence-backed gaps, and stable continuity IDs. Comparing packets explains what was
-added, kept, removed, or resolved instead of forcing a person or agent to interpret raw JSON.
+Metadata synchronization is experimental and transfers
+approved metadata without copying underlying business data.
 
-Pin scoped metrics to record which existing measure a business word means in a zone, system, or
-workspace, how the source aggregates it, and which caveats apply. Competing definitions stay side by
-side: search and context show them as anchors with aggregation guardrails instead of picking one.
-TAREL describes the measure and never calculates it; see
-[scoped metrics](docs/contracts.md#scoped-metrics).
+## Extend TAREL
 
-Your agent receives a focused slice with source identity, SQL dialect, evidence, and visible gaps.
-The same graph supports many questions without sending the entire estate into every conversation.
+Every information system has its own conventions,
+legacy applications and internal frameworks.
 
-## Extend TAREL to fit your systems
+Agents and developers can implement additional connectors
+and importers against TAREL's existing contracts.
 
-Every data selection, documentation source, and ETL orchestration can contribute knowledge to
-the graph.
+Review, test and activate extensions as needed.
 
-**Self-modification through reviewed extensions:** When an interface is missing, a coding agent can
-implement a connector or importer against TAREL's contracts. You review, test, and activate it.
+The graph grows with your information infrastructure.
 
-This lets the graph grow into your actual environment—including custom scripts, legacy systems,
-and internal frameworks.
+## Design philosophy
 
-## Get started and go deeper
+**TAREL stores knowledge about an information system.
+It does not reimplement that system.**
 
-Try the synthetic [Retail DWH walkthrough](docs/retail-demo.md) without credentials.
+Existing SQL transformations, business rules, calculations
+and semantic models remain authoritative.
 
+TAREL describes and connects them into a reusable
+representation that humans and agents can navigate.
+
+- Local-first
+- File-based and composable
+- Incrementally maintainable
+- Evidence-backed
+- Model-independent
+- Extensible through open contracts
+- No mandatory third-party runtime dependencies in the core
+
+## Ecosystem
+
+| Project | Purpose |
+|---|---|
+| [TAREL](https://github.com/mpsgitai/tarel) | Graph, metadata discovery, semantics, lineage and retrieval |
+| [TAREL Hub](https://github.com/mpsgitai/tarel-hub) | Connectors, importers and extensions |
+
+Individual components have different maturity levels
+and can be adopted independently where supported.
+
+## Documentation
+
+- [Getting started](docs/retail-demo.md)
 - [CLI reference](docs/cli-reference.md)
-- [Architecture, contracts, and self-modification](docs/architecture.md)
-- [Demo warehouse](docs/retail-demo.md)
-- [Three-day enterprise workshop](docs/workshop.md)
-- [Offline bundles](docs/offline-bundles.md) for computers without internet access
 - [Python SDK](docs/cli-reference.md#python-sdk)
-- [Documentation index](docs/README.md)
+- [Architecture](docs/architecture.md)
+- [Graph contracts](docs/contracts.md)
+- [SQL lineage](docs/static-lineage.md)
+- [dbt integration](docs/dbt-lineage.md)
+- [Metadata synchronization](docs/sync.md)
+- [Offline installation](docs/offline-bundles.md)
+- [Enterprise workshop](docs/workshop.md)
+- [Upgrade notes](docs/upgrading.md)
+- [All documentation](docs/README.md)
 
-Moving scripts from 0.0.3 to 0.0.4: JSON output is unchanged, but some flags and defaults are not.
+## Contributing
 
-- `search`, `context build`, `context prefix` and `grounding` take the workspace by name:
-  `tarel search enterprise "revenue" --workspace` becomes
-  `tarel search "revenue" --workspace enterprise`.
-- `graph header`, `graph objects`, `graph slice` and `graph rebuild-index` print text by default;
-  pass `--format json` for the previous output.
-- `semantic import`, `list`, `show` and `edit` select their output with `--format` instead of
-  `--output`; the input format of `semantic import` moved from `--format` to `--source-format`.
+Contributions, connector implementations, bug reports
+and real-world use cases are welcome.
 
-Existing retrieval indexes keep working; see their
-[embedding input state](docs/contracts.md#embedding-input).
+See [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
 
-TAREL is pre-alpha. SQLite and SQL Server connectors are included. TAREL does not execute
-analytical answer queries; your harness does.
+## License
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)
+TAREL is free and open source under the MIT License.
+
+**Pre-alpha** · [Security](SECURITY.md) · [License](LICENSE)
