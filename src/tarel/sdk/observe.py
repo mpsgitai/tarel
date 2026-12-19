@@ -8,11 +8,16 @@ from tarel.observe.application import (
     observe_add_conservation_use_case,
     observe_coverage_use_case,
     observe_digest_use_case,
+    observe_get_policy_use_case,
     observe_ignore_use_case,
+    observe_list_ignores_use_case,
+    observe_remove_conservation_use_case,
     observe_run_use_case,
     observe_set_policy_use_case,
+    observe_unignore_use_case,
 )
 from tarel.observe.contracts import (
+    IgnoredWindow,
     ObserveCoverageResult,
     ObserveDigestResult,
     ObserveIgnoreResult,
@@ -62,6 +67,9 @@ class ObserveAPI(RuntimeAPI):
         zones: Sequence[str] = (),
         as_of: str | None = None,
         include_notable: bool = False,
+        compact: bool = False,
+        max_entries: int | None = None,
+        status_filter: str | None = None,
     ) -> ObserveDigestResult:
         return observe_digest_use_case(
             graphs=graphs,
@@ -71,6 +79,9 @@ class ObserveAPI(RuntimeAPI):
             zones=zones,
             as_of=as_of,
             include_notable=include_notable,
+            compact=compact,
+            max_entries=max_entries,
+            status_filter=status_filter,
             runtime=self._runtime,
         )
 
@@ -82,6 +93,9 @@ class ObserveAPI(RuntimeAPI):
         systems: Sequence[str] = (),
         areas: Sequence[str] = (),
         zones: Sequence[str] = (),
+        compact: bool = False,
+        max_entries: int | None = None,
+        status_filter: str | None = None,
     ) -> ObserveCoverageResult:
         return observe_coverage_use_case(
             graphs=graphs,
@@ -89,6 +103,9 @@ class ObserveAPI(RuntimeAPI):
             systems=systems,
             areas=areas,
             zones=zones,
+            compact=compact,
+            max_entries=max_entries,
+            status_filter=status_filter,
             runtime=self._runtime,
         )
 
@@ -105,6 +122,48 @@ class ObserveAPI(RuntimeAPI):
             bucket_date=bucket_date,
             reason=reason,
             metric=metric,
+            runtime=self._runtime,
+        )
+
+    def list_ignores(
+        self,
+        *,
+        object_id: str | None = None,
+        bucket_date: str | None = None,
+    ) -> list[IgnoredWindow]:
+        return observe_list_ignores_use_case(
+            object_id=object_id,
+            bucket_date=bucket_date,
+            runtime=self._runtime,
+        )
+
+    def unignore(
+        self,
+        *,
+        object_id: str | None = None,
+        bucket_date: str | None = None,
+        metric: str | None = None,
+        ignore_id: int | None = None,
+    ) -> dict[str, object]:
+        return observe_unignore_use_case(
+            object_id=object_id,
+            bucket_date=bucket_date,
+            metric=metric,
+            ignore_id=ignore_id,
+            runtime=self._runtime,
+        )
+
+    def get_policy(
+        self,
+        graph: str,
+        object_id: str,
+        *,
+        include_draft_observe: bool = False,
+    ) -> dict[str, object]:
+        return observe_get_policy_use_case(
+            graph=graph,
+            object_id=object_id,
+            include_draft_observe=include_draft_observe,
             runtime=self._runtime,
         )
 
@@ -155,5 +214,25 @@ class ObserveAPI(RuntimeAPI):
             mode=mode,
             tolerance=tolerance,
             validate=validate,
+            runtime=self._runtime,
+        )
+
+    def remove_conservation(
+        self,
+        graph: str,
+        downstream_object_id: str,
+        *,
+        upstream_object_id: str | None = None,
+        upstream_field: str | None = None,
+        downstream_field: str | None = None,
+        remove_all: bool = False,
+    ) -> dict[str, object]:
+        return observe_remove_conservation_use_case(
+            graph=graph,
+            downstream_object_id=downstream_object_id,
+            upstream_object_id=upstream_object_id,
+            upstream_field=upstream_field,
+            downstream_field=downstream_field,
+            remove_all=remove_all,
             runtime=self._runtime,
         )

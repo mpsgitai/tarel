@@ -3591,7 +3591,7 @@ Read-only `tarel_observe` MCP tool adapter (digest & coverage over stored observ
 
 - **Input:** parameters `args: dict[str, Any]`, `client: Tarel`, `default_workspace: str | None`
 - **Processing:**
-    - `observe_payload`: Dispatch read-only `tarel_observe` (never executes live source scans). Raises `McpFailure`.
+    - `observe_payload`: Dispatch read-only `tarel_observe` (never executes live source scans). Calls `clamp_int`; raises `McpFailure`.
 - **Output:** returns `dict[str, Any]`
 - **Uses:** `tarel.mcp.contracts`, `tarel.sdk`
 - **Used by:** `tarel.mcp.tools`
@@ -3629,7 +3629,7 @@ MCP transport adapter for ``tarel mcp serve``.
 
 Coarse-grained, budget-enforced TAREL MCP tool dispatcher over ``Tarel(state_root)``.
 
-- **Input:** parameters `action: str`, `areas: Sequence[str] | None`, `as_of: str | None`, `auto_catalog: bool`, `budget_tokens: int | None`, `budget_tokens: int`, `collapse_duplicates: bool`, `cursor: str | None`, `direction: str`, `diversity: str`, `exclude_graphs: Sequence[str] | None`, `focuses: Sequence[str] | None` …; loads stored documents
+- **Input:** parameters `action: str`, `areas: Sequence[str] | None`, `as_of: str | None`, `auto_catalog: bool`, `budget_tokens: int | None`, `budget_tokens: int`, `collapse_duplicates: bool`, `compact: bool`, `cursor: str | None`, `direction: str`, `diversity: str`, `exclude_graphs: Sequence[str] | None` …; loads stored documents
 - **Processing:**
     - `TarelMcpDispatcher`: Transport-agnostic dispatcher implementing the TAREL MCP tools.
     - `TarelMcpDispatcher.client`: The underlying explicit-root ``Tarel`` SDK client.
@@ -4059,16 +4059,20 @@ Integrated Core Observation & Anomaly Detection domain for TAREL.
 
 Observation use cases: run, digest, coverage, ignore, and annotation policy updates.
 
-- **Input:** parameters `areas: Sequence[str]`, `as_of: str | None`, `bucket_date: str`, `cadence: str | None`, `downstream_field: str`, `downstream_object_id: str`, `force_stage2: bool`, `grain: str`, `graph: str`, `graphs: Sequence[str]`, `include_draft_observe: bool`, `include_notable: bool` …; loads stored documents; reads environment variables
+- **Input:** parameters `areas: Sequence[str]`, `as_of: str | None`, `bucket_date: str | None`, `bucket_date: str`, `cadence: str | None`, `compact: bool`, `downstream_field: str | None`, `downstream_field: str`, `downstream_object_id: str`, `force_stage2: bool`, `grain: str`, `graph: str` …; loads stored documents; reads environment variables
 - **Processing:**
     - `observe_run_use_case`: Execute Stage 1 metadata pulse and change-gated Stage 2 sketches across scope. Calls `ObserveRunResult`, `RunCostSummary`, `build_coverage_ledger`, `CoverageEntry`, `resolve_object_plan`, `prioritize_columns` …; raises `ObserveError`.
     - `observe_digest_use_case`: Compress stored observations into the 4-axis digest. Calls `ObservationSeries`, `evaluate_conservation_signals`, `evaluate_observations`, `ObserveDigestResult`, `build_coverage_ledger`, `CoverageEntry`; uses the graph change store.
-    - `observe_coverage_use_case`: Inspect coverage honesty across scope without touching any source database. Calls `ObserveCoverageResult`, `build_coverage_ledger`, `CoverageEntry`.
-    - `observe_ignore_use_case`: Record an explained event so future baselines stay clean. Calls `ObserveIgnoreResult`; raises `ObserveError`.
+    - `observe_coverage_use_case`: Inspect coverage honesty across scope without touching any source database. Calls `build_coverage_ledger`, `ObserveCoverageResult`, `CoverageEntry`.
+    - `observe_ignore_use_case`: Record an explained event so active alerts and future baselines stay clean. Calls `ObserveIgnoreResult`; raises `ObserveError`.
+    - `observe_list_ignores_use_case`: List recorded ignored windows, optionally filtered by object or bucket date.
+    - `observe_unignore_use_case`: Remove matching ignored-window rows so suppressed findings surface again.
+    - `observe_get_policy_use_case`: Read raw annotation policy and resolved observation plan for one graph object. Calls `resolve_object_plan`; raises `ObserveError`.
     - `observe_set_policy_use_case`: Attach or update an annotation-driven ObservationPolicy on a graph object. Calls `GraphAnnotation`, `AnnotationProvenance`; uses the graph store; raises `ObserveError`.
     - `observe_add_conservation_use_case`: Attach a cross-layer Measure Conservation rule directly to a downstream object annotation. Calls `GraphAnnotation`, `AnnotationProvenance`; uses the graph store; raises `ObserveError`.
+    - `observe_remove_conservation_use_case`: Remove matching Measure Conservation rule(s) from a downstream object annotation. Uses the graph store; raises `ObserveError`.
     - `_run_stage3_conservation`: Run Stage 3 Measure Conservation and correlated FK orphan checks for eligible edges. Calls `discover_conservation_specs`, `fk_targets_for_graph`, `ConservationCheckContext`, `run_conservation_check`, `ObserveTimeAxis`.
-- **Output:** returns `ObserveCoverageResult`, `ObserveDigestResult`, `ObserveIgnoreResult`, `ObserveRunResult`, `dict[str, object]`; saves documents to a store
+- **Output:** returns `ObserveCoverageResult`, `ObserveDigestResult`, `ObserveIgnoreResult`, `ObserveRunResult`, `dict[str, object]`, `list[IgnoredWindow]`; saves documents to a store
 - **Uses:** `tarel.connectors.application`, `tarel.connectors.contracts`, `tarel.connectors.host`, `tarel.connectors.observe_contracts`, `tarel.errors`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.lineage.application`, `tarel.observe.conservation`, `tarel.observe.contracts`, `tarel.observe.detector`, `tarel.observe.policy`, `tarel.observe.store`, `tarel.runtime`, `tarel.sources.contracts`, `tarel.workspaces.application`
 - **Used by:** `tarel.cli.observe`, `tarel.sdk.observe`
 
@@ -4126,6 +4130,8 @@ Versioned, dependency-free contracts for integrated TAREL observation.
     - `ObserveDigestResult.to_dict`: to dict; returns `dict[str, object]`.
     - `ObserveCoverageResult`: Result of `tarel observe coverage`.
     - `ObserveCoverageResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `IgnoredWindow`: One persisted ignored-window annotation in sketches.sqlite.
+    - `IgnoredWindow.to_dict`: to dict; returns `dict[str, object]`.
     - `ObserveIgnoreResult`: Result of `tarel observe ignore`.
     - `ObserveIgnoreResult.to_dict`: to dict; returns `dict[str, object]`.
 - **Output:** returns `ObservationBudget`, `ObservationPolicy`, `dict[str, object]`
@@ -4146,7 +4152,7 @@ Pure-stdlib 4-axis detection over stored aggregate sketches (zero ML dependencie
     - `build_coverage_ledger`: build coverage ledger; returns `CoverageLedger`. Calls `CoverageLedger`.
     - `baseline`: baseline; returns `Baseline | None`.
     - `tvd`: tvd; returns `float`.
-    - `EvaluationOutput`: record with fields findings, notable, pulse, edge_shifts, noisy.
+    - `EvaluationOutput`: record with fields findings, notable, pulse, edge_shifts, noisy, suppressed_findings.
     - `evaluate_observations`: Evaluate all 4 axes and fold signals into per-object findings & pulse entries. Calls `Signal`, `PulseEntry`.
 - **Output:** returns `Baseline | None`, `CoverageLedger`, `EvaluationOutput`, `bool`, `float`, `tuple[float, float]`
 - **Uses:** `tarel.observe.contracts`
@@ -4176,7 +4182,7 @@ Annotation-driven policy inheritance, Tarel Wall clamping, and Semantic TimeAxis
 
 SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
 
-- **Input:** parameters `add_stage3_checks: int`, `bucket_date: str`, `cost: RunCostSummary | None`, `cost: RunCostSummary`, `coverage: CoverageLedger`, `created_at: str`, `edge_shifts: Sequence[dict[str, object]]`, `findings: Iterable[Finding]`, `graph_name: str`, `graph_revision: str`, `graphs: Sequence[str]`, `metric: str | None` …; opens database connections
+- **Input:** parameters `add_stage3_checks: int`, `bucket_date: str | None`, `bucket_date: str`, `cost: RunCostSummary | None`, `cost: RunCostSummary`, `coverage: CoverageLedger`, `created_at: str`, `edge_shifts: Sequence[dict[str, object]]`, `findings: Iterable[Finding]`, `graph_name: str`, `graph_revision: str`, `graphs: Sequence[str]` …; opens database connections
 - **Processing:**
     - `ObservationStore`: Local filesystem store under `<state_root>/anomaly/` (never writes `.tarel/graphs/`).
     - `ObservationStore.load_version_tokens`: Return `{object_id: (version_token, last_modified_at)}` for change-gating Stage 2.
@@ -4187,10 +4193,12 @@ SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
     - `ObservationStore.load_latest_runs`: Return `(latest_run_id_by_graph, previous_phys_rev_by_graph, max_observed_at, cost)`. Calls `RunCostSummary`.
     - `ObservationStore.load_ignored`: load ignored; returns `set[tuple[str, str | None, str]]`.
     - `ObservationStore.add_ignore`: add ignore; returns `int`. Raises `ObserveError`.
+    - `ObservationStore.list_ignores`: List recorded ignored windows, optionally filtered by object or bucket date. Calls `IgnoredWindow`.
+    - `ObservationStore.remove_ignore`: Delete matching ignored-window rows and return how many were removed. Raises `ObserveError`.
     - `ObservationStore.record_conservation_outcomes`: record conservation outcomes; returns `None`.
     - `ObservationStore.load_conservation_breaches`: Return active conservation breaches `(object_id, field, upstream, ratio, details)`.
     - `ObservationStore.write_signals_sidecar`: Atomically write `<state_root>/anomaly/<graph>.signals.json` (v0.2 contract). Calls `write_atomic`; raises `ObserveError`.
-- **Output:** returns `Path`, `dict[str, tuple[str | None, str | None]]`, `dict[tuple[str, str], dict[str, Any]]`, `int`, `list[tuple[str, str | None, str | None, float, dict[str, Any]]]`, `list[tuple[str, str, StoredObservation]]`, `set[tuple[str, str | None, str]]`, `tuple[dict[str, str], dict[str, str | None], str | None, RunCostSummary | None]`; replaces state files atomically; runs database queries
+- **Output:** returns `Path`, `dict[str, tuple[str | None, str | None]]`, `dict[tuple[str, str], dict[str, Any]]`, `int`, `list[IgnoredWindow]`, `list[tuple[str, str | None, str | None, float, dict[str, Any]]]`, `list[tuple[str, str, StoredObservation]]`, `set[tuple[str, str | None, str]]`, `tuple[dict[str, str], dict[str, str | None], str | None, RunCostSummary | None]`; replaces state files atomically; runs database queries
 - **Uses:** `tarel.atomic`, `tarel.observe.contracts`
 - **Used by:** `tarel.observe.application`
 
@@ -5222,16 +5230,20 @@ TAREL Hub discovery, project suggestion, and explicit installation facade.
 
 SDK facade for integrated TAREL observation (1:1 parity with `tarel observe`).
 
-- **Input:** parameters `areas: Sequence[str]`, `as_of: str | None`, `bucket_date: str`, `cadence: str | None`, `downstream_field: str`, `downstream_object_id: str`, `force_stage2: bool`, `grain: str`, `graph: str`, `graphs: Sequence[str]`, `include_draft_observe: bool`, `include_notable: bool` …
+- **Input:** parameters `areas: Sequence[str]`, `as_of: str | None`, `bucket_date: str | None`, `bucket_date: str`, `cadence: str | None`, `compact: bool`, `downstream_field: str | None`, `downstream_field: str`, `downstream_object_id: str`, `force_stage2: bool`, `grain: str`, `graph: str` …
 - **Processing:**
     - `ObserveAPI`: Run aggregate-only observations, inspect coverage honesty, and read digests.
     - `ObserveAPI.run`: run; returns `ObserveRunResult`. Calls `observe_run_use_case`.
     - `ObserveAPI.digest`: digest; returns `ObserveDigestResult`. Calls `observe_digest_use_case`.
     - `ObserveAPI.coverage`: coverage; returns `ObserveCoverageResult`. Calls `observe_coverage_use_case`.
     - `ObserveAPI.ignore`: ignore; returns `ObserveIgnoreResult`. Calls `observe_ignore_use_case`.
+    - `ObserveAPI.list_ignores`: list ignores; returns `list[IgnoredWindow]`. Calls `observe_list_ignores_use_case`.
+    - `ObserveAPI.unignore`: unignore; returns `dict[str, object]`. Calls `observe_unignore_use_case`.
+    - `ObserveAPI.get_policy`: get policy; returns `dict[str, object]`. Calls `observe_get_policy_use_case`.
     - `ObserveAPI.set_policy`: set policy; returns `dict[str, object]`. Calls `observe_set_policy_use_case`.
     - `ObserveAPI.add_conservation`: add conservation; returns `dict[str, object]`. Calls `observe_add_conservation_use_case`.
-- **Output:** returns `ObserveCoverageResult`, `ObserveDigestResult`, `ObserveIgnoreResult`, `ObserveRunResult`, `dict[str, object]`
+    - `ObserveAPI.remove_conservation`: remove conservation; returns `dict[str, object]`. Calls `observe_remove_conservation_use_case`.
+- **Output:** returns `ObserveCoverageResult`, `ObserveDigestResult`, `ObserveIgnoreResult`, `ObserveRunResult`, `dict[str, object]`, `list[IgnoredWindow]`
 - **Uses:** `tarel.observe.application`, `tarel.observe.contracts`, `tarel.sdk._base`
 - **Used by:** `tarel.sdk.client`
 

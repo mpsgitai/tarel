@@ -60,6 +60,22 @@ def register(subcommands: Subcommands) -> None:
         help="Include below-threshold notable movements.",
     )
     digest_p.add_argument(
+        "--compact",
+        action="store_true",
+        help="Return token-bounded digest (full findings & coverage, bounded pulse).",
+    )
+    digest_p.add_argument(
+        "--max-entries",
+        type=int,
+        help="Maximum pulse entries to include in the response.",
+    )
+    digest_p.add_argument(
+        "--status",
+        dest="status_filter",
+        choices=("observed", "degraded", "blind", "anomalous", "active", "static", "empty"),
+        help="Filter returned pulse entries by state or coverage status.",
+    )
+    digest_p.add_argument(
         "--format",
         choices=("text", "brief", "json"),
         default="brief",
@@ -71,11 +87,27 @@ def register(subcommands: Subcommands) -> None:
         help="Inspect Coverage Ledger (observed/degraded/blind with typed reasons).",
     )
     _add_target_args(cov_p)
+    cov_p.add_argument(
+        "--compact",
+        action="store_true",
+        help="Prioritize observed/degraded entries and cap returned rows (default 100).",
+    )
+    cov_p.add_argument(
+        "--max-entries",
+        type=int,
+        help="Maximum coverage entries to include in the response.",
+    )
+    cov_p.add_argument(
+        "--status",
+        dest="status_filter",
+        choices=("observed", "degraded", "blind"),
+        help="Filter returned coverage entries by status.",
+    )
     add_format_argument(cov_p, default="text")
 
     ign_p = actions.add_parser(
         "ignore",
-        help="Record an explained date window so future baselines stay clean.",
+        help="Record an explained date window to suppress active alerts and clean baselines.",
     )
     ign_p.add_argument(
         "--state-root",
@@ -94,9 +126,37 @@ def register(subcommands: Subcommands) -> None:
     ign_p.add_argument("--metric", help="Optional single metric to ignore (default: all).")
     add_format_argument(ign_p, default="text")
 
+    igns_p = actions.add_parser(
+        "ignores",
+        help="List recorded ignored date windows.",
+    )
+    igns_p.add_argument(
+        "--state-root",
+        type=Path,
+        help="Explicit private TAREL state root; defaults to .tarel in the current directory.",
+    )
+    igns_p.add_argument("--object", dest="object_id", help="Filter by object id.")
+    igns_p.add_argument("--date", help="Filter by bucket date (YYYY-MM-DD).")
+    add_format_argument(igns_p, default="text")
+
+    unign_p = actions.add_parser(
+        "unignore",
+        help="Remove recorded ignored date window(s) so findings surface again.",
+    )
+    unign_p.add_argument(
+        "--state-root",
+        type=Path,
+        help="Explicit private TAREL state root; defaults to .tarel in the current directory.",
+    )
+    unign_p.add_argument("--id", dest="ignore_id", type=int, help="Specific ignore row id.")
+    unign_p.add_argument("--object", dest="object_id", help="Object id to unignore.")
+    unign_p.add_argument("--date", help="Optional bucket date filter (YYYY-MM-DD).")
+    unign_p.add_argument("--metric", help="Optional metric filter.")
+    add_format_argument(unign_p, default="text")
+
     pol_p = actions.add_parser(
         "policy",
-        help="Set annotation-driven observation policy on a graph object.",
+        help="Inspect or update annotation-driven observation policy on a graph object.",
     )
     pol_p.add_argument("graph", help="Target graph name.")
     pol_p.add_argument("object_id", help="Exact object node id.")
@@ -144,6 +204,25 @@ def register(subcommands: Subcommands) -> None:
     )
     add_format_argument(con_p, default="text")
 
+    uncon_p = actions.add_parser(
+        "unconserve",
+        help="Remove cross-layer Measure Conservation rule(s) from a downstream object.",
+    )
+    uncon_p.add_argument("graph", help="Downstream graph name.")
+    uncon_p.add_argument("downstream_object_id", help="Downstream object node id.")
+    uncon_p.add_argument("--upstream", help="Filter by upstream object node id.")
+    uncon_p.add_argument("--upstream-field", help="Filter by upstream measure column.")
+    uncon_p.add_argument("--downstream-field", help="Filter by downstream measure column.")
+    uncon_p.add_argument(
+        "--all", dest="remove_all", action="store_true", help="Remove all conservation rules."
+    )
+    uncon_p.add_argument(
+        "--state-root",
+        type=Path,
+        help="Explicit private TAREL state root; defaults to .tarel in the current directory.",
+    )
+    add_format_argument(uncon_p, default="text")
+
 
 def dispatch(args: argparse.Namespace) -> int | None:
     """Dispatch `tarel observe ...` to application use cases."""
@@ -153,9 +232,13 @@ def dispatch(args: argparse.Namespace) -> int | None:
         observe_add_conservation_use_case,
         observe_coverage_use_case,
         observe_digest_use_case,
+        observe_get_policy_use_case,
         observe_ignore_use_case,
+        observe_list_ignores_use_case,
+        observe_remove_conservation_use_case,
         observe_run_use_case,
         observe_set_policy_use_case,
+        observe_unignore_use_case,
     )
     from tarel.runtime import TarelRuntime
 
@@ -192,6 +275,9 @@ def dispatch(args: argparse.Namespace) -> int | None:
             zones=tuple(args.zones or ()),
             as_of=args.as_of,
             include_notable=bool(args.include_notable),
+            compact=bool(args.compact),
+            max_entries=args.max_entries,
+            status_filter=args.status_filter,
             runtime=runtime,
         )
         if args.format == "json":
@@ -207,6 +293,9 @@ def dispatch(args: argparse.Namespace) -> int | None:
             systems=tuple(args.systems or ()),
             areas=tuple(args.areas or ()),
             zones=tuple(args.zones or ()),
+            compact=bool(args.compact),
+            max_entries=args.max_entries,
+            status_filter=args.status_filter,
             runtime=runtime,
         )
         if args.format == "json":
@@ -229,7 +318,69 @@ def dispatch(args: argparse.Namespace) -> int | None:
             print(f"Ignored {ign.recorded} window(s) for {ign.bucket_date}: {ign.reason}")
         return 0
 
+    if action == "ignores":
+        items = observe_list_ignores_use_case(
+            object_id=args.object_id,
+            bucket_date=args.date,
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json({"ignores": [item.to_dict() for item in items], "status": "ok"})
+        elif not items:
+            print("No ignored windows recorded.")
+        else:
+            for item in items:
+                m = f" metric={item.metric}" if item.metric else ""
+                print(
+                    f"  #{item.id} {item.bucket_date} {item.object_id}{m} — {item.reason}"
+                )
+        return 0
+
+    if action == "unignore":
+        removed = observe_unignore_use_case(
+            object_id=args.object_id,
+            bucket_date=args.date,
+            metric=args.metric,
+            ignore_id=args.ignore_id,
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json(removed)
+        else:
+            print(f"Removed {removed['removed']} ignored window(s).")
+        return 0
+
     if action == "policy":
+        has_mutation = any(
+            v is not None
+            for v in (
+                args.level,
+                args.cadence,
+                args.time_field,
+                args.time_encoding,
+                args.min_cohort_size,
+            )
+        )
+        if not has_mutation:
+            current = observe_get_policy_use_case(
+                graph=args.graph,
+                object_id=args.object_id,
+                runtime=runtime,
+            )
+            if args.format == "json":
+                print_json(current)
+            else:
+                resolved = current.get("resolved")
+                eff = (
+                    resolved.get("effective_level")
+                    if isinstance(resolved, dict)
+                    else "unmapped"
+                )
+                print(
+                    f"Observe policy on {args.object_id} (effective={eff}, "
+                    f"state={current['annotation_state']}): {current['observe']}"
+                )
+            return 0
         updated = observe_set_policy_use_case(
             graph=args.graph,
             object_id=args.object_id,
@@ -269,6 +420,25 @@ def dispatch(args: argparse.Namespace) -> int | None:
                 f"Added conservation rule on {args.downstream_object_id}: "
                 f"{args.upstream}.{args.upstream_field} -> {args.downstream_field} "
                 f"({args.mode}, grain={args.grain}, tol={args.tolerance})"
+            )
+        return 0
+
+    if action == "unconserve":
+        removed = observe_remove_conservation_use_case(
+            graph=args.graph,
+            downstream_object_id=args.downstream_object_id,
+            upstream_object_id=args.upstream,
+            upstream_field=args.upstream_field,
+            downstream_field=args.downstream_field,
+            remove_all=bool(args.remove_all),
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json(removed)
+        else:
+            print(
+                f"Removed {removed['removed']} conservation rule(s) from "
+                f"{args.downstream_object_id}."
             )
         return 0
 
@@ -313,12 +483,17 @@ def _format_digest(digest: ObserveDigestResult) -> str:
         if "workspace" in digest.scope
         else f"graphs={','.join(str(g) for g in graph_list)}"
     )
+    suppressed_note = (
+        f" · {digest.suppressed_findings} suppressed"
+        if digest.suppressed_findings > 0
+        else ""
+    )
     lines = [
         f"TAREL OBSERVE DIGEST · {scope_label} · as_of={digest.as_of}{cost_str}",
         "",
         _format_ledger_block(digest.coverage),
         "",
-        f"FINDINGS ({len(digest.anomalies)} active)",
+        f"FINDINGS ({len(digest.anomalies)} active{suppressed_note})",
     ]
     if not digest.anomalies:
         lines.append("  None.")
@@ -333,17 +508,20 @@ def _format_digest(digest: ObserveDigestResult) -> str:
             if item.schema_change_report:
                 lines.append(f"     schema_change_report: {item.schema_change_report}")
 
-    active = sum(1 for p in digest.pulse if p.state == "active")
-    static = sum(1 for p in digest.pulse if p.state == "static")
-    empty = sum(1 for p in digest.pulse if p.state == "empty")
-    anomalous = sum(1 for p in digest.pulse if p.state == "anomalous")
-    blind = sum(1 for p in digest.pulse if p.state == "blind")
+    counts = digest.pulse_counts or {
+        "active": sum(1 for p in digest.pulse if p.state == "active"),
+        "static": sum(1 for p in digest.pulse if p.state == "static"),
+        "empty": sum(1 for p in digest.pulse if p.state == "empty"),
+        "anomalous": sum(1 for p in digest.pulse if p.state == "anomalous"),
+        "blind": sum(1 for p in digest.pulse if p.state == "blind"),
+    }
     lines.extend(
         [
             "",
             "LIVENESS PULSE",
-            f"  active: {active} · static: {static} · empty: {empty} · "
-            f"anomalous: {anomalous} · blind: {blind}",
+            f"  active: {counts['active']} · static: {counts['static']} · "
+            f"empty: {counts['empty']} · anomalous: {counts['anomalous']} · "
+            f"blind: {counts['blind']}",
         ]
     )
     return "\n".join(lines)

@@ -49,12 +49,12 @@ def _sqlite_version_token(path: Path, st: os.stat_result) -> tuple[str, str]:
         pass
     shm_path = Path(f"{path}-shm")
     try:
-        shm_st = shm_path.stat()
-        latest_mtime = max(latest_mtime, shm_st.st_mtime)
+        # Read-only opens update -shm mtime on Linux/WSL without modifying the WAL index;
+        # hash the 136-byte WalIndexHdr directly so unchanged WAL DBs keep a stable token.
         with shm_path.open("rb") as fh:
             shm_hdr = fh.read(136)
         shm_digest = hashlib.sha256(shm_hdr).hexdigest()[:12]
-        parts.append(f"s:{shm_st.st_mtime_ns}:{shm_digest}")
+        parts.append(f"s:{shm_digest}")
     except OSError:
         pass
     last_mod = datetime.fromtimestamp(latest_mtime, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

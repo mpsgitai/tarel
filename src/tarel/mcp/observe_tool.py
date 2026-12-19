@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from tarel.mcp.contracts import McpFailure
+from tarel.mcp.contracts import McpFailure, clamp_int
 from tarel.sdk import Tarel
 
 _VALID_ACTIONS = frozenset({"coverage", "digest"})
+MAX_OBSERVE_MCP_ENTRIES = 200
+DEFAULT_OBSERVE_MCP_COVERAGE_ENTRIES = 100
 
 
 def observe_payload(
@@ -39,6 +41,19 @@ def observe_payload(
     systems = _str_tuple(args.get("systems"))
     areas = _str_tuple(args.get("areas"))
     zones = _str_tuple(args.get("zones"))
+    compact = bool(args.get("compact", True))
+    status_filter = _opt_str(args.get("status_filter"))
+    raw_max = args.get("max_entries")
+    max_entries: int | None = None
+    if raw_max is not None:
+        max_entries, _ = clamp_int(
+            raw_max,
+            minimum=0,
+            maximum=MAX_OBSERVE_MCP_ENTRIES,
+            field_name="max_entries",
+        )
+    elif compact and action == "coverage":
+        max_entries = DEFAULT_OBSERVE_MCP_COVERAGE_ENTRIES
 
     if action == "coverage":
         res = client.observe.coverage(
@@ -47,6 +62,9 @@ def observe_payload(
             systems=systems,
             areas=areas,
             zones=zones,
+            compact=compact,
+            max_entries=max_entries,
+            status_filter=status_filter,
         )
         return res.to_dict()
 
@@ -60,6 +78,9 @@ def observe_payload(
         zones=zones,
         as_of=as_of,
         include_notable=include_notable,
+        compact=compact,
+        max_entries=max_entries,
+        status_filter=status_filter,
     )
     return digest.to_dict()
 
