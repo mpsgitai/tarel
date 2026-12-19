@@ -34,6 +34,7 @@ _ISO_DATE_NAME = re.compile(
     r"order_date|invoice_date|sale_date)$",
     re.I,
 )
+_MONTH_NAME = re.compile(r"(^|_)(year_month|yyyy_mm|yyyymm|month_key|period_month)$", re.I)
 _EPOCH_NAME = re.compile(r"(^|_)(epoch|unix_ts|timestamp_s|timestamp_ms|event_epoch)$", re.I)
 _PII_TAGS = frozenset({"pii", "sensitive", "identifier", "personal_data", "secret"})
 _PII_SEMANTIC = frozenset({"email", "phone", "ssn", "person_name", "full_name", "address", "iban"})
@@ -51,6 +52,10 @@ _SEMANTIC_TIME_MAP: dict[str, str] = {
     "epoch_seconds": "epoch_s",
     "epoch_ms": "epoch_ms",
     "epoch_millis": "epoch_ms",
+    "year_month": "yyyy_mm_text",
+    "yyyy_mm_text": "yyyy_mm_text",
+    "yyyymm_int": "yyyymm_int",
+    "month_key_yyyymm": "yyyymm_int",
 }
 _ACTIVE_ROLES = frozenset({"fact", "mart", "event", "transaction", "telemetry", "aggregate"})
 _PASSIVE_ROLES = frozenset({"dimension", "reference", "lookup", "staging", "archive", "config"})
@@ -318,6 +323,13 @@ def resolve_time_axis(
         if f.base_type in _TEXT_TYPES and _ISO_DATE_NAME.search(f.name):
             return TimeAxisResolution(f.name, "iso8601_text", "heuristic")
 
+    for f in fields:
+        if _MONTH_NAME.search(f.name):
+            if f.base_type in _INT_TYPES:
+                return TimeAxisResolution(f.name, "yyyymm_int", "heuristic")
+            if f.base_type in _TEXT_TYPES:
+                return TimeAxisResolution(f.name, "yyyy_mm_text", "heuristic")
+
     # Step 4: Honest fallback (None -> degraded: no_time_axis)
     return None
 
@@ -358,11 +370,13 @@ def _resolve_encoding(field: FieldMetadata, explicit: str | None) -> str:
     if sem in _SEMANTIC_TIME_MAP:
         return _SEMANTIC_TIME_MAP[sem]
     if field.base_type in _INT_TYPES:
+        if _MONTH_NAME.search(field.name):
+            return "yyyymm_int"
         if _EPOCH_NAME.search(field.name):
             return "epoch_ms" if "ms" in field.name.lower() else "epoch_s"
         return "yyyymmdd_int"
     if field.base_type in _TEXT_TYPES:
-        return "iso8601_text"
+        return "yyyy_mm_text" if _MONTH_NAME.search(field.name) else "iso8601_text"
     return "native_date"
 
 

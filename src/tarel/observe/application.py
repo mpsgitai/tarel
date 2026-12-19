@@ -15,6 +15,8 @@ from tarel.connectors.application import ConfiguredConnector, configured_connect
 from tarel.connectors.contracts import ConnectorFailure
 from tarel.connectors.host import check_connector
 from tarel.connectors.observe_contracts import (
+    MONTH_ENCODINGS,
+    TIME_ENCODINGS,
     ObjectMetadataSnapshot,
     ObserveMetadataConnector,
     ObserveMetadataRequest,
@@ -22,6 +24,7 @@ from tarel.connectors.observe_contracts import (
     ObserveTimeAxis,
     ObserveWindowConnector,
     ObserveWindowRequest,
+    month_end,
 )
 from tarel.errors import TarelError
 from tarel.graph.contracts import AnnotationProvenance, GraphAnnotation, GraphDocument, GraphNode
@@ -56,6 +59,7 @@ from tarel.observe.detector import (
     ObservationSeries,
     build_coverage_ledger,
     evaluate_observations,
+    month_grained_objects,
 )
 from tarel.observe.policy import (
     FieldMetadata,
@@ -183,6 +187,7 @@ def observe_run_use_case(
                         g_state_updates.append((p.object_id, None, None, entry))
                 else:
                     prev_tokens = store.load_version_tokens(sg.name)
+                    sketch_state = store.load_sketch_state(sg.name)
                     source_budget = ObservationPolicy.from_dict(source.observe).budget
                     max_s2_objs = source_budget.max_stage2_objects if source_budget else 50
                     max_src_secs = source_budget.max_source_seconds if source_budget else 60.0
@@ -314,8 +319,21 @@ def observe_run_use_case(
 
                             # Change-gate check
                             prev_token, _ = prev_tokens.get(p.object_id, (None, None))
+                            # A new time axis needs fresh windows even on unchanged data, until
+                            # Stage 2 has recorded them (a budget-capped run does not count). A
+                            # month grain also re-reads once after a sketched month has closed,
+                            # so the completed month is recorded as a baseline.
+                            prev_axis, sketched_on = sketch_state.get(p.object_id, (None, None))
+                            axis_changed = p.time_axis is not None and (
+                                prev_axis != f"{p.time_axis.field}|{p.time_axis.encoding}"
+                                or (
+                                    p.time_axis.encoding in MONTH_ENCODINGS
+                                    and (sketched_on or "")[:7] < as_of_date.isoformat()[:7]
+                                )
+                            )
                             if (
                                 not force_stage2
+                                and not axis_changed
                                 and token is not None
                                 and prev_token is not None
                                 and token == prev_token
@@ -478,7 +496,7 @@ def observe_run_use_case(
 
     # Derive lineage_ratio across observed graphs for the active window
     _record_lineage_ratios(
-        store, scoped_graphs, edges, run_id, observed_at, as_of_date, lookback_days
+        store, scoped_graphs, edges, run_id, observed_at, as_of_date, lookback_days, all_entries
     )
 
     # Stage 3: Cross-layer Measure Conservation & Key Referential Coverage (L3 deep / explicit)
@@ -972,6 +990,12 @@ def observe_set_policy_use_case(
     runtime: TarelRuntime | None = None,
 ) -> dict[str, object]:
     """Attach or update an annotation-driven ObservationPolicy on a graph object."""
+    if time_encoding is not None and time_encoding not in TIME_ENCODINGS:
+        raise ObserveError(
+            "invalid_time_encoding",
+            f"Unknown time encoding: {time_encoding!r}.",
+            hint=f"Use one of: {', '.join(sorted(TIME_ENCODINGS))}.",
+        )
     rt = resolve_runtime(runtime)
     gstore = rt.graph_store()
     doc = gstore.load(graph)
@@ -1028,6 +1052,44 @@ def observe_set_policy_use_case(
         "state": new_ann.state,
         "status": "ok",
     }
+
+
+def observe_set_source_policy_use_case(
+    *,
+    source: str,
+    default_level: str | None = None,
+    max_level: str | None = None,
+    cadence: str | None = None,
+    min_cohort_size: int | None = None,
+    budget: dict[str, float | int] | None = None,
+    clear: bool = False,
+    runtime: TarelRuntime | None = None,
+) -> dict[str, object]:
+    """Merge source-wide observation defaults and the cost budget into a source profile.
+
+    Only the given keys change; ``clear`` drops the stored source policy first. The source's
+    enrichment permissions are never touched: a policy cannot widen what TAREL may read.
+    """
+    rt = resolve_runtime(runtime)
+    store = rt.source_store()
+    profile = store.load(source)
+    raw: dict[str, Any] = {} if clear else dict(profile.observe or {})
+    for key, value in (
+        ("default_level", default_level),
+        ("max_level", max_level),
+        ("cadence", cadence),
+        ("min_cohort_size", min_cohort_size),
+    ):
+        if value is not None:
+            raw[key] = value
+    if budget:
+        merged_budget = dict(raw.get("budget") or {})
+        merged_budget.update(budget)
+        raw["budget"] = merged_budget
+    policy = ObservationPolicy.from_dict(raw)  # validates levels, cadence and budget values
+    observe = policy.to_dict() or None
+    store.save(replace(profile, observe=observe))
+    return {"observe": observe or {}, "source": source, "status": "ok"}
 
 
 def observe_add_conservation_use_case(
@@ -1235,7 +1297,7 @@ def _run_stage3_conservation(
     first_day = as_of_date - timedelta(days=max(1, lookback_days) - 1)
     configured_cache: dict[str, ConfiguredConnector | None] = {}
 
-    def _ctx(oid: str) -> ConservationCheckContext | None:
+    def _ctx(oid: str, start_day: date, end_day: date) -> ConservationCheckContext | None:
         sg = graph_by_obj.get(oid)
         node = nodes_by_id.get(oid)
         entry = entry_by_obj.get(oid)
@@ -1252,8 +1314,8 @@ def _run_stage3_conservation(
             ObserveTimeAxis(
                 field=entry.time_axis,
                 encoding=entry.time_encoding,
-                start_date=first_day.isoformat(),
-                end_date=as_of_date.isoformat(),
+                start_date=start_day.isoformat(),
+                end_date=end_day.isoformat(),
             )
             if entry.time_axis and entry.time_encoding
             else None
@@ -1275,8 +1337,21 @@ def _run_stage3_conservation(
     outcomes_rows: list[tuple[str, str, str, str, str, float, bool, dict[str, object]]] = []
 
     for spec in specs:
-        up_ctx = _ctx(spec.upstream_object_id)
-        dn_ctx = _ctx(spec.downstream_object_id)
+        start_day, end_day = first_day, as_of_date
+        endpoints = (
+            entry_by_obj.get(spec.upstream_object_id),
+            entry_by_obj.get(spec.downstream_object_id),
+        )
+        if spec.grain != "total" and any(
+            e is not None and e.time_encoding in MONTH_ENCODINGS for e in endpoints
+        ):
+            # A month bucket holds its whole month: compare whole months on both sides (start
+            # and end), and a daily endpoint cannot be compared day by day with a monthly one.
+            start_day, end_day = first_day.replace(day=1), month_end(as_of_date)
+            if spec.grain == "day":
+                spec = replace(spec, grain="month")
+        up_ctx = _ctx(spec.upstream_object_id, start_day, end_day)
+        dn_ctx = _ctx(spec.downstream_object_id, start_day, end_day)
         if up_ctx is None or dn_ctx is None:
             continue
         obs, outcome, checks = run_conservation_check(
@@ -1478,18 +1553,23 @@ def _record_lineage_ratios(
     observed_at: str,
     as_of_date: date,
     lookback_days: int,
+    entries: Sequence[CoverageEntry] = (),
 ) -> None:
     if not edges:
         return
     graph_names = [sg.name for sg in scoped_graphs]
     records = store.load_observations(graph_names)
     series = ObservationSeries(records)
+    # Real month-start buckets only: file snapshots of a month column stay daily and comparable.
+    month_grained = month_grained_objects(series, entries)
     owner: dict[str, _ScopedGraph] = {
         node.id: sg for sg in scoped_graphs for node in sg.objects
     }
     first = as_of_date - timedelta(days=max(1, lookback_days) - 1)
     by_graph: dict[str, list[StoredObservation]] = {}
     for up, down in edges:
+        if up in month_grained or down in month_grained:
+            continue  # a day-by-day row ratio is meaningless when one side buckets by month
         up_rows = series.values.get((up, None, "rows", None), {})
         down_rows = series.values.get((down, None, "rows", None), {})
         if not up_rows or not down_rows or down not in owner:

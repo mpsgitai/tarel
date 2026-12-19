@@ -267,7 +267,8 @@ class ObserveSdkHardeningTests(unittest.TestCase):
             pol = client.observe.get_policy(graph_name, mart_id)
             self.assertEqual(pol["annotation_state"], "validated")
             self.assertEqual(pol["resolved"]["requested_level"], "deep")  # type: ignore[index]
-            self.assertEqual(pol["resolved"]["coverage_reason"], "no_time_axis")  # type: ignore[index]
+            self.assertEqual(pol["resolved"]["effective_level"], "deep")  # type: ignore[index]
+            self.assertEqual(pol["resolved"]["time_axis"], "month_key")  # type: ignore[index]
             self.assertEqual(len(pol["conservation"]), 1)  # type: ignore[arg-type]
 
             # CLI `tarel observe policy GRAPH OBJECT_ID` (read-only without flags)

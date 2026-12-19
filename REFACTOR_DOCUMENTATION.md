@@ -941,9 +941,9 @@ CLI adapters for logical relationship audit, review and policy-gated lookup.
 - **Input:** parameters `args: argparse.Namespace`, `subcommands: Subcommands`
 - **Processing:**
     - `register`: Register the `observe` command group. Calls `add_format_argument`.
-    - `dispatch`: Dispatch `tarel observe ...` to application use cases. Calls `print_json`.
+    - `dispatch`: Dispatch `tarel observe ...` to application use cases. Calls `print_json`; raises `ObserveError`.
 - **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
-- **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.observe.application`, `tarel.observe.contracts`, `tarel.runtime`
+- **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.connectors.observe_contracts`, `tarel.observe.application`, `tarel.observe.contracts`, `tarel.runtime`
 
 ### `src/tarel/cli/package.py`
 
@@ -1357,8 +1357,13 @@ Zero-dependency MCP runtime (`tarel.source-mcp.v1`) for TAREL source connectors.
 
 Optional read-only observation contracts shared by TAREL and `tarel.source-mcp.v1`.
 
-- **Input:** parameters `data: dict[str, Any]`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`
+- **Input:** parameters `as_of: date`, `bucket_day: date`, `data: dict[str, Any]`, `day: date`, `encoding: str | None`, `first: date`, `last: date`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`
 - **Processing:**
+    - `month_end`: Return the last calendar day of ``day``'s month.
+    - `next_month`: Return the first day of the month after ``day``.
+    - `window_start`: Return the first day a Stage 2 window reads.
+    - `window_bucket_days`: Return the ISO bucket days a Stage 2 window reports for ``first``..``last``.
+    - `bucket_period_end`: Return the last day a bucket covers, never later than ``as_of``.
     - `ObserveObjectRef`: One physical object requested for Stage 1 metadata pulse.
     - `ObserveObjectRef.to_dict`: to dict; returns `dict[str, object]`.
     - `ObserveObjectRef.from_dict`: from dict; returns `ObserveObjectRef`.
@@ -1400,7 +1405,7 @@ Optional read-only observation contracts shared by TAREL and `tarel.source-mcp.v
     - `ObserveCheckConnector.observe_check`: observe check; returns `ObserveCheckResult`.
 - **Output:** returns `CheckBucketValue`, `ColumnMetadataStat`, `ObjectMetadataSnapshot`, `ObserveCheckResult`, `ObserveColumnSpec`, `ObserveMetadataResult`, `ObserveObjectRef`, `ObserveTimeAxis`, `ObserveWindowResult`, `WindowObservationPoint`
 - **Uses:** `tarel.connectors.contracts`
-- **Used by:** `tarel.connectors.files.connector`, `tarel.connectors.mcp_bridge`, `tarel.connectors.mcp_runtime`, `tarel.connectors.sqlite.connector`, `tarel.connectors.sqlite.observe`, `tarel.connectors.sqlserver.connector`, `tarel.connectors.sqlserver.observe`, `tarel.observe.application`, `tarel.observe.conservation`, `tarel.observe.policy`
+- **Used by:** `tarel.cli.observe`, `tarel.connectors.files.connector`, `tarel.connectors.mcp_bridge`, `tarel.connectors.mcp_runtime`, `tarel.connectors.sqlite.connector`, `tarel.connectors.sqlite.observe`, `tarel.connectors.sqlserver.connector`, `tarel.connectors.sqlserver.observe`, `tarel.observe.application`, `tarel.observe.conservation`, `tarel.observe.detector`, `tarel.observe.policy`
 
 ### `src/tarel/connectors/sqlite/__init__.py`
 
@@ -1437,7 +1442,7 @@ Read-only Stage 1 & Stage 2 observation routines for the SQLite connector.
 - **Input:** parameters `connector_name: str`, `path: Path`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`; opens database connections
 - **Processing:**
     - `sqlite_observe_metadata`: Stage 1 zero-table-scan (or stat1/local count) pulse for SQLite objects. Calls `ObserveMetadataResult`, `ObjectMetadataSnapshot`; raises `ConnectorFailure`.
-    - `sqlite_observe_window`: Stage 2 bounded sargable window sketch for one SQLite object. Calls `ObserveWindowResult`, `WindowObservationPoint`; raises `ConnectorFailure`.
+    - `sqlite_observe_window`: Stage 2 bounded sargable window sketch for one SQLite object. Calls `window_start`, `ObserveWindowResult`, `window_bucket_days`, `bucket_period_end`, `WindowObservationPoint`; raises `ConnectorFailure`.
     - `sqlite_observe_check`: Stage 3 typed aggregate conservation/orphan check on SQLite (0 raw keys/rows). Calls `ObserveCheckResult`, `CheckBucketValue`; raises `ConnectorFailure`.
 - **Output:** returns `ObserveCheckResult`, `ObserveMetadataResult`, `ObserveWindowResult`; runs database queries
 - **Uses:** `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`
@@ -1488,10 +1493,10 @@ Read-only Stage 1 & Stage 2 observation routines for the SQL Server connector.
 - **Input:** parameters `connection: Any`, `connector_name: str`, `database: str`, `encoding: str`, `first: date`, `last: date`, `q_col: str`, `request: ObserveCheckRequest`, `request: ObserveMetadataRequest`, `request: ObserveWindowRequest`, `rows: list[dict[str, Any]]`
 - **Processing:**
     - `parse_sqlserver_metadata_rows`: Pure parser turning DMV rows into Stage 1 snapshots (views never auto-counted). Calls `ObjectMetadataSnapshot`.
-    - `build_tsql_range_predicate`: Build a sargable T-SQL predicate so clustered date indexes and keys prune cleanly.
+    - `build_tsql_range_predicate`: Build a sargable T-SQL predicate so clustered date indexes and keys prune cleanly. Calls `next_month`.
     - `build_tsql_bucket_expr`: build tsql bucket expr; returns `str`.
     - `sqlserver_observe_metadata`: Execute Stage 1 batch DMV query on SQL Server (read-only, rollback-only). Calls `ObserveMetadataResult`; raises `ConnectorFailure`.
-    - `sqlserver_observe_window`: Execute Stage 2 bounded sargable window sketch on SQL Server (read-only). Calls `ObserveWindowResult`, `WindowObservationPoint`; raises `ConnectorFailure`.
+    - `sqlserver_observe_window`: Execute Stage 2 bounded sargable window sketch on SQL Server (read-only). Calls `window_start`, `ObserveWindowResult`, `window_bucket_days`, `bucket_period_end`, `WindowObservationPoint`; raises `ConnectorFailure`.
     - `sqlserver_observe_check`: Stage 3 typed aggregate conservation/orphan check on SQL Server (rollback-only). Calls `ObserveCheckResult`, `CheckBucketValue`; raises `ConnectorFailure`.
 - **Output:** returns `ObserveCheckResult`, `ObserveMetadataResult`, `ObserveWindowResult`, `str`, `tuple[ObjectMetadataSnapshot, ...]`, `tuple[str, tuple[object, object]]`; runs database queries
 - **Uses:** `tarel.connectors.contracts`, `tarel.connectors.observe_contracts`
@@ -4059,7 +4064,7 @@ Integrated Core Observation & Anomaly Detection domain for TAREL.
 
 Observation use cases: run, digest, coverage, ignore, and annotation policy updates.
 
-- **Input:** parameters `areas: Sequence[str]`, `as_of: str | None`, `bucket_date: str | None`, `bucket_date: str`, `cadence: str | None`, `compact: bool`, `downstream_field: str | None`, `downstream_field: str`, `downstream_object_id: str`, `force_stage2: bool`, `grain: str`, `graph: str` …; loads stored documents; reads environment variables
+- **Input:** parameters `areas: Sequence[str]`, `as_of: str | None`, `bucket_date: str | None`, `bucket_date: str`, `budget: dict[str, float | int] | None`, `cadence: str | None`, `clear: bool`, `compact: bool`, `default_level: str | None`, `downstream_field: str | None`, `downstream_field: str`, `downstream_object_id: str` …; loads stored documents; reads environment variables
 - **Processing:**
     - `observe_run_use_case`: Execute Stage 1 metadata pulse and change-gated Stage 2 sketches across scope. Calls `ObserveRunResult`, `RunCostSummary`, `build_coverage_ledger`, `CoverageEntry`, `resolve_object_plan`, `prioritize_columns` …; raises `ObserveError`.
     - `observe_digest_use_case`: Compress stored observations into the 4-axis digest. Calls `ObservationSeries`, `evaluate_conservation_signals`, `evaluate_observations`, `ObserveDigestResult`, `build_coverage_ledger`, `CoverageEntry`; uses the graph change store.
@@ -4069,9 +4074,10 @@ Observation use cases: run, digest, coverage, ignore, and annotation policy upda
     - `observe_unignore_use_case`: Remove matching ignored-window rows so suppressed findings surface again.
     - `observe_get_policy_use_case`: Read raw annotation policy and resolved observation plan for one graph object. Calls `resolve_object_plan`; raises `ObserveError`.
     - `observe_set_policy_use_case`: Attach or update an annotation-driven ObservationPolicy on a graph object. Calls `GraphAnnotation`, `AnnotationProvenance`; uses the graph store; raises `ObserveError`.
+    - `observe_set_source_policy_use_case`: Merge source-wide observation defaults and the cost budget into a source profile. Uses the source store.
     - `observe_add_conservation_use_case`: Attach a cross-layer Measure Conservation rule directly to a downstream object annotation. Calls `GraphAnnotation`, `AnnotationProvenance`; uses the graph store; raises `ObserveError`.
     - `observe_remove_conservation_use_case`: Remove matching Measure Conservation rule(s) from a downstream object annotation. Uses the graph store; raises `ObserveError`.
-    - `_run_stage3_conservation`: Run Stage 3 Measure Conservation and correlated FK orphan checks for eligible edges. Calls `discover_conservation_specs`, `fk_targets_for_graph`, `ConservationCheckContext`, `run_conservation_check`, `ObserveTimeAxis`.
+    - `_run_stage3_conservation`: Run Stage 3 Measure Conservation and correlated FK orphan checks for eligible edges. Calls `discover_conservation_specs`, `fk_targets_for_graph`, `ConservationCheckContext`, `run_conservation_check`, `ObserveTimeAxis`, `month_end`.
 - **Output:** returns `ObserveCoverageResult`, `ObserveDigestResult`, `ObserveIgnoreResult`, `ObserveRunResult`, `dict[str, object]`, `list[IgnoredWindow]`; saves documents to a store
 - **Uses:** `tarel.connectors.application`, `tarel.connectors.contracts`, `tarel.connectors.host`, `tarel.connectors.observe_contracts`, `tarel.errors`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.lineage.application`, `tarel.observe.conservation`, `tarel.observe.contracts`, `tarel.observe.detector`, `tarel.observe.policy`, `tarel.observe.store`, `tarel.runtime`, `tarel.sources.contracts`, `tarel.workspaces.application`
 - **Used by:** `tarel.cli.observe`, `tarel.sdk.observe`
@@ -4142,20 +4148,23 @@ Versioned, dependency-free contracts for integrated TAREL observation.
 
 Pure-stdlib 4-axis detection over stored aggregate sketches (zero ML dependencies).
 
-- **Input:** parameters `cadences: Mapping[str, str | None]`, `coverage_entries: Sequence[CoverageEntry]`, `day: date`, `edges: Sequence[tuple[str, str]]`, `entries: Sequence[CoverageEntry]`, `extra_signals: Sequence[Signal]`, `ignored: set[tuple[str, str | None, str]]`, `latest_runs: set[str]`, `p: dict[str, float]`, `points: dict[str, float]`, `primary_keys: Mapping[str, set[str]]`, `q: dict[str, float]` …
+- **Input:** parameters `cadences: Mapping[str, str | None]`, `coverage_entries: Sequence[CoverageEntry]`, `day: date`, `edges: Sequence[tuple[str, str]]`, `encoding: str | None`, `entries: Sequence[CoverageEntry]`, `extra_signals: Sequence[Signal]`, `ignored: set[tuple[str, str | None, str]]`, `latest_runs: set[str]`, `monthly: bool`, `p: dict[str, float]`, `points: dict[str, float]` …
 - **Processing:**
     - `Baseline`: record with fields median, scale, spread, points.
     - `Baseline.score`: score; returns `float`.
     - `Baseline.band`: band; returns `tuple[float, float]`.
     - `Baseline.noisy`: noisy; returns `bool`.
     - `ObservationSeries`: In-memory index of stored observations per bucket and per run.
+    - `_run_day`: The as-of day encoded in a run id (`run_YYYYMMDD_...` or legacy `YYYYMMDDT...`).
+    - `month_grained_objects`: Objects with a month encoding whose row buckets really are month starts.
     - `build_coverage_ledger`: build coverage ledger; returns `CoverageLedger`. Calls `CoverageLedger`.
+    - `evaluation_bucket`: The bucket judged on `day`: the day itself, or the last closed month for month grains.
     - `baseline`: baseline; returns `Baseline | None`.
     - `tvd`: tvd; returns `float`.
     - `EvaluationOutput`: record with fields findings, notable, pulse, edge_shifts, noisy, suppressed_findings.
     - `evaluate_observations`: Evaluate all 4 axes and fold signals into per-object findings & pulse entries. Calls `Signal`, `PulseEntry`.
-- **Output:** returns `Baseline | None`, `CoverageLedger`, `EvaluationOutput`, `bool`, `float`, `tuple[float, float]`
-- **Uses:** `tarel.observe.contracts`
+- **Output:** returns `Baseline | None`, `CoverageLedger`, `EvaluationOutput`, `bool`, `date`, `float`, `set[str]`, `tuple[float, float]`
+- **Uses:** `tarel.connectors.observe_contracts`, `tarel.observe.contracts`
 - **Used by:** `tarel.observe.application`
 
 ### `src/tarel/observe/policy.py`
@@ -4186,6 +4195,7 @@ SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
 - **Processing:**
     - `ObservationStore`: Local filesystem store under `<state_root>/anomaly/` (never writes `.tarel/graphs/`).
     - `ObservationStore.load_version_tokens`: Return `{object_id: (version_token, last_modified_at)}` for change-gating Stage 2.
+    - `ObservationStore.load_sketch_state`: Return `{object_id: (axis_signature, sketched_on)}` of the last Stage 2 windows.
     - `ObservationStore.load_latest_coverage`: Return the latest recorded CoverageEntry payload per `(graph, object_id)`.
     - `ObservationStore.record_run`: record run; returns `int`.
     - `ObservationStore.append_to_run`: Attach auxiliary stage observations/state to an existing logical run.
@@ -4196,6 +4206,7 @@ SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
     - `ObservationStore.list_ignores`: List recorded ignored windows, optionally filtered by object or bucket date. Calls `IgnoredWindow`.
     - `ObservationStore.remove_ignore`: Delete matching ignored-window rows and return how many were removed. Raises `ObserveError`.
     - `ObservationStore.record_conservation_outcomes`: record conservation outcomes; returns `None`.
+    - `ObservationStore.remove_conservation_outcomes`: Delete retired conservation_results rows so removed rules do not stay active.
     - `ObservationStore.load_conservation_breaches`: Return active conservation breaches `(object_id, field, upstream, ratio, details)`.
     - `ObservationStore.write_signals_sidecar`: Atomically write `<state_root>/anomaly/<graph>.signals.json` (v0.2 contract). Calls `write_atomic`; raises `ObserveError`.
 - **Output:** returns `Path`, `dict[str, tuple[str | None, str | None]]`, `dict[tuple[str, str], dict[str, Any]]`, `int`, `list[IgnoredWindow]`, `list[tuple[str, str | None, str | None, float, dict[str, Any]]]`, `list[tuple[str, str, StoredObservation]]`, `set[tuple[str, str | None, str]]`, `tuple[dict[str, str], dict[str, str | None], str | None, RunCostSummary | None]`; replaces state files atomically; runs database queries
@@ -5230,7 +5241,7 @@ TAREL Hub discovery, project suggestion, and explicit installation facade.
 
 SDK facade for integrated TAREL observation (1:1 parity with `tarel observe`).
 
-- **Input:** parameters `areas: Sequence[str]`, `as_of: str | None`, `bucket_date: str | None`, `bucket_date: str`, `cadence: str | None`, `compact: bool`, `downstream_field: str | None`, `downstream_field: str`, `downstream_object_id: str`, `force_stage2: bool`, `grain: str`, `graph: str` …
+- **Input:** parameters `areas: Sequence[str]`, `as_of: str | None`, `bucket_date: str | None`, `bucket_date: str`, `budget: Mapping[str, float | int] | None`, `cadence: str | None`, `clear: bool`, `compact: bool`, `default_level: str | None`, `downstream_field: str | None`, `downstream_field: str`, `downstream_object_id: str` …
 - **Processing:**
     - `ObserveAPI`: Run aggregate-only observations, inspect coverage honesty, and read digests.
     - `ObserveAPI.run`: run; returns `ObserveRunResult`. Calls `observe_run_use_case`.
@@ -5241,6 +5252,7 @@ SDK facade for integrated TAREL observation (1:1 parity with `tarel observe`).
     - `ObserveAPI.unignore`: unignore; returns `dict[str, object]`. Calls `observe_unignore_use_case`.
     - `ObserveAPI.get_policy`: get policy; returns `dict[str, object]`. Calls `observe_get_policy_use_case`.
     - `ObserveAPI.set_policy`: set policy; returns `dict[str, object]`. Calls `observe_set_policy_use_case`.
+    - `ObserveAPI.set_source_policy`: Merge source-wide defaults and the cost budget; permissions are never widened. Calls `observe_set_source_policy_use_case`.
     - `ObserveAPI.add_conservation`: add conservation; returns `dict[str, object]`. Calls `observe_add_conservation_use_case`.
     - `ObserveAPI.remove_conservation`: remove conservation; returns `dict[str, object]`. Calls `observe_remove_conservation_use_case`.
 - **Output:** returns `ObserveCoverageResult`, `ObserveDigestResult`, `ObserveIgnoreResult`, `ObserveRunResult`, `dict[str, object]`, `list[IgnoredWindow]`

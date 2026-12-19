@@ -34,6 +34,7 @@ from tarel.connectors.contracts import (
     SampleResult,
 )
 from tarel.connectors.observe_contracts import (
+    MONTH_ENCODINGS,
     CheckBucketValue,
     ObjectMetadataSnapshot,
     ObserveCheckRequest,
@@ -375,6 +376,8 @@ class FilesConnector:
             t_enc = request.time_axis.encoding
             start_d = date.fromisoformat(request.time_axis.start_date)
             end_d = date.fromisoformat(request.time_axis.end_date)
+            if t_enc in MONTH_ENCODINGS:
+                start_d = start_d.replace(day=1)  # month rows cover the whole start month
 
         sums_by_bucket: dict[str, float] = {}
         rows_by_bucket: dict[str, int] = {}
@@ -616,6 +619,19 @@ def _parse_row_date(value: str, encoding: str) -> date | None:
     raw = value.strip()
     if not raw:
         return None
+    if encoding == "yyyy_mm_text":
+        try:
+            return date(int(raw[0:4]), int(raw[5:7]), 1) if raw[4:5] == "-" else None
+        except ValueError:
+            return None
+    if encoding == "yyyymm_int":
+        num = _parse_int(raw)
+        if num is None or num < 100001 or num > 999912:
+            return None
+        try:
+            return date(num // 100, num % 100, 1)
+        except ValueError:
+            return None
     if encoding == "yyyymmdd_int":
         num = _parse_int(raw)
         if num is None or num < 10000101 or num > 99991231:

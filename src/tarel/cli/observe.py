@@ -7,11 +7,13 @@ from pathlib import Path
 
 from tarel.cli._args import Subcommands, add_format_argument, add_scope_arguments
 from tarel.cli._output import print_json
+from tarel.connectors.observe_contracts import TIME_ENCODINGS
 from tarel.observe.contracts import (
     OBSERVE_LEVELS,
     VALID_CADENCES,
     ObserveCoverageResult,
     ObserveDigestResult,
+    ObserveError,
     ObserveRunResult,
 )
 
@@ -74,6 +76,15 @@ def register(subcommands: Subcommands) -> None:
         dest="status_filter",
         choices=("observed", "degraded", "blind", "anomalous", "active", "static", "empty"),
         help="Filter returned pulse entries by state or coverage status.",
+    )
+    digest_p.add_argument(
+        "--min-observed-pct",
+        type=float,
+        metavar="PCT",
+        help=(
+            "Exit 1 when fewer than PCT percent of in-scope objects are observed "
+            "(default: exit 1 only when nothing in scope is observed)."
+        ),
     )
     digest_p.add_argument(
         "--format",
@@ -168,7 +179,11 @@ def register(subcommands: Subcommands) -> None:
     pol_p.add_argument("--level", choices=OBSERVE_LEVELS, help="Observation intensity level.")
     pol_p.add_argument("--cadence", choices=sorted(VALID_CADENCES), help="Expected update cadence.")
     pol_p.add_argument("--time-field", help="Explicit semantic time field name.")
-    pol_p.add_argument("--time-encoding", help="Explicit semantic time encoding.")
+    pol_p.add_argument(
+        "--time-encoding",
+        choices=sorted(TIME_ENCODINGS),
+        help="Explicit semantic time encoding; month encodings bucket on the month start.",
+    )
     pol_p.add_argument(
         "--min-cohort-size", type=int, help="Minimum k-cohort size for quantiles/TVD."
     )
@@ -178,6 +193,42 @@ def register(subcommands: Subcommands) -> None:
         help="Leave annotation in draft state instead of marking validated.",
     )
     add_format_argument(pol_p, default="text")
+
+    src_p = actions.add_parser(
+        "source",
+        help="Set source-wide observation defaults and the per-source cost budget.",
+    )
+    src_p.add_argument("source", help="Logical source name.")
+    src_p.add_argument(
+        "--state-root",
+        type=Path,
+        help="Explicit private TAREL state root; defaults to .tarel in the current directory.",
+    )
+    src_p.add_argument(
+        "--default-level", choices=OBSERVE_LEVELS, help="Level for objects without an override."
+    )
+    src_p.add_argument(
+        "--max-level", choices=OBSERVE_LEVELS, help="Clamp every object of this source."
+    )
+    src_p.add_argument("--cadence", choices=sorted(VALID_CADENCES), help="Default cadence.")
+    src_p.add_argument(
+        "--min-cohort-size", type=int, help="Default minimum k-cohort size for quantiles/TVD."
+    )
+    src_p.add_argument("--max-query-seconds", type=float, help="Budget: one source query.")
+    src_p.add_argument("--max-source-seconds", type=float, help="Budget: whole source per run.")
+    src_p.add_argument(
+        "--max-stage2-objects", type=int, help="Budget: Stage 2 window objects per run."
+    )
+    src_p.add_argument("--max-columns", type=int, help="Budget: sketched columns per object.")
+    src_p.add_argument(
+        "--max-file-bytes", type=int, help="Budget: largest file the files connector streams."
+    )
+    src_p.add_argument(
+        "--clear",
+        action="store_true",
+        help="Drop the stored source policy before applying the given values.",
+    )
+    add_format_argument(src_p, default="text")
 
     con_p = actions.add_parser(
         "conserve",
@@ -238,6 +289,7 @@ def dispatch(args: argparse.Namespace) -> int | None:
         observe_remove_conservation_use_case,
         observe_run_use_case,
         observe_set_policy_use_case,
+        observe_set_source_policy_use_case,
         observe_unignore_use_case,
     )
     from tarel.runtime import TarelRuntime
@@ -267,6 +319,11 @@ def dispatch(args: argparse.Namespace) -> int | None:
         return 0
 
     if action == "digest":
+        pct = args.min_observed_pct
+        if pct is not None and not 0.0 <= pct <= 100.0:
+            raise ObserveError(
+                "invalid_min_observed_pct", "--min-observed-pct must be between 0 and 100."
+            )
         digest = observe_digest_use_case(
             graphs=tuple(args.graphs or ()),
             workspace=args.workspace,
@@ -284,7 +341,7 @@ def dispatch(args: argparse.Namespace) -> int | None:
             print_json(digest.to_dict())
         else:
             print(_format_digest(digest))
-        return 6 if digest.anomalies else 0
+        return _digest_exit_status(digest, args.min_observed_pct)
 
     if action == "coverage":
         cov = observe_coverage_use_case(
@@ -401,6 +458,34 @@ def dispatch(args: argparse.Namespace) -> int | None:
             )
         return 0
 
+    if action == "source":
+        budget = {
+            key: value
+            for key, value in (
+                ("max_query_seconds", args.max_query_seconds),
+                ("max_source_seconds", args.max_source_seconds),
+                ("max_stage2_objects", args.max_stage2_objects),
+                ("max_columns", args.max_columns),
+                ("max_file_bytes", args.max_file_bytes),
+            )
+            if value is not None
+        }
+        changed = observe_set_source_policy_use_case(
+            source=args.source,
+            default_level=args.default_level,
+            max_level=args.max_level,
+            cadence=args.cadence,
+            min_cohort_size=args.min_cohort_size,
+            budget=budget or None,
+            clear=bool(args.clear),
+            runtime=runtime,
+        )
+        if args.format == "json":
+            print_json(changed)
+        else:
+            print(f"Updated observe policy on source {args.source}: {changed['observe']}")
+        return 0
+
     if action == "conserve":
         added = observe_add_conservation_use_case(
             graph=args.graph,
@@ -443,6 +528,23 @@ def dispatch(args: argparse.Namespace) -> int | None:
         return 0
 
     return None
+
+
+def _digest_exit_status(digest: ObserveDigestResult, min_observed_pct: float | None) -> int:
+    """6 = active findings; 1 = coverage too thin to call the scope clean; 0 = clean.
+
+    A scope where nothing is observed has no findings by construction, so it must not exit 0.
+    """
+    if digest.anomalies:
+        return 6
+    cov = digest.coverage
+    if cov.observed + cov.degraded == 0:
+        return 1
+    if min_observed_pct is not None:
+        observed_pct = 100.0 * cov.observed / cov.total if cov.total else 0.0
+        if observed_pct < min_observed_pct:
+            return 1
+    return 0
 
 
 def _add_target_args(parser: argparse.ArgumentParser) -> None:
@@ -495,7 +597,9 @@ def _format_digest(digest: ObserveDigestResult) -> str:
         "",
         f"FINDINGS ({len(digest.anomalies)} active{suppressed_note})",
     ]
-    if not digest.anomalies:
+    if not digest.anomalies and digest.coverage.observed + digest.coverage.degraded == 0:
+        lines.append("  None found, but nothing in scope is observed: this is not a clean result.")
+    elif not digest.anomalies:
         lines.append("  None.")
     else:
         for idx, item in enumerate(digest.anomalies, 1):
