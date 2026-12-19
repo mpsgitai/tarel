@@ -668,10 +668,10 @@ class ObservationStore:
         *,
         graph_name: str,
         object_id: str,
-        pairs: Sequence[tuple[str | None, str | None]] = (),
+        removed_specs: Sequence[tuple[str | None, str | None, str | None]] = (),
         remove_all: bool = False,
     ) -> int:
-        """Delete retired conservation_results rows so removed rules do not stay active."""
+        """Delete retired conservation_results rows matching removed rule identities."""
         if not self.db_path.is_file():
             return 0
         with closing(self._connect()) as conn, conn:
@@ -682,7 +682,7 @@ class ObservationStore:
                 )
                 return int(cur.rowcount or 0)
             deleted = 0
-            for upstream_id, field_name in pairs:
+            for upstream_id, upstream_field, field_name in removed_specs:
                 clauses = ["graph_name = ?", "object_id = ?"]
                 params: list[object] = [graph_name, object_id]
                 if upstream_id is not None:
@@ -691,11 +691,29 @@ class ObservationStore:
                 if field_name is not None:
                     clauses.append("field_name = ?")
                     params.append(field_name)
-                cur = conn.execute(
-                    f"DELETE FROM conservation_results WHERE {' AND '.join(clauses)}",
+                rows = conn.execute(
+                    f"SELECT upstream_object_id, field_name, details_json "
+                    f"FROM conservation_results WHERE {' AND '.join(clauses)}",
                     tuple(params),
-                )
-                deleted += int(cur.rowcount or 0)
+                ).fetchall()
+                for row_up, row_field, raw_details in rows:
+                    if upstream_field is not None:
+                        try:
+                            details = json.loads(raw_details)
+                        except json.JSONDecodeError:
+                            details = {}
+                        stored_up_field = (
+                            details.get("upstream_field") if isinstance(details, dict) else None
+                        )
+                        if stored_up_field is not None and stored_up_field != upstream_field:
+                            continue
+                    cur = conn.execute(
+                        "DELETE FROM conservation_results "
+                        "WHERE graph_name = ? AND object_id = ? "
+                        "AND upstream_object_id = ? AND field_name = ?",
+                        (graph_name, object_id, row_up, row_field),
+                    )
+                    deleted += int(cur.rowcount or 0)
             return deleted
 
     def load_conservation_breaches(

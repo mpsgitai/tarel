@@ -357,6 +357,7 @@ def evaluate_observations(
                     value=0.0,
                 ),
                 True,
+                metric_name="rows",
             )
         cadence = cadences.get(obj)
         fresh = _effective_freshness_h(series, obj, day, grain(obj))
@@ -377,6 +378,7 @@ def evaluate_observations(
                         expected_range=(0.0, limit),
                     ),
                     True,
+                    metric_name="freshness_h",
                 )
         # Spreadsheet / file-native quality metrics
         hdr = series.latest_scalars.get((obj, None, "header_drift"))
@@ -425,7 +427,7 @@ def evaluate_observations(
         name = f"{label}.{field_name}" if field_name else label
         if metric == "rows" and field_name is None and (monthly or bucket in points):
             for retro in _retroactive_changes(series, key, day, latest_runs, name, encoding):
-                add(retro, True)
+                add(retro, True, metric_name="rows", eval_bucket=bucket)
         if bucket not in points:
             continue
         if metric == "lineage_ratio" and (upstream, obj) not in preserving_edges:

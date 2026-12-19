@@ -1230,9 +1230,10 @@ def observe_remove_conservation_use_case(
         new_ann = replace(node.annotation, observe=existing_raw or None)
         nodes[target_idx] = replace(node, annotation=new_ann)
         gstore.save(replace(doc, nodes=tuple(nodes)))
-        pairs = [
+        removed_specs = [
             (
                 str(item["upstream_object_id"]) if item.get("upstream_object_id") else None,
+                str(item["upstream_field"]) if item.get("upstream_field") else None,
                 str(item["downstream_field"]) if item.get("downstream_field") else None,
             )
             for item in removed_items
@@ -1240,7 +1241,7 @@ def observe_remove_conservation_use_case(
         _store(rt).remove_conservation_outcomes(
             graph_name=graph,
             object_id=downstream_object_id,
-            pairs=pairs,
+            removed_specs=removed_specs,
             remove_all=remove_all,
         )
     return {
