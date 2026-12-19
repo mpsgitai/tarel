@@ -1140,12 +1140,13 @@ def observe_remove_conservation_use_case(
     )
     raw_list = list(existing_raw.get("conservation") or [])
     if remove_all:
+        removed_items = [item for item in raw_list if isinstance(item, dict)]
         remaining: list[object] = []
     else:
-        remaining = [
-            item
-            for item in raw_list
-            if not (
+        removed_items = []
+        remaining = []
+        for item in raw_list:
+            matched = (
                 isinstance(item, dict)
                 and (
                     upstream_object_id is None
@@ -1154,7 +1155,10 @@ def observe_remove_conservation_use_case(
                 and (upstream_field is None or item.get("upstream_field") == upstream_field)
                 and (downstream_field is None or item.get("downstream_field") == downstream_field)
             )
-        ]
+            if matched:
+                removed_items.append(item)
+            else:
+                remaining.append(item)
     removed = len(raw_list) - len(remaining)
     if removed > 0 and node.annotation is not None:
         if remaining:
@@ -1164,6 +1168,19 @@ def observe_remove_conservation_use_case(
         new_ann = replace(node.annotation, observe=existing_raw or None)
         nodes[target_idx] = replace(node, annotation=new_ann)
         gstore.save(replace(doc, nodes=tuple(nodes)))
+        pairs = [
+            (
+                str(item["upstream_object_id"]) if item.get("upstream_object_id") else None,
+                str(item["downstream_field"]) if item.get("downstream_field") else None,
+            )
+            for item in removed_items
+        ]
+        _store(rt).remove_conservation_outcomes(
+            graph_name=graph,
+            object_id=downstream_object_id,
+            pairs=pairs,
+            remove_all=remove_all,
+        )
     return {
         "graph": graph,
         "object_id": downstream_object_id,

@@ -576,6 +576,41 @@ class ObservationStore:
                 ],
             )
 
+    def remove_conservation_outcomes(
+        self,
+        *,
+        graph_name: str,
+        object_id: str,
+        pairs: Sequence[tuple[str | None, str | None]] = (),
+        remove_all: bool = False,
+    ) -> int:
+        """Delete retired conservation_results rows so removed rules do not stay active."""
+        if not self.db_path.is_file():
+            return 0
+        with closing(self._connect()) as conn, conn:
+            if remove_all:
+                cur = conn.execute(
+                    "DELETE FROM conservation_results WHERE graph_name = ? AND object_id = ?",
+                    (graph_name, object_id),
+                )
+                return int(cur.rowcount or 0)
+            deleted = 0
+            for upstream_id, field_name in pairs:
+                clauses = ["graph_name = ?", "object_id = ?"]
+                params: list[object] = [graph_name, object_id]
+                if upstream_id is not None:
+                    clauses.append("upstream_object_id = ?")
+                    params.append(upstream_id)
+                if field_name is not None:
+                    clauses.append("field_name = ?")
+                    params.append(field_name)
+                cur = conn.execute(
+                    f"DELETE FROM conservation_results WHERE {' AND '.join(clauses)}",
+                    tuple(params),
+                )
+                deleted += int(cur.rowcount or 0)
+            return deleted
+
     def load_conservation_breaches(
         self,
         graphs: Sequence[str],

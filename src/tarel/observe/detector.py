@@ -204,6 +204,8 @@ def _signal_is_ignored(
         if isinstance(detail_bucket, str) and len(detail_bucket) == 10:
             buckets.add(detail_bucket)
     candidate_metrics: set[str | None] = {None, sig.category, sig.rule}
+    if sig.category == "conservation":
+        candidate_metrics.add("mass_ratio")
     if metric_name:
         candidate_metrics.add(metric_name)
     if sig.field:

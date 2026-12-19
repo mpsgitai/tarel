@@ -140,11 +140,17 @@ class ObserveSdkHardeningTests(unittest.TestCase):
             self.assertIn(mart_id, anomalous_ids)
             self.assertEqual(d_before.suppressed_findings, 0)
 
-            # Suppress both active findings on 2026-12-10
+            # Suppress fact_id by wildcard and mart_id by stored metric="mass_ratio"
             client.observe.ignore(
-                object_ids=(fact_id, mart_id),
+                object_ids=(fact_id,),
                 bucket_date="2026-12-10",
-                reason="Known holiday promo + calendar backfill pending",
+                reason="Known holiday promo",
+            )
+            client.observe.ignore(
+                object_ids=(mart_id,),
+                bucket_date="2026-12-10",
+                metric="mass_ratio",
+                reason="Calendar backfill pending",
             )
             ignores = client.observe.list_ignores(bucket_date="2026-12-10")
             self.assertEqual(len(ignores), 2)
@@ -282,6 +288,12 @@ class ObserveSdkHardeningTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(json.loads(buf.getvalue())["resolved"]["depth"], "L3")
 
+            # Run observe so conservation_results stores an active breach, then verify
+            # remove_conservation retires the persisted breach immediately.
+            client.observe.run(graphs=(graph_name,), as_of="2026-12-10", lookback_days=10)
+            d_breach = client.observe.digest(graphs=(graph_name,), as_of="2026-12-10")
+            self.assertIn(mart_id, {f.object_id for f in d_breach.anomalies})
+
             rem = client.observe.remove_conservation(
                 graph_name,
                 mart_id,
@@ -290,6 +302,9 @@ class ObserveSdkHardeningTests(unittest.TestCase):
             )
             self.assertEqual(rem["removed"], 1)
             self.assertEqual(rem["remaining"], [])
+
+            d_cleared = client.observe.digest(graphs=(graph_name,), as_of="2026-12-10")
+            self.assertNotIn(mart_id, {f.object_id for f in d_cleared.anomalies})
 
             pol_after = client.observe.get_policy(graph_name, mart_id)
             self.assertEqual(pol_after["conservation"], [])
