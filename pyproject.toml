@@ -53,6 +53,8 @@ mcp = [
 dev = [
   "build>=1.2,<2",
   "mypy>=1.15",
+  # The semantic-model readers and writeback tests exercise YAML sources.
+  "PyYAML>=6,<7",
   "ruff>=0.11",
 ]
 
