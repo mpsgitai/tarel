@@ -37,6 +37,20 @@ from tarel.sdk import Tarel
 _HAS_MCP = importlib.util.find_spec("mcp") is not None
 
 
+_SEMANTIC_OSSIE = {
+    "version": "0.3.0.dev0",
+    "name": "sales",
+    "datasets": [
+        {
+            "name": "fact_sales",
+            "source": "main.fact_sales",
+            "fields": [{"name": "amount_eur", "expression": {"sql": "amount_eur"}}],
+            "metrics": [{"name": "revenue", "expression": {"sql": "SUM(amount_eur)"}}],
+        }
+    ],
+}
+
+
 def _build_synthetic_workspace(tmp_path: Path) -> tuple[Path, Tarel]:
     """Create a synthetic TAREL state root with graph, workspace, lineage, and focus."""
     state_root = tmp_path / ".tarel"
@@ -309,6 +323,64 @@ class TestTarelMcpServer(unittest.TestCase):
                         self.assertEqual(mcp, cli)
             finally:
                 os.chdir(previous)
+
+    def test_semantic_tools_print_what_the_cli_prints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_root, sdk = _build_synthetic_workspace(Path(tmp))
+            source = Path(tmp) / "sales.ossie.json"
+            source.write_text(json.dumps(_SEMANTIC_OSSIE), encoding="utf-8")
+            sdk.semantic.import_file("sales", source=source, graph="retail")
+            dispatcher = TarelMcpDispatcher(McpServerConfig(state_root=state_root, profile="meta"))
+            calls = (
+                (dispatcher.semantic_inspect(action="formats"), ["semantic", "formats"]),
+                (dispatcher.semantic_inspect(action="list"), ["semantic", "list"]),
+                (
+                    dispatcher.semantic_inspect(action="show", name="sales"),
+                    ["semantic", "show", "sales"],
+                ),
+                (
+                    dispatcher.semantic_impact(
+                        graph="retail", fields=["main.fact_sales.amount_eur"]
+                    ),
+                    ["semantic", "impact", "--graph", "retail", "--field",
+                     "main.fact_sales.amount_eur"],
+                ),
+            )
+            previous = Path.cwd()
+            os.chdir(tmp)
+            try:
+                for mcp_payload, arguments in calls:
+                    with self.subTest(command=arguments[:3]):
+                        output = io.StringIO()
+                        with contextlib.redirect_stdout(output):
+                            code = cli_main([*arguments, "--format", "json"])
+                        self.assertEqual(code, 0)
+                        mcp = {key: value for key, value in mcp_payload.items()
+                               if key != "status"}
+                        self.assertEqual(mcp, json.loads(output.getvalue()))
+            finally:
+                os.chdir(previous)
+            impact = calls[-1][0]
+            self.assertEqual(impact["status"], "ok")
+            self.assertEqual(impact["counts"], {"affected": 2, "unknown": 0, "not_affected": 0})
+
+    def test_semantic_show_holds_the_character_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_root, sdk = _build_synthetic_workspace(Path(tmp))
+            large = json.loads(json.dumps(_SEMANTIC_OSSIE))
+            large["description"] = "x" * 20_000
+            source = Path(tmp) / "large.ossie.json"
+            source.write_text(json.dumps(large), encoding="utf-8")
+            sdk.semantic.import_file("large", source=source, graph="retail")
+            dispatcher = TarelMcpDispatcher(McpServerConfig(state_root=state_root, profile="meta"))
+            capped = dispatcher.semantic_inspect(action="show", name="large")
+            self.assertEqual(capped["status"], "ok")
+            self.assertTrue(capped["truncated"])
+            self.assertEqual(capped["summary"]["name"], "large")
+            self.assertLessEqual(len(json.dumps(capped)), 16_000)
+            whole = dispatcher.semantic_inspect(action="show", name="large", max_characters=64_000)
+            self.assertNotIn("truncated", whole)
+            self.assertEqual(whole["name"], "large")
 
     def test_compact_reads_page_with_budget_and_cursor(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -88,4 +88,6 @@ def _load_yaml(content: str, *, error_code: str, label: str) -> object:
     except SemanticFailure:
         raise
     except yaml.YAMLError as exc:
-        raise SemanticFailure(error_code, f"Could not parse {label} YAML.") from exc
+        mark = getattr(exc, "problem_mark", None)
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
+        raise SemanticFailure(error_code, f"Could not parse {label} YAML{where}.") from exc

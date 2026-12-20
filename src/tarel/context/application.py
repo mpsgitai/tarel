@@ -123,9 +123,17 @@ def compile_context_use_case(
             scope=context_scope,
         )
     elif mode == "lexical":
+        from tarel.retrieval.search_application import semantic_validated_only
+        from tarel.semantics.application import semantic_search_sources_use_case
+
         result = compile_context(
             graph,
             query,
+            semantic_sources=semantic_search_sources_use_case(
+                graph.name,
+                validated_only=semantic_validated_only(selected_states),
+                runtime=runtime,
+            ),
             namespace=namespace,
             seed_limit=seed_limit,
             max_objects=max_objects,

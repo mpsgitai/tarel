@@ -1025,7 +1025,7 @@ function sourceSemanticCards(entries, title) {
   if (!entries.length) return "";
   return `<section class="detail-section source-semantics"><h3>${escapeHtml(title)} · ${entries.length}</h3><p class="semantic-origin">Imported values remain separate. Saving creates a TAREL overlay; the original source snapshot stays unchanged.</p>${entries.map(entry => `
     <form class="source-semantic-card source-semantic-form" data-import-name="${escapeAttr(entry.import_name)}" data-target-id="${escapeAttr(entry.target_id)}" data-revision="${escapeAttr(entry.import_revision)}">
-      <header><span><strong>${escapeHtml(entry.display_label || entry.field_label || entry.name)}</strong><small>${escapeHtml(entry.import_name)} · ${escapeHtml(entry.kind)}</small></span><span class="source-state">${entry.patch_count ? `${entry.patch_count} edit${entry.patch_count === 1 ? "" : "s"}` : "source"}</span></header>
+      <header><span><strong>${escapeHtml(entry.display_label || entry.field_label || entry.name)}</strong><small>${escapeHtml(entry.import_name)} · ${escapeHtml(entry.kind)}</small></span><span class="source-state" data-review-state="${escapeAttr(entry.review_state || "imported")}">${escapeHtml((entry.review_state || "imported").replaceAll("_", " "))}</span></header>
       ${canWrite("graph") ? `<label><span>Description</span><textarea name="description">${escapeHtml(entry.description || "")}</textarea></label>
       <label class="form-half"><span>Synonyms · one per line</span><textarea class="short-textarea" name="synonyms">${escapeHtml((entry.synonyms || []).join("\n"))}</textarea></label>
       <label><span>Edit reason · optional</span><input name="reason" maxlength="2000" placeholder="${REASON_PLACEHOLDER}" /></label>`

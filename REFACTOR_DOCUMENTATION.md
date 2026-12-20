@@ -272,7 +272,7 @@ Crash-safe replacement of state files.
     - `write_atomic`: Replace ``path`` with ``text`` atomically. Calls `state_write_lock`.
 - **Output:** deletes files; writes temporary files
 - **Uses:** `tarel.file_lock`
-- **Used by:** `tarel.demo`, `tarel.discovery.store`, `tarel.entity_resolution.store`, `tarel.focus.store`, `tarel.graph.change_store`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.store`, `tarel.lineage.change_store`, `tarel.lineage.store`, `tarel.logical_joins.store`, `tarel.metrics.store`, `tarel.object_bindings.application`, `tarel.object_families.proposals`, `tarel.object_families.store`, `tarel.observe.store`, `tarel.reference_mapping.store`, `tarel.retrieval.settings`, `tarel.semantic_concepts.store`, `tarel.semantics.store`, `tarel.sources.store`, `tarel.sync.store`, `tarel.topology.store`, `tarel.workspaces.store`
+- **Used by:** `tarel.demo`, `tarel.discovery.store`, `tarel.entity_resolution.store`, `tarel.focus.store`, `tarel.graph.change_store`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.store`, `tarel.lineage.change_store`, `tarel.lineage.store`, `tarel.logical_joins.store`, `tarel.metrics.store`, `tarel.object_bindings.application`, `tarel.object_families.proposals`, `tarel.object_families.store`, `tarel.observe.store`, `tarel.reference_mapping.store`, `tarel.retrieval.settings`, `tarel.semantic_concepts.store`, `tarel.semantics.bridge_application`, `tarel.semantics.store`, `tarel.sources.store`, `tarel.sync.store`, `tarel.topology.store`, `tarel.workspaces.store`
 
 ### `src/tarel/budget.py`
 
@@ -585,6 +585,21 @@ Small, dependency-free terminal styling for interactive commands.
     - `preferred_format`: ``TAREL_FORMAT`` when it names a known format; ``tarel.cli.main`` warns about others.
 - **Output:** returns `Style`, `bool`, `str`, `str | None`
 - **Used by:** `tarel.cli`, `tarel.cli._args`, `tarel.cli._bundle_dialog`, `tarel.cli._pretty`, `tarel.cli.bundle`
+
+### `src/tarel/cli/_text_semantic.py`
+
+Plain-text layouts for ``tarel semantic``; ``--format json`` stays the complete payload.
+
+- **Input:** parameters `document: SemanticImportDocument`, `include_source: bool`, `payload: dict[str, Any]`
+- **Processing:**
+    - `show_lines`: show lines; returns `list[str]`. Calls `review_states`.
+    - `compare_lines`: compare lines; returns `list[str]`.
+    - `export_lines`: export lines; returns `list[str]`.
+    - `apply_lines`: apply lines; returns `list[str]`.
+    - `run_lines`: run lines; returns `list[str]`.
+- **Output:** returns `list[str]`
+- **Uses:** `tarel.semantics.contracts`, `tarel.semantics.model`
+- **Used by:** `tarel.cli.semantic`
 
 ### `src/tarel/cli/annotation.py`
 
@@ -1028,18 +1043,28 @@ Thin CLI over shared retrieval configuration and model discovery.
 
 ### `src/tarel/cli/semantic.py`
 
-Thin CLI adapter for semantic-model imports.
+Thin CLI adapter for semantic-model imports and Semantic Bridge workflows.
 
 - **Input:** parameters `args: argparse.Namespace`, `subcommands: argparse._SubParsersAction[argparse.ArgumentParser]`
 - **Processing:**
     - `register`: register; returns `None`. Calls `add_format_argument`.
     - `dispatch`: dispatch; returns `int | None`.
+    - `_run_formats`: formats; returns `int`. Calls `semantic_formats_use_case`.
     - `_run_import`: import; returns `int`. Calls `import_semantic_use_case`.
     - `_run_list`: list; returns `int`. Calls `list_semantic_imports_use_case`.
-    - `_run_show`: show; returns `int`. Calls `load_semantic_import_use_case`.
+    - `_run_show`: show; returns `int`. Calls `load_semantic_import_use_case`, `print_json`, `show_lines`.
+    - `_run_bind`: bind; returns `int`. Calls `bind_semantic_import_use_case`.
     - `_run_edit`: edit; returns `int`. Calls `edit_semantic_source_use_case`, `read_semantic_patch`.
+    - `_run_review`: review; returns `int`. Calls `review_semantic_target_use_case`.
+    - `_run_plan`: plan; returns `int`. Calls `plan_semantic_refresh_use_case`.
+    - `_run_propose`: propose; returns `int`. Calls `propose_semantic_writeback_use_case`.
+    - `_run_apply`: apply; returns `int`. Calls `apply_semantic_writeback_use_case`, `apply_lines`.
+    - `_run_export`: export; returns `int`. Calls `export_semantic_use_case`, `export_lines`.
+    - `_run_compare`: compare; returns `int`. Calls `compare_semantic_use_case`, `compare_lines`.
+    - `_run_impact`: impact; returns `int`. Calls `impact_semantic_use_case`.
+    - `_run_bridge`: bridge; returns `int`. Calls `run_semantic_bridge_use_case`, `run_lines`.
 - **Output:** returns `int | None`; prints JSON to stdout; prints to the terminal
-- **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.semantics.application`
+- **Uses:** `tarel.cli._args`, `tarel.cli._output`, `tarel.cli._text_semantic`, `tarel.semantics.application`, `tarel.semantics.bridge_application`, `tarel.semantics.export`
 
 ### `src/tarel/cli/source.py`
 
@@ -1542,7 +1567,7 @@ Context use cases: compile, prefix, describe, compare and assess context packets
     - `compare_context_packets_use_case`: compare context packets (use case); returns `ContextDelta`. Calls `load_context_packet`.
     - `context_packet_impact_use_case`: context packet impact (use case); returns `ContextPacketImpact`. Calls `graph_revision`, `load_context_packet`, `context_packet_graph_identity`, `context_packet_impact`; uses the graph change store, graph store.
 - **Output:** returns `ContextBrief`, `ContextDelta`, `ContextPacketDiff`, `ContextPacketImpact`, `ContextResult`, `tuple[ContextPacketDiff, ContextDelta]`
-- **Uses:** `tarel.annotations.states`, `tarel.anomaly_signals`, `tarel.context.bootstrap`, `tarel.context.compiler`, `tarel.context.guidance`, `tarel.context.hints_application`, `tarel.context.output`, `tarel.context.packets`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.metrics.retrieval`, `tarel.retrieval.ranking`, `tarel.retrieval.search_application`, `tarel.runtime`, `tarel.search`, `tarel.workspaces.application`, `tarel.workspaces.projection`, `tarel.workspaces.scope`
+- **Uses:** `tarel.annotations.states`, `tarel.anomaly_signals`, `tarel.context.bootstrap`, `tarel.context.compiler`, `tarel.context.guidance`, `tarel.context.hints_application`, `tarel.context.output`, `tarel.context.packets`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.metrics.retrieval`, `tarel.retrieval.ranking`, `tarel.retrieval.search_application`, `tarel.runtime`, `tarel.search`, `tarel.semantics.application`, `tarel.workspaces.application`, `tarel.workspaces.projection`, `tarel.workspaces.scope`
 - **Used by:** `tarel.cli.context`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.sdk.context`, `tarel.ui.query_tools`
 
 ### `src/tarel/context/bootstrap.py`
@@ -2287,7 +2312,7 @@ The exception hierarchy shared by every TAREL package.
     - `unknown_name_error`: A retryable "name not found" failure that previews the names that would be accepted.
     - `name_preview`: At most five accepted names: close spellings of ``value`` first, then sorted order.
 - **Output:** returns `ErrorT`, `dict[str, object]`, `list[str]`
-- **Used by:** `tarel.agents`, `tarel.annotations.contracts`, `tarel.anomaly_signals`, `tarel.budget`, `tarel.bundle.contracts`, `tarel.cli`, `tarel.cli._pretty`, `tarel.connectors.contracts`, `tarel.context.compiler`, `tarel.demo`, `tarel.discovery.contracts`, `tarel.discovery.coverage`, `tarel.discovery.identity`, `tarel.entity_resolution.contracts`, `tarel.expansion.contracts`, `tarel.focus.contracts`, `tarel.focus.store`, `tarel.graph.application`, `tarel.graph.contracts`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.hub.contracts`, `tarel.knowledge.contracts`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.store`, `tarel.lineage.trace_application`, `tarel.logical_joins.contracts`, `tarel.mcp.contracts`, `tarel.metric_semantics`, `tarel.metrics.application`, `tarel.metrics.contracts`, `tarel.metrics.resolve`, `tarel.object_bindings.contracts`, `tarel.object_families.contracts`, `tarel.observe.application`, `tarel.observe.contracts`, `tarel.packages.contracts`, `tarel.providers.contracts`, `tarel.reference_mapping.contracts`, `tarel.relationships.core`, `tarel.retrieval.contracts`, `tarel.search`, `tarel.semantic_concepts.contracts`, `tarel.semantics.contracts`, `tarel.sources.contracts`, `tarel.sync.application`, `tarel.sync.contracts`, `tarel.sync.inbox`, `tarel.topology.contracts`, `tarel.topology.endpoint_contracts`, `tarel.ui.contracts`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.workspaces.contracts`, `tarel.workspaces.overview`, `tarel.workspaces.store`
+- **Used by:** `tarel.agents`, `tarel.annotations.contracts`, `tarel.anomaly_signals`, `tarel.budget`, `tarel.bundle.contracts`, `tarel.cli`, `tarel.cli._pretty`, `tarel.connectors.contracts`, `tarel.context.compiler`, `tarel.demo`, `tarel.discovery.contracts`, `tarel.discovery.coverage`, `tarel.discovery.identity`, `tarel.entity_resolution.contracts`, `tarel.expansion.contracts`, `tarel.focus.contracts`, `tarel.focus.store`, `tarel.graph.application`, `tarel.graph.contracts`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.hub.contracts`, `tarel.knowledge.contracts`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.store`, `tarel.lineage.trace_application`, `tarel.logical_joins.contracts`, `tarel.mcp.contracts`, `tarel.metric_semantics`, `tarel.metrics.application`, `tarel.metrics.contracts`, `tarel.metrics.resolve`, `tarel.object_bindings.contracts`, `tarel.object_families.contracts`, `tarel.observe.application`, `tarel.observe.contracts`, `tarel.packages.contracts`, `tarel.providers.contracts`, `tarel.reference_mapping.contracts`, `tarel.relationships.core`, `tarel.retrieval.contracts`, `tarel.search`, `tarel.semantic_concepts.contracts`, `tarel.semantics.bridge_application`, `tarel.semantics.errors`, `tarel.sources.contracts`, `tarel.sync.application`, `tarel.sync.contracts`, `tarel.sync.inbox`, `tarel.topology.contracts`, `tarel.topology.endpoint_contracts`, `tarel.ui.contracts`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.workspaces.contracts`, `tarel.workspaces.overview`, `tarel.workspaces.store`
 
 ### `src/tarel/expansion/__init__.py`
 
@@ -2355,7 +2380,7 @@ Small process locks for cooperating local file writers.
     - `file_lock`: Hold an exclusive OS lock on ``path`` for the ``with`` block, waiting up to ``timeout``.
     - `state_write_lock`: Serialize document publication and package snapshot capture, not generation.
 - **Output:** returns `AbstractContextManager[None]`, `Iterator[None]`
-- **Used by:** `tarel.atomic`, `tarel.graph.store`, `tarel.metrics.store`, `tarel.packages.application`, `tarel.sync.inbox`, `tarel.sync.store`
+- **Used by:** `tarel.atomic`, `tarel.graph.store`, `tarel.metrics.store`, `tarel.packages.application`, `tarel.semantics.bridge_application`, `tarel.sync.inbox`, `tarel.sync.store`
 
 ### `src/tarel/focus/__init__.py`
 
@@ -2556,7 +2581,7 @@ Dependency-free graph contracts and explicit JSON serialization.
     - `GraphDocument.from_dict`: from dict; returns `GraphDocument`.
 - **Output:** returns `AnnotationEvidence`, `AnnotationProvenance`, `GraphAnnotation`, `GraphDocument`, `GraphEdge`, `GraphNode`, `dict[str, Any] | None`, `dict[str, GraphNode]`, `dict[str, object]`
 - **Uses:** `tarel.errors`
-- **Used by:** `tarel.annotations.application`, `tarel.annotations.apply`, `tarel.annotations.contracts`, `tarel.annotations.coverage`, `tarel.annotations.review`, `tarel.annotations.runner`, `tarel.annotations.states`, `tarel.annotations.tasks`, `tarel.anomaly_signals`, `tarel.cli._output`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.compiler`, `tarel.context.grounding`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.context.packets`, `tarel.discovery.advice`, `tarel.discovery.checks`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.enrichment`, `tarel.entity_resolution.application`, `tarel.entity_resolution.discovery`, `tarel.entity_resolution.projection`, `tarel.focus.application`, `tarel.focus.core`, `tarel.graph.application`, `tarel.graph.build`, `tarel.graph.change_store`, `tarel.graph.changes`, `tarel.graph.projection`, `tarel.graph.reads`, `tarel.graph.refresh`, `tarel.graph.revision`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.application`, `tarel.knowledge.core`, `tarel.lineage.application`, `tarel.lineage.directions`, `tarel.lineage.runtime_application`, `tarel.lineage.traversal`, `tarel.logical_joins.application`, `tarel.mcp.tools`, `tarel.metrics.application`, `tarel.metrics.candidates`, `tarel.metrics.check`, `tarel.metrics.resolve`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.observe.application`, `tarel.observe.conservation`, `tarel.observe.policy`, `tarel.packages.application`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.relationships.core`, `tarel.retrieval.checkpoint`, `tarel.retrieval.documents`, `tarel.retrieval.index`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.sdk.graph`, `tarel.sdk.relationship`, `tarel.search`, `tarel.semantic_concepts.application`, `tarel.semantics.bindings`, `tarel.semantics.cube`, `tarel.semantics.ossie`, `tarel.semantics.readers`, `tarel.semantics.sml`, `tarel.sources.application`, `tarel.sync.application`, `tarel.sync.envelope`, `tarel.sync.export`, `tarel.sync.impacts`, `tarel.sync.merge`, `tarel.sync.publish_application`, `tarel.sync.store`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.logical`, `tarel.ui.server`, `tarel.workspaces.application`, `tarel.workspaces.core`, `tarel.workspaces.projection`, `tarel.workspaces.retrieval`, `tarel.workspaces.scope`
+- **Used by:** `tarel.annotations.application`, `tarel.annotations.apply`, `tarel.annotations.contracts`, `tarel.annotations.coverage`, `tarel.annotations.review`, `tarel.annotations.runner`, `tarel.annotations.states`, `tarel.annotations.tasks`, `tarel.anomaly_signals`, `tarel.cli._output`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.compiler`, `tarel.context.grounding`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.context.packets`, `tarel.discovery.advice`, `tarel.discovery.checks`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.enrichment`, `tarel.entity_resolution.application`, `tarel.entity_resolution.discovery`, `tarel.entity_resolution.projection`, `tarel.focus.application`, `tarel.focus.core`, `tarel.graph.application`, `tarel.graph.build`, `tarel.graph.change_store`, `tarel.graph.changes`, `tarel.graph.projection`, `tarel.graph.reads`, `tarel.graph.refresh`, `tarel.graph.revision`, `tarel.graph.selective`, `tarel.graph.store`, `tarel.knowledge.application`, `tarel.knowledge.core`, `tarel.lineage.application`, `tarel.lineage.directions`, `tarel.lineage.runtime_application`, `tarel.lineage.traversal`, `tarel.logical_joins.application`, `tarel.mcp.tools`, `tarel.metrics.application`, `tarel.metrics.candidates`, `tarel.metrics.check`, `tarel.metrics.resolve`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.observe.application`, `tarel.observe.conservation`, `tarel.observe.policy`, `tarel.packages.application`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.relationships.core`, `tarel.retrieval.checkpoint`, `tarel.retrieval.documents`, `tarel.retrieval.index`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.sdk.graph`, `tarel.sdk.relationship`, `tarel.search`, `tarel.semantic_concepts.application`, `tarel.semantics.application`, `tarel.semantics.bindings`, `tarel.semantics.bridge_application`, `tarel.semantics.readers`, `tarel.sources.application`, `tarel.sync.application`, `tarel.sync.envelope`, `tarel.sync.export`, `tarel.sync.impacts`, `tarel.sync.merge`, `tarel.sync.publish_application`, `tarel.sync.store`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.families`, `tarel.ui.payloads.graph`, `tarel.ui.payloads.logical`, `tarel.ui.server`, `tarel.workspaces.application`, `tarel.workspaces.core`, `tarel.workspaces.projection`, `tarel.workspaces.retrieval`, `tarel.workspaces.scope`
 
 ### `src/tarel/graph/freshness.py`
 
@@ -3458,7 +3483,7 @@ Lineage trace use cases that choose their own sources: resolution, direction and
     - `compact_batch_use_case`: One chain per reference over one network; see :func:`compact_batch_dict`. Calls `compact_batch_dict`.
 - **Output:** returns `LineageBatch`, `LineageTrace`, `ResolvedLineageSources`, `bool`, `dict[str, object]`, `tuple[str, ...]`
 - **Uses:** `tarel.errors`, `tarel.graph.reads`, `tarel.lineage.application`, `tarel.lineage.contracts`, `tarel.lineage.directions`, `tarel.lineage.projection`, `tarel.lineage.resolution`, `tarel.lineage.traversal`, `tarel.runtime`, `tarel.workspaces.application`
-- **Used by:** `tarel.cli.lineage_trace`, `tarel.sdk.lineage`
+- **Used by:** `tarel.cli.lineage_trace`, `tarel.sdk.lineage`, `tarel.semantics.bridge_application`
 
 ### `src/tarel/lineage/traversal.py`
 
@@ -3648,6 +3673,8 @@ Coarse-grained, budget-enforced TAREL MCP tool dispatcher over ``Tarel(state_roo
     - `TarelMcpDispatcher.grounding`: grounding; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.lineage_trace`: lineage trace; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.focus`: focus; returns `dict[str, Any]`.
+    - `TarelMcpDispatcher.semantic_inspect`: semantic inspect; returns `dict[str, Any]`.
+    - `TarelMcpDispatcher.semantic_impact`: semantic impact; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.metrics`: metrics; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.observe`: observe; returns `dict[str, Any]`.
     - `TarelMcpDispatcher.annotate_draft`: annotate draft; returns `dict[str, Any]`.
@@ -3669,7 +3696,7 @@ Descriptive aggregation vocabulary shared by every metric description in TAREL.
     - `AggregationRule.from_dict`: from dict; returns `AggregationRule`.
 - **Output:** returns `AggregationRule`, `dict[str, object]`
 - **Uses:** `tarel.errors`
-- **Used by:** `tarel.cli.metric`, `tarel.metrics.application`, `tarel.metrics.contracts`, `tarel.ui.payloads.metrics`, `tarel.ui.server`
+- **Used by:** `tarel.cli.metric`, `tarel.metrics.application`, `tarel.metrics.contracts`, `tarel.semantics.aggregation`, `tarel.semantics.model`, `tarel.ui.payloads.metrics`, `tarel.ui.server`
 
 ### `src/tarel/metrics/__init__.py`
 
@@ -4080,7 +4107,7 @@ Observation use cases: run, digest, coverage, ignore, and annotation policy upda
     - `_run_stage3_conservation`: Run Stage 3 Measure Conservation and correlated FK orphan checks for eligible edges. Calls `discover_conservation_specs`, `fk_targets_for_graph`, `ConservationCheckContext`, `run_conservation_check`, `ObserveTimeAxis`, `month_end`.
 - **Output:** returns `ObserveCoverageResult`, `ObserveDigestResult`, `ObserveIgnoreResult`, `ObserveRunResult`, `dict[str, object]`, `list[IgnoredWindow]`; saves documents to a store
 - **Uses:** `tarel.connectors.application`, `tarel.connectors.contracts`, `tarel.connectors.host`, `tarel.connectors.observe_contracts`, `tarel.errors`, `tarel.graph.contracts`, `tarel.graph.revision`, `tarel.lineage.application`, `tarel.observe.conservation`, `tarel.observe.contracts`, `tarel.observe.detector`, `tarel.observe.policy`, `tarel.observe.store`, `tarel.runtime`, `tarel.sources.contracts`, `tarel.workspaces.application`
-- **Used by:** `tarel.cli.observe`, `tarel.sdk.observe`
+- **Used by:** `tarel.cli.observe`, `tarel.sdk.observe`, `tarel.semantics.bridge_application`
 
 ### `src/tarel/observe/conservation.py`
 
@@ -4206,7 +4233,7 @@ SQLite time memory (`sketches.sqlite`) and atomic `.signals.json` sidecar store.
     - `ObservationStore.list_ignores`: List recorded ignored windows, optionally filtered by object or bucket date. Calls `IgnoredWindow`.
     - `ObservationStore.remove_ignore`: Delete matching ignored-window rows and return how many were removed. Raises `ObserveError`.
     - `ObservationStore.record_conservation_outcomes`: record conservation outcomes; returns `None`.
-    - `ObservationStore.remove_conservation_outcomes`: Delete retired conservation_results rows so removed rules do not stay active.
+    - `ObservationStore.remove_conservation_outcomes`: Delete retired conservation_results rows matching removed rule identities.
     - `ObservationStore.load_conservation_breaches`: Return active conservation breaches `(object_id, field, upstream, ratio, details)`.
     - `ObservationStore.write_signals_sidecar`: Atomically write `<state_root>/anomaly/<graph>.signals.json` (v0.2 contract). Calls `write_atomic`; raises `ObserveError`.
 - **Output:** returns `Path`, `dict[str, tuple[str | None, str | None]]`, `dict[tuple[str, str], dict[str, Any]]`, `int`, `list[IgnoredWindow]`, `list[tuple[str, str | None, str | None, float, dict[str, Any]]]`, `list[tuple[str, str, StoredObservation]]`, `set[tuple[str, str | None, str]]`, `tuple[dict[str, str], dict[str, str | None], str | None, RunCostSummary | None]`; replaces state files atomically; runs database queries
@@ -4749,7 +4776,7 @@ Hybrid ranking over a retrieval index: BM25, vectors and reciprocal rank fusion.
 
 - **Input:** parameters `annotation_states: frozenset[str]`, `bm25_weight: float | None`, `embedder: EmbeddingBackend | None`, `graph: GraphDocument`, `limit: int`, `mode: str`, `model_path: Path | None`, `model_sha256: str | None`, `namespace: str | None`, `object_ids: frozenset[str] | None`, `query: str`, `query_vector: tuple[float, ...] | None` …
 - **Processing:**
-    - `search_retrieval`: search retrieval; returns `SearchResults`. Calls `build_retrieval_documents`, `rank_bm25`, `embedding_input_warning`, `FileRetrievalIndex`; raises `RetrievalFailure`.
+    - `search_retrieval`: ``semantic_sources`` (imported terms by graph node ID) extend the BM25 documents only; Calls `build_retrieval_documents`, `embedding_input_warning`, `FileRetrievalIndex`; raises `RetrievalFailure`.
     - `validate_bm25_weight`: validate bm25 weight; returns `float`. Raises `RetrievalFailure`.
 - **Output:** returns `SearchResults`, `float`
 - **Uses:** `tarel.annotations.states`, `tarel.graph.contracts`, `tarel.retrieval.bm25`, `tarel.retrieval.contracts`, `tarel.retrieval.documents`, `tarel.retrieval.index`, `tarel.search`
@@ -4795,15 +4822,16 @@ Optional relevance ordering of already scoped metadata objects.
 
 Search use cases: rank the objects of one graph or a workspace scope for a query.
 
-- **Input:** parameters `annotation_states: frozenset[str] | None`, `areas: tuple[str, ...]`, `bm25_weight: float | None`, `collapse_duplicates: bool`, `diversity: str`, `exclude_graphs: tuple[str, ...]`, `family_mode: str | None`, `filters: SearchFilters | None`, `focuses: tuple[str, ...]`, `graph: GraphDocument`, `graphs: tuple[str, ...]`, `limit: int` …; loads stored documents
+- **Input:** parameters `annotation_states: frozenset[str] | None`, `annotation_states: frozenset[str]`, `areas: tuple[str, ...]`, `bm25_weight: float | None`, `collapse_duplicates: bool`, `diversity: str`, `exclude_graphs: tuple[str, ...]`, `family_mode: str | None`, `filters: SearchFilters | None`, `focuses: tuple[str, ...]`, `graph: GraphDocument`, `graphs: tuple[str, ...]` …; loads stored documents
 - **Processing:**
     - `search_graph_use_case`: search graph (use case); returns `SearchResults`. Calls `snapshot_runtime`, `validate_bm25_weight`, `candidate_limit`, `selected_annotation_states`, `filter_search_objects`, `describe_search_results` …; uses the graph store; raises `SearchFailure`.
     - `search_workspace_use_case`: search workspace (use case); returns `SearchResults`. Calls `snapshot_runtime`, `validate_bm25_weight`, `validate_diversity`, `candidate_limit`, `load_workspace_scope`, `selected_annotation_states` …; uses the retrieval index; raises `SearchFailure`.
+    - `semantic_validated_only`: Imported terms count only after review when the caller excludes draft annotations.
     - `project_graph_scope`: project graph scope; returns `GraphDocument`. Calls `GraphDocument`; raises `SearchFailure`.
     - `resolve_graph_object_scope`: Resolve explicit graph boundaries while preserving an intentionally empty scope. Calls `focus_object_allowlist`; raises `SearchFailure`.
     - `resolve_graph_object_scope_use_case`: Return every physical object allowed by one graph working scope. Uses the graph store.
-- **Output:** returns `GraphDocument`, `SearchResults`, `tuple[str, ...]`, `tuple[tuple[str, ...], bool, tuple[str, ...]]`
-- **Uses:** `tarel.annotations.states`, `tarel.focus.application`, `tarel.graph.contracts`, `tarel.metrics.retrieval`, `tarel.object_families.search`, `tarel.retrieval.application`, `tarel.retrieval.contracts`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.settings`, `tarel.runtime`, `tarel.search`, `tarel.workspaces.application`, `tarel.workspaces.retrieval`, `tarel.workspaces.scope`
+- **Output:** returns `GraphDocument`, `SearchResults`, `bool`, `tuple[str, ...]`, `tuple[tuple[str, ...], bool, tuple[str, ...]]`
+- **Uses:** `tarel.annotations.states`, `tarel.focus.application`, `tarel.graph.contracts`, `tarel.metrics.retrieval`, `tarel.object_families.search`, `tarel.retrieval.application`, `tarel.retrieval.contracts`, `tarel.retrieval.ranking`, `tarel.retrieval.rerank`, `tarel.retrieval.settings`, `tarel.runtime`, `tarel.search`, `tarel.semantics.application`, `tarel.workspaces.application`, `tarel.workspaces.retrieval`, `tarel.workspaces.scope`
 - **Used by:** `tarel.cli.search`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.sdk.search`, `tarel.ui.query_tools`
 
 ### `src/tarel/retrieval/settings.py`
@@ -4882,7 +4910,7 @@ Explicit local state boundary shared by the CLI and SDK.
     - `resolve_runtime`: The runtime a use case reads and writes with.
 - **Output:** returns `Any`, `FileDiscoveryStore`, `FileEntityResolutionStore`, `FileFocusStore`, `FileGraphChangeStore`, `FileGraphStore`, `FileKnowledgeStore`, `FileLineageAnalysisCache`, `FileLineageChangeStore`, `FileLineageStore`
 - **Uses:** `tarel.discovery.store`, `tarel.entity_resolution.store`, `tarel.focus.store`, `tarel.graph.change_store`, `tarel.graph.store`, `tarel.knowledge.store`, `tarel.lineage.analysis_cache`, `tarel.lineage.change_store`, `tarel.lineage.runtime_store`, `tarel.lineage.store`, `tarel.logical_joins.store`, `tarel.metrics.store`, `tarel.object_families.store`, `tarel.reference_mapping.store`, `tarel.retrieval.contracts`, `tarel.retrieval.index`, `tarel.retrieval.local`, `tarel.retrieval.settings`, `tarel.semantic_concepts.store`, `tarel.semantics.store`, `tarel.sources.store`, `tarel.sync.store`, `tarel.topology.store`, `tarel.workspaces.store`
-- **Used by:** `tarel.annotations.application`, `tarel.anomaly_signals`, `tarel.cli.observe`, `tarel.cli.sync`, `tarel.cli.ui`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.discovery.advice`, `tarel.discovery.application`, `tarel.discovery.checks`, `tarel.discovery.coverage_application`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.entity_resolution.application`, `tarel.expansion.application`, `tarel.expansion.projections`, `tarel.focus.application`, `tarel.graph.application`, `tarel.graph.reads`, `tarel.knowledge.application`, `tarel.lineage.analysis_application`, `tarel.lineage.application`, `tarel.lineage.runtime_application`, `tarel.lineage.trace_application`, `tarel.logical_joins.application`, `tarel.metrics.application`, `tarel.metrics.retrieval`, `tarel.object_bindings.application`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.observe.application`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.retrieval.application`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.retrieval.settings`, `tarel.sdk`, `tarel.sdk._base`, `tarel.sdk._scope`, `tarel.sdk.client`, `tarel.sdk.retrieval`, `tarel.semantic_concepts.application`, `tarel.semantics.application`, `tarel.sources.application`, `tarel.sync.admin_application`, `tarel.sync.application`, `tarel.sync.impacts`, `tarel.sync.inbox`, `tarel.sync.publish_application`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.metrics`, `tarel.ui.query_tools`, `tarel.ui.server`, `tarel.workspaces.application`
+- **Used by:** `tarel.annotations.application`, `tarel.anomaly_signals`, `tarel.cli.observe`, `tarel.cli.sync`, `tarel.cli.ui`, `tarel.context.application`, `tarel.context.bootstrap`, `tarel.context.grounding_application`, `tarel.context.hints_application`, `tarel.discovery.advice`, `tarel.discovery.application`, `tarel.discovery.checks`, `tarel.discovery.coverage_application`, `tarel.discovery.promotion`, `tarel.discovery.tasks`, `tarel.entity_resolution.application`, `tarel.expansion.application`, `tarel.expansion.projections`, `tarel.focus.application`, `tarel.graph.application`, `tarel.graph.reads`, `tarel.knowledge.application`, `tarel.lineage.analysis_application`, `tarel.lineage.application`, `tarel.lineage.runtime_application`, `tarel.lineage.trace_application`, `tarel.logical_joins.application`, `tarel.metrics.application`, `tarel.metrics.retrieval`, `tarel.object_bindings.application`, `tarel.object_families.application`, `tarel.object_families.proposals`, `tarel.object_families.search`, `tarel.observe.application`, `tarel.reference_mapping.application`, `tarel.relationships.application`, `tarel.retrieval.application`, `tarel.retrieval.rerank`, `tarel.retrieval.search_application`, `tarel.retrieval.settings`, `tarel.sdk`, `tarel.sdk._base`, `tarel.sdk._scope`, `tarel.sdk.client`, `tarel.sdk.retrieval`, `tarel.semantic_concepts.application`, `tarel.semantics.application`, `tarel.semantics.bridge_application`, `tarel.sources.application`, `tarel.sync.admin_application`, `tarel.sync.application`, `tarel.sync.impacts`, `tarel.sync.inbox`, `tarel.sync.publish_application`, `tarel.topology.application`, `tarel.topology.endpoints`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.logical_metadata`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.metrics`, `tarel.ui.query_tools`, `tarel.ui.server`, `tarel.workspaces.application`
 
 ### `src/tarel/sdk/__init__.py`
 
@@ -5319,17 +5347,27 @@ The same retrieval selection used by CLI and GUI.
 
 ### `src/tarel/sdk/semantic.py`
 
-``tarel.semantic``: imported semantic models.
+``tarel.semantic``: imported semantic models and Semantic Bridge operations.
 
-- **Input:** parameters `format_name: str`, `graph: str | None`, `graph: str`, `name: str`, `patch: dict[str, object]`, `reason: str`, `replace: bool`, `revision: str | None`, `source: str | Path`, `target_id: str`
+- **Input:** parameters `approval: str`, `as_of: str | None`, `clear_override: bool`, `fields: Sequence[str]`, `format_name: str`, `from_observe: bool`, `graph: str | None`, `graph: str`, `graph_id: str | None`, `include_lineage: bool`, `keep_unbound: bool`, `left_name: str` …
 - **Processing:**
-    - `SemanticAPI`: Import external semantics without replacing TAREL-authored annotations.
+    - `SemanticAPI`: Import, bind, review, compare, export, and trace impact over external semantic models.
+    - `SemanticAPI.formats`: formats; returns `tuple[SemanticFormat, ...]`. Calls `semantic_formats_use_case`.
     - `SemanticAPI.list`: list; returns `tuple[SemanticImportDocument, ...]`. Calls `list_semantic_imports_use_case`.
     - `SemanticAPI.load`: load; returns `SemanticImportDocument`. Calls `load_semantic_import_use_case`.
     - `SemanticAPI.import_file`: import file; returns `SemanticImportResult`. Calls `import_semantic_use_case`.
+    - `SemanticAPI.bind`: bind; returns `SemanticImportResult`. Calls `bind_semantic_import_use_case`.
     - `SemanticAPI.edit`: edit; returns `SemanticImportResult`. Calls `edit_semantic_source_use_case`.
-- **Output:** returns `SemanticImportDocument`, `SemanticImportResult`, `tuple[SemanticImportDocument, ...]`
-- **Uses:** `tarel.sdk._base`, `tarel.semantics.application`, `tarel.semantics.contracts`
+    - `SemanticAPI.review`: review; returns `SemanticImportResult`. Calls `review_semantic_target_use_case`.
+    - `SemanticAPI.plan`: plan; returns `SemanticImportResult`. Calls `plan_semantic_refresh_use_case`.
+    - `SemanticAPI.propose`: propose; returns `WritebackProposal`. Calls `propose_semantic_writeback_use_case`.
+    - `SemanticAPI.apply`: apply; returns `SemanticApplyResult`. Calls `apply_semantic_writeback_use_case`.
+    - `SemanticAPI.export`: export; returns `SemanticExport`. Calls `export_semantic_use_case`.
+    - `SemanticAPI.compare`: compare; returns `SemanticComparison`. Calls `compare_semantic_use_case`.
+    - `SemanticAPI.impact`: impact; returns `SemanticImpact`. Calls `impact_semantic_use_case`.
+    - `SemanticAPI.run`: run; returns `SemanticBridgeRunResult`. Calls `run_semantic_bridge_use_case`.
+- **Output:** returns `SemanticApplyResult`, `SemanticBridgeRunResult`, `SemanticComparison`, `SemanticExport`, `SemanticImpact`, `SemanticImportDocument`, `SemanticImportResult`, `WritebackProposal`, `tuple[SemanticFormat, ...]`, `tuple[SemanticImportDocument, ...]`
+- **Uses:** `tarel.sdk._base`, `tarel.semantics.application`, `tarel.semantics.bridge_application`, `tarel.semantics.compare`, `tarel.semantics.contracts`, `tarel.semantics.export`, `tarel.semantics.impact`, `tarel.semantics.readers`, `tarel.semantics.writeback`
 - **Used by:** `tarel.sdk.client`
 
 ### `src/tarel/sdk/setup.py`
@@ -5538,150 +5576,447 @@ Semantic-model imports kept separate from TAREL-authored annotations.
 - **Input:** none (constants or declarations only)
 - **Processing:** module-level constants and imports only.
 - **Output:** no return values or effects
-- **Uses:** `tarel.semantics.contracts`
+- **Uses:** `tarel.semantics.contracts`, `tarel.semantics.model`
 
 ## `tarel.semantics`
 
+### `src/tarel/semantics/aggregation.py`
+
+Map declared aggregation tokens of external semantic layers onto TAREL's shared vocabulary.
+
+- **Input:** parameters `time_aggregation: str | None`, `token: str | None`, `token: str`
+- **Processing:**
+    - `normalize_aggregation_token`: normalize aggregation token; returns `str`.
+    - `aggregation_rule`: The shared rule for a declared token, or ``None`` when the token is outside the vocabulary. Calls `AggregationRule`.
+- **Output:** returns `AggregationRule | None`, `str`
+- **Uses:** `tarel.metric_semantics`
+- **Used by:** `tarel.semantics.cube`, `tarel.semantics.declarative`, `tarel.semantics.export`, `tarel.semantics.lookml`, `tarel.semantics.malloy`, `tarel.semantics.metricflow`, `tarel.semantics.sml`, `tarel.semantics.snowflake`, `tarel.semantics.tabular`
+
 ### `src/tarel/semantics/application.py`
 
-Application use cases for source-faithful semantic imports.
+Use cases for source-faithful semantic imports: import, bind, edit, review and plan.
 
-- **Input:** parameters `expected_revision: str | None`, `format_name: str`, `graph_name: str | None`, `graph_name: str`, `name: str`, `patch: dict[str, object]`, `path_value: str`, `reason: str`, `replace_existing: bool`, `runtime: TarelRuntime | None`, `source_path: Path`, `target_id: str`; loads stored documents; reads files; reads stdin
+- **Input:** parameters `clear: bool`, `clear_override: bool`, `current: SemanticImportDocument | None`, `document: SemanticImportDocument`, `expected_revision: str | None`, `format_name: str`, `graph: GraphDocument | None`, `graph_id: str | None`, `graph_name: str | None`, `graph_name: str`, `keep_unbound: bool`, `name: str` …; loads stored documents; reads files; reads stdin
 - **Processing:**
-    - `SemanticImportResult`: record with fields document, path, changed.
-    - `import_semantic_use_case`: import semantic (use case); returns `SemanticImportResult`. Calls `normalize_semantic_format`, `read_semantic_source`, `read_semantic_import`, `semantic_source_suffixes`, `validate_semantic_import`; uses the semantic import store, graph store; raises `SemanticFailure`.
+    - `SemanticImportResult`: record with fields document, path, changed, changes, merge, dropped.
+    - `SemanticImportResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `semantic_formats_use_case`: semantic formats (use case); returns `tuple[SemanticFormat, ...]`.
+    - `import_semantic_use_case`: Read ``source_path``, bind it to ``graph_name`` (or the import's graph) and save it. Calls `classify_changes`; uses the semantic import store; raises `SemanticFailure`.
+    - `plan_semantic_refresh_use_case`: What a re-import from the origin (or ``source_path``) would change; nothing is saved. Calls `classify_changes`; uses the semantic import store.
+    - `carry_local_state`: Merge overlays and keep reviews and overrides whose targets still exist. Calls `merge_edits`, `validate_semantic_import`, `model_targets`.
+    - `bind_semantic_import_use_case`: Rebind an import to a graph, or record one scoped binding override and rebind. Calls `bind_semantic_models`, `validate_semantic_import`, `classify_changes`; uses the semantic import store; raises `SemanticFailure`.
     - `list_semantic_imports_use_case`: list semantic imports (use case); returns `tuple[SemanticImportDocument, ...]`. Uses the semantic import store.
+    - `semantic_search_sources_use_case`: Imported search terms by bound graph node ID, or ``None`` when no import is bound.
     - `load_semantic_import_use_case`: load semantic import (use case); returns `SemanticImportDocument`. Uses the semantic import store.
-    - `edit_semantic_source_use_case`: edit semantic source (use case); returns `SemanticImportResult`. Calls `semantic_target_values`, `SemanticSourceEdit`; uses the semantic import store; raises `SemanticFailure`.
+    - `edit_semantic_source_use_case`: Write or clear the documentation overlay of one target; the snapshot never changes. Calls `semantic_target_original_values`, `semantic_target_values`, `validate_semantic_import`, `SemanticSourceEdit`; uses the semantic import store; raises `SemanticFailure`.
+    - `review_semantic_target_use_case`: Record a human decision on the target's current effective documentation. Calls `effective_documentation`, `SemanticReview`, `validate_semantic_import`, `target_documentation_sha256`; uses the semantic import store; raises `SemanticFailure`.
     - `read_semantic_patch`: read semantic patch; returns `dict[str, object]`. Raises `SemanticFailure`.
-- **Output:** returns `SemanticImportDocument`, `SemanticImportResult`, `dict[str, object]`, `tuple[SemanticImportDocument, ...]`; saves documents to a store
-- **Uses:** `tarel.runtime`, `tarel.semantics.contracts`, `tarel.semantics.readers`, `tarel.semantics.source`
-- **Used by:** `tarel.cli.semantic`, `tarel.sdk.semantic`, `tarel.sdk.view`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.optional_metadata`
+    - `read_import_source`: read import source; returns `SemanticImportDocument`. Calls `semantic_format`, `read_semantic_source`, `SemanticOrigin`, `read_semantic_import`.
+- **Output:** returns `SemanticImportDocument`, `SemanticImportResult`, `dict[str, object]`, `dict[str, tuple[tuple[str, str, int], ...]] | None`, `tuple[SemanticFormat, ...]`, `tuple[SemanticImportDocument, ...]`, `tuple[SemanticImportDocument, tuple[MergeOutcome, ...], tuple[str, ...]]`; saves documents to a store
+- **Uses:** `tarel.graph.contracts`, `tarel.runtime`, `tarel.semantics.bindings`, `tarel.semantics.changes`, `tarel.semantics.contracts`, `tarel.semantics.fingerprints`, `tarel.semantics.merge`, `tarel.semantics.model`, `tarel.semantics.projection`, `tarel.semantics.readers`, `tarel.semantics.source`
+- **Used by:** `tarel.cli.semantic`, `tarel.context.application`, `tarel.retrieval.search_application`, `tarel.sdk.semantic`, `tarel.sdk.view`, `tarel.semantics.bridge_application`, `tarel.ui.backend`, `tarel.ui.lazy_family_view`, `tarel.ui.optional_metadata`
 
 ### `src/tarel/semantics/bindings.py`
 
 Conservative bindings from normalized semantics to stable TAREL graph IDs.
 
-- **Input:** parameters `diagnostics: list[SemanticDiagnostic]`, `graph: GraphDocument`, `models: tuple[SemanticModel, ...]`
+- **Input:** parameters `diagnostics: list[SemanticDiagnostic]`, `graph: GraphDocument | None`, `models: tuple[SemanticModel, ...]`, `overrides: tuple[SemanticBindingOverride, ...]`, `value: str`
 - **Processing:**
+    - `normalized_name`: normalized name; returns `str`.
+    - `unbind_semantic_models`: unbind semantic models; returns `tuple[SemanticModel, ...]`.
     - `bind_semantic_models`: bind semantic models; returns `tuple[SemanticModel, ...]`. Calls `SemanticDiagnostic`.
-- **Output:** returns `tuple[SemanticModel, ...]`
-- **Uses:** `tarel.graph.contracts`, `tarel.semantics.contracts`
-- **Used by:** `tarel.semantics.cube`, `tarel.semantics.ossie`, `tarel.semantics.sml`
+- **Output:** returns `str`, `tuple[SemanticModel, ...]`
+- **Uses:** `tarel.graph.contracts`, `tarel.semantics.contracts`, `tarel.semantics.dependencies`, `tarel.semantics.model`
+- **Used by:** `tarel.semantics.application`, `tarel.semantics.bridge_application`, `tarel.semantics.compare`, `tarel.semantics.impact`, `tarel.semantics.readers`
+
+### `src/tarel/semantics/bridge_application.py`
+
+Application use cases for Semantic Bridge writeback, export, compare, impact, and runs.
+
+- **Input:** parameters `approval: str`, `as_of: str | None`, `field_refs: Sequence[str]`, `format_name: str`, `from_observe: bool`, `graph_name: str | None`, `graph_name: str`, `include_lineage: bool`, `left_name: str`, `mode: str`, `name: str`, `names: Sequence[str]` …; loads stored documents
+- **Processing:**
+    - `SemanticApplyResult`: record with fields proposal_id, import_result, files_written, approval.
+    - `SemanticApplyResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `SemanticBridgeRunResult`: record with fields run_id, mode, recorded_at, items, path.
+    - `SemanticBridgeRunResult.to_dict`: to dict; returns `dict[str, object]`.
+    - `propose_semantic_writeback_use_case`: propose semantic writeback (use case); returns `WritebackProposal`. Calls `build_proposal`; uses the semantic import store.
+    - `apply_semantic_writeback_use_case`: apply semantic writeback (use case); returns `SemanticApplyResult`. Calls `build_proposal`, `snapshot_files`, `write_source_files`, `import_semantic_use_case`, `file_sha256`; uses the semantic import store; raises `SemanticFailure`.
+    - `export_semantic_use_case`: export semantic (use case); returns `SemanticExport`. Calls `load_semantic_import_use_case`, `export_semantic_document`, `write_atomic`.
+    - `compare_semantic_use_case`: compare semantic (use case); returns `SemanticComparison`. Calls `load_semantic_import_use_case`, `compare_semantic_documents`.
+    - `impact_semantic_use_case`: impact semantic (use case); returns `SemanticImpact`. Calls `list_semantic_imports_use_case`, `semantic_impact`, `ImpactStart`; uses the graph store; raises `SemanticFailure`.
+    - `run_semantic_bridge_use_case`: run semantic bridge (use case); returns `SemanticBridgeRunResult`. Calls `list_semantic_imports_use_case`; uses the semantic import store, workspace store; raises `SemanticFailure`.
+    - `_run_item`: Refresh one import's TAREL snapshot from its origin; the source is never written. Calls `plan_semantic_refresh_use_case`, `import_semantic_use_case`.
+- **Output:** returns `SemanticApplyResult`, `SemanticBridgeRunResult`, `SemanticComparison`, `SemanticExport`, `SemanticImpact`, `WritebackProposal`, `dict[str, object]`; replaces state files atomically; saves documents to a store
+- **Uses:** `tarel.atomic`, `tarel.errors`, `tarel.file_lock`, `tarel.graph.contracts`, `tarel.lineage.trace_application`, `tarel.observe.application`, `tarel.runtime`, `tarel.semantics.application`, `tarel.semantics.bindings`, `tarel.semantics.compare`, `tarel.semantics.contracts`, `tarel.semantics.errors`, `tarel.semantics.export`, `tarel.semantics.impact`, `tarel.semantics.store`, `tarel.semantics.writeback`
+- **Used by:** `tarel.cli.semantic`, `tarel.sdk.semantic`
+
+### `src/tarel/semantics/changes.py`
+
+Classify what changed between two imports of the same semantic source.
+
+- **Input:** parameters `current: SemanticImportDocument`, `limit: int`, `previous: SemanticImportDocument | None`
+- **Processing:**
+    - `SemanticChangeSet`: record with fields classes, source_changed, added, removed, definition, documentation, binding.
+    - `SemanticChangeSet.to_dict`: to dict; returns `dict[str, object]`.
+    - `classify_changes`: classify changes; returns `SemanticChangeSet`. Calls `model_targets`, `target_definition`, `target_documentation`, `target_binding`, `target_label`.
+- **Output:** returns `SemanticChangeSet`, `dict[str, object]`
+- **Uses:** `tarel.semantics.contracts`, `tarel.semantics.fingerprints`, `tarel.semantics.model`
+- **Used by:** `tarel.semantics.application`
+
+### `src/tarel/semantics/compare.py`
+
+Format-neutral comparison of two semantic imports, for round trips and migrations.
+
+- **Input:** parameters `left: SemanticImportDocument`, `limit: int`, `right: SemanticImportDocument`
+- **Processing:**
+    - `SemanticComparison`: record with fields left, right, matched, only_left, only_right, differences.
+    - `SemanticComparison.equivalent`: equivalent; returns `bool`.
+    - `SemanticComparison.to_dict`: to dict; returns `dict[str, object]`.
+    - `compare_semantic_documents`: compare semantic documents; returns `SemanticComparison`.
+- **Output:** returns `SemanticComparison`, `bool`, `dict[str, object]`
+- **Uses:** `tarel.semantics.bindings`, `tarel.semantics.contracts`, `tarel.semantics.dependencies`
+- **Used by:** `tarel.sdk.semantic`, `tarel.semantics.bridge_application`
 
 ### `src/tarel/semantics/contracts.py`
 
-Experimental contracts for source-faithful semantic-model imports.
+Persisted contract of one source-faithful semantic import (``tarel.semantic_import.v0.2``).
 
-- **Input:** parameters `content: str`, `data: dict[str, Any]`, `document: SemanticImportDocument`, `include_content: bool`, `include_source_content: bool`, `media_type: str`, `target_id: str`
+- **Input:** parameters `content: str`, `data: dict[str, Any]`, `document: SemanticImportDocument`, `field: str`, `include_content: bool`, `include_source_content: bool`, `media_type: str`, `models: tuple[SemanticModel, ...]`, `target_id: str`
 - **Processing:**
-    - `SemanticFailure`: Raised when a semantic operation is rejected.
     - `SourceSnapshot`: record with fields media_type, sha256, content.
     - `SourceSnapshot.from_content`: from content; returns `SourceSnapshot`.
     - `SourceSnapshot.to_dict`: to dict; returns `dict[str, object]`.
-    - `SourceSnapshot.from_dict`: from dict; returns `SourceSnapshot`.
+    - `SourceSnapshot.from_dict`: from dict; returns `SourceSnapshot`. Calls `required_string`.
+    - `SemanticOrigin`: Where the snapshot was read; a refresh or an approved write-back reads it again.
+    - `SemanticOrigin.to_dict`: to dict; returns `dict[str, object]`.
+    - `SemanticOrigin.from_dict`: from dict; returns `SemanticOrigin`. Calls `required_string`.
+    - `SemanticSourceEdit`: A local overlay of one target's documentation.
+    - `SemanticSourceEdit.value`: value; returns `object`.
+    - `SemanticSourceEdit.base_value`: base value; returns `object`.
+    - `SemanticSourceEdit.to_dict`: to dict; returns `dict[str, object]`.
+    - `SemanticSourceEdit.from_dict`: from dict; returns `SemanticSourceEdit`. Calls `required_string`, `string_tuple`, `optional_string`.
+    - `SemanticReview`: A human decision about one target's effective documentation.
+    - `SemanticReview.to_dict`: to dict; returns `dict[str, object]`.
+    - `SemanticReview.from_dict`: from dict; returns `SemanticReview`. Calls `required_string`.
+    - `SemanticBindingOverride`: A human binding choice valid only for ``graph_name``; ``graph_id`` ``None`` keeps the
+    - `SemanticBindingOverride.to_dict`: to dict; returns `dict[str, object]`.
+    - `SemanticBindingOverride.from_dict`: from dict; returns `SemanticBindingOverride`. Calls `required_string`, `optional_string`.
+    - `SemanticImportDocument`: record with fields name, graph_name, format_name, format_version, snapshot, models, diagnostics, edits ….
+    - `SemanticImportDocument.complete`: complete; returns `bool`.
+    - `SemanticImportDocument.revision`: revision; returns `str`. Calls `canonical_sha256`.
+    - `SemanticImportDocument.fingerprints`: fingerprints; returns `dict[str, str]`. Calls `binding_sha256`, `definition_sha256`, `canonical_sha256`, `source_documentation_sha256`.
+    - `SemanticImportDocument.to_dict`: to dict; returns `dict[str, object]`.
+    - `SemanticImportDocument.summary_dict`: summary dict; returns `dict[str, object]`.
+    - `SemanticImportDocument.from_dict`: from dict; returns `SemanticImportDocument`. Calls `object_list`, `required_string`, `optional_string`; raises `SemanticFailure`.
+    - `binding_coverage`: binding coverage; returns `dict[str, dict[str, int]]`. Calls `model_targets`.
+    - `validate_semantic_import`: validate semantic import; returns `None`. Calls `validate_model_elements`; raises `SemanticFailure`.
+    - `effective_documentation`: ``target_id -> (label, description, synonyms)`` after applying overlays. Calls `target_label`, `model_targets`.
+    - `review_states`: ``target_id -> state``: ``conflict`` (overlay and source both changed), ``validated``, Calls `target_documentation_sha256`.
+    - `review_state`: review state; returns `str`. Raises `SemanticFailure`.
+    - `semantic_target_values`: semantic target values; returns `tuple[str | None, tuple[str, ...]]`. Raises `SemanticFailure`.
+    - `semantic_target_original_values`: semantic target original values; returns `tuple[str | None, tuple[str, ...]]`. Calls `model_targets`; raises `SemanticFailure`.
+    - `semantic_target_patch_count`: semantic target patch count; returns `int`.
+- **Output:** returns `SemanticBindingOverride`, `SemanticImportDocument`, `SemanticOrigin`, `SemanticReview`, `SemanticSourceEdit`, `SourceSnapshot`, `bool`, `dict[str, dict[str, int]]`, `dict[str, object]`, `dict[str, str]`
+- **Uses:** `tarel.semantics.errors`, `tarel.semantics.fingerprints`, `tarel.semantics.model`
+- **Used by:** `tarel.cli._text_semantic`, `tarel.sdk.semantic`, `tarel.semantics`, `tarel.semantics.application`, `tarel.semantics.bindings`, `tarel.semantics.bridge_application`, `tarel.semantics.changes`, `tarel.semantics.compare`, `tarel.semantics.export`, `tarel.semantics.impact`, `tarel.semantics.merge`, `tarel.semantics.projection`, `tarel.semantics.readers`, `tarel.semantics.source`, `tarel.semantics.store`, `tarel.semantics.structured`, `tarel.semantics.writeback`, `tarel.ui.payloads.graph`, `tarel.ui.server`
+
+### `src/tarel/semantics/cube.py`
+
+Reader for Cube YAML data-model projects (``cubes`` and ``views``).
+
+- **Input:** parameters `diagnostics: list[SemanticDiagnostic]`, `name: str`, `source: SemanticSourceBundle`
+- **Processing:**
+    - `read_cube`: read cube; returns `ParsedSemantics`. Calls `load_bundle_files`, `target_id`, `SemanticModel`, `ParsedSemantics`, `unknown_keys`, `diagnostic`.
+- **Output:** returns `ParsedSemantics`
+- **Uses:** `tarel.semantics.aggregation`, `tarel.semantics.dependencies`, `tarel.semantics.model`, `tarel.semantics.reader_support`, `tarel.semantics.source`
+- **Used by:** `tarel.semantics.readers`
+
+### `src/tarel/semantics/declarative.py`
+
+Declarative adapter for company-owned metric glossaries in CSV or JSON.
+
+- **Input:** parameters `diagnostics: list[SemanticDiagnostic]`, `name: str`, `source: SemanticSourceBundle`, `spec: MappingInput`
+- **Processing:**
+    - `MappingInput`: record with fields path, kind, delimiter.
+    - `Mapping`: record with fields path, source_id, description, input, identity, attributes, binding_object, binding_field ….
+    - `mapping_file`: mapping file; returns `SemanticSourceFile`.
+    - `load_mapping`: load mapping; returns `Mapping`. Calls `load_structured_mapping`.
+    - `read_rows`: read rows; returns `list[dict[str, str]]`.
+    - `read_declarative`: read declarative; returns `ParsedSemantics`. Calls `target_id`, `SemanticModel`, `ParsedSemantics`, `diagnostic`, `SemanticDataset`, `SemanticDependency` ….
+- **Output:** returns `Mapping`, `ParsedSemantics`, `SemanticSourceFile`, `list[dict[str, str]]`
+- **Uses:** `tarel.semantics.aggregation`, `tarel.semantics.model`, `tarel.semantics.reader_support`, `tarel.semantics.source`, `tarel.semantics.structured`
+- **Used by:** `tarel.semantics.readers`, `tarel.semantics.writeback`
+
+### `src/tarel/semantics/dependencies.py`
+
+Read references out of declared expressions without evaluating them.
+
+- **Input:** parameters `evidence: str`, `expression: str`, `metric: SemanticMetric`, `model: SemanticModel`, `pairs: tuple[tuple[str, str], ...]`, `text: str`, `value: str`
+- **Processing:**
+    - `identifier_parts`: Split a (possibly quoted) qualified identifier; ``()`` when the value is not one.
+    - `sole_column`: The column name when an expression is nothing but one column reference.
+    - `sql_references`: ``(hint, reference)`` pairs for identifiers and member templates in SQL-like text.
+    - `dax_references`: ``'Table'[Column]`` and ``Table[Column]`` as columns, bare ``[Name]`` as measure refs.
+    - `mdx_references`: mdx references; returns `tuple[tuple[str, str], ...]`.
+    - `metricflow_filter_references`: ``Dimension('entity__name')`` → field ``name``; ``Metric('m')`` → metric ``m``.
+    - `dependencies`: dependencies; returns `tuple[SemanticDependency, ...]`. Calls `SemanticDependency`.
+    - `resolve_model_dependencies`: Qualify and resolve every dependency inside its model; unknown names stay visible.
+    - `metric_local_name`: metric local name; returns `str`.
+- **Output:** returns `SemanticModel`, `str`, `str | None`, `tuple[SemanticDependency, ...]`, `tuple[str, ...]`, `tuple[tuple[str, str], ...]`
+- **Uses:** `tarel.semantics.model`
+- **Used by:** `tarel.semantics.bindings`, `tarel.semantics.compare`, `tarel.semantics.cube`, `tarel.semantics.export`, `tarel.semantics.impact`, `tarel.semantics.lookml`, `tarel.semantics.malloy`, `tarel.semantics.metricflow`, `tarel.semantics.ossie`, `tarel.semantics.readers`, `tarel.semantics.sml`, `tarel.semantics.snowflake`, `tarel.semantics.tabular`, `tarel.semantics.writeback`
+
+### `src/tarel/semantics/errors.py`
+
+The failure type every semantic-import operation raises.
+
+- **Input:** none (constants or declarations only)
+- **Processing:**
+    - `SemanticFailure`: Raised when a semantic operation is rejected.
+- **Output:** no return values or effects
+- **Uses:** `tarel.errors`
+- **Used by:** `tarel.semantics.bridge_application`, `tarel.semantics.contracts`, `tarel.semantics.export`, `tarel.semantics.model`, `tarel.semantics.reader_support`, `tarel.semantics.spans`, `tarel.semantics.tabular`, `tarel.semantics.writeback`
+
+### `src/tarel/semantics/export.py`
+
+Export one normalized import into another semantic format, with an explicit loss report.
+
+- **Input:** parameters `document: SemanticImportDocument`, `format_name: str`, `include_content: bool`
+- **Processing:**
+    - `ExportLoss`: record with fields target_id, code, message.
+    - `ExportLoss.to_dict`: to dict; returns `dict[str, str]`.
+    - `SemanticExport`: record with fields format_name, import_name, import_revision, files, losses.
+    - `SemanticExport.to_dict`: to dict; returns `dict[str, object]`.
+    - `export_semantic_document`: export semantic document; returns `SemanticExport`. Raises `SemanticFailure`.
+- **Output:** returns `SemanticExport`, `dict[str, object]`, `dict[str, str]`
+- **Uses:** `tarel.semantics.aggregation`, `tarel.semantics.contracts`, `tarel.semantics.dependencies`, `tarel.semantics.errors`, `tarel.semantics.model`
+- **Used by:** `tarel.cli.semantic`, `tarel.sdk.semantic`, `tarel.semantics.bridge_application`
+
+### `src/tarel/semantics/fingerprints.py`
+
+Deterministic fingerprints that separate definition, documentation and binding changes.
+
+- **Input:** parameters `description: str | None`, `label: str | None`, `models: tuple[SemanticModel, ...]`, `payload: object`, `synonyms: tuple[str, ...]`, `target: SemanticTarget`
+- **Processing:**
+    - `canonical_sha256`: canonical sha256; returns `str`.
+    - `target_definition`: What a target computes or references, without documentation or graph bindings.
+    - `target_documentation`: target documentation; returns `dict[str, object]`.
+    - `target_documentation_sha256`: target documentation sha256; returns `str`.
+    - `target_binding`: target binding; returns `str | None`.
+    - `definition_sha256`: definition sha256; returns `str`. Calls `model_targets`.
+    - `source_documentation_sha256`: source documentation sha256; returns `str`. Calls `model_targets`, `target_label`.
+    - `binding_sha256`: binding sha256; returns `str`. Calls `model_targets`.
+- **Output:** returns `dict[str, object]`, `str`, `str | None`
+- **Uses:** `tarel.semantics.model`
+- **Used by:** `tarel.semantics.application`, `tarel.semantics.changes`, `tarel.semantics.contracts`, `tarel.semantics.writeback`
+
+### `src/tarel/semantics/impact.py`
+
+Which imported semantics a physical change may touch, with the evidence for every step.
+
+- **Input:** parameters `column_objects: dict[str, str] | None`, `documents: tuple[SemanticImportDocument, ...]`, `graph_name: str`, `name: str`, `starts: tuple[ImpactStart, ...]`, `warnings: tuple[str, ...]`
+- **Processing:**
+    - `ImpactStart`: A changed graph node: ``kind`` is ``field`` or ``object``; ``evidence`` is ``requested``,
+    - `ImpactStart.to_dict`: to dict; returns `dict[str, object]`.
+    - `ImpactItem`: record with fields import_name, target_id, kind, name, label, bucket, path, review_state.
+    - `ImpactItem.to_dict`: to dict; returns `dict[str, object]`.
+    - `SemanticImpact`: record with fields graph_name, starts, items, imports, warnings.
+    - `SemanticImpact.bucket`: bucket; returns `tuple[ImpactItem, ...]`.
+    - `SemanticImpact.to_dict`: to dict; returns `dict[str, object]`.
+    - `SemanticImpact.digest`: A short deterministic English text for chat or a ticket.
+    - `semantic_impact`: ``column_objects`` maps graph column node IDs to their object node ID, so a column read Calls `review_states`.
+- **Output:** returns `SemanticImpact`, `dict[str, object]`, `str`, `tuple[ImpactItem, ...]`
+- **Uses:** `tarel.semantics.bindings`, `tarel.semantics.contracts`, `tarel.semantics.dependencies`, `tarel.semantics.model`
+- **Used by:** `tarel.sdk.semantic`, `tarel.semantics.bridge_application`
+
+### `src/tarel/semantics/lookml.py`
+
+Reader for a LookML subset: views with dimensions, dimension groups and measures; explores with joins.
+
+- **Input:** parameters `content: str`, `diagnostics: list[SemanticDiagnostic]`, `key: str`, `name: str`, `path: str`, `source: SemanticSourceBundle`
+- **Processing:**
+    - `Node`: One ``key: name { ... }`` or ``key: value`` item; ``children`` is set for blocks.
+    - `Node.first`: first; returns `Node | None`.
+    - `Node.text`: text; returns `str | None`.
+    - `parse_lookml`: parse lookml; returns `list[Node]`.
+    - `read_lookml`: read lookml; returns `ParsedSemantics`. Calls `target_id`, `SemanticModel`, `ParsedSemantics`, `diagnostic`, `preserved`.
+- **Output:** returns `Node | None`, `ParsedSemantics`, `list[Node]`, `str | None`
+- **Uses:** `tarel.semantics.aggregation`, `tarel.semantics.dependencies`, `tarel.semantics.model`, `tarel.semantics.reader_support`, `tarel.semantics.source`
+- **Used by:** `tarel.semantics.readers`
+
+### `src/tarel/semantics/malloy.py`
+
+Reader for a Malloy subset: ``source: x is conn.table('schema.table') extend { ... }``.
+
+- **Input:** parameters `diagnostics: list[SemanticDiagnostic]`, `name: str`, `source: SemanticSourceBundle`
+- **Processing:**
+    - `read_malloy`: read malloy; returns `ParsedSemantics`. Calls `target_id`, `SemanticModel`, `ParsedSemantics`, `diagnostic`, `preserved`.
+- **Output:** returns `ParsedSemantics`
+- **Uses:** `tarel.semantics.aggregation`, `tarel.semantics.dependencies`, `tarel.semantics.model`, `tarel.semantics.reader_support`, `tarel.semantics.source`
+- **Used by:** `tarel.semantics.readers`
+
+### `src/tarel/semantics/merge.py`
+
+Three-way merge of local documentation overlays against a newly imported source.
+
+- **Input:** parameters `edits: tuple[SemanticSourceEdit, ...]`, `models: tuple[SemanticModel, ...]`
+- **Processing:**
+    - `MergeOutcome`: record with fields target_id, field, outcome, base, source, overlay.
+    - `MergeOutcome.to_dict`: to dict; returns `dict[str, object]`.
+    - `merge_edits`: merge edits; returns `tuple[tuple[SemanticSourceEdit, ...], tuple[MergeOutcome, ...]]`. Calls `model_targets`.
+- **Output:** returns `dict[str, object]`, `tuple[tuple[SemanticSourceEdit, ...], tuple[MergeOutcome, ...]]`
+- **Uses:** `tarel.semantics.contracts`, `tarel.semantics.model`
+- **Used by:** `tarel.semantics.application`
+
+### `src/tarel/semantics/metricflow.py`
+
+Reader for dbt semantic-layer YAML: MetricFlow ``semantic_models`` and model-level semantics.
+
+- **Input:** parameters `diagnostics: list[SemanticDiagnostic]`, `name: str`, `source: SemanticSourceBundle`
+- **Processing:**
+    - `read_metricflow`: read metricflow; returns `ParsedSemantics`. Calls `target_id`, `load_bundle_files`, `SemanticModel`, `ParsedSemantics`, `unknown_keys`, `diagnostic` ….
+- **Output:** returns `ParsedSemantics`
+- **Uses:** `tarel.semantics.aggregation`, `tarel.semantics.dependencies`, `tarel.semantics.model`, `tarel.semantics.reader_support`, `tarel.semantics.source`
+- **Used by:** `tarel.semantics.readers`
+
+### `src/tarel/semantics/model.py`
+
+Normalized semantic-model elements: models, datasets, fields, metrics and relationships.
+
+- **Input:** parameters `data: dict[str, Any]`, `key: str`, `label: str`, `models: tuple[SemanticModel, ...]`, `strip: bool`, `target: SemanticTarget`, `value: Any`, `values: tuple[str, ...]`
+- **Processing:**
     - `SemanticExpression`: record with fields dialect, expression.
     - `SemanticExpression.to_dict`: to dict; returns `dict[str, object]`.
     - `SemanticExpression.from_dict`: from dict; returns `SemanticExpression`.
+    - `SemanticDependency`: One input of a field or metric.
+    - `SemanticDependency.to_dict`: to dict; returns `dict[str, object]`.
+    - `SemanticDependency.from_dict`: from dict; returns `SemanticDependency`.
     - `SemanticField`: record with fields id, name, source_reference, description, synonyms, data_type, is_time, expressions ….
     - `SemanticField.to_dict`: to dict; returns `dict[str, object]`.
     - `SemanticField.from_dict`: from dict; returns `SemanticField`.
     - `SemanticDataset`: record with fields id, name, source_reference, source, fields, description, synonyms, primary_key ….
     - `SemanticDataset.to_dict`: to dict; returns `dict[str, object]`.
     - `SemanticDataset.from_dict`: from dict; returns `SemanticDataset`.
-    - `SemanticMetric`: record with fields id, name, source_reference, description, synonyms, data_type, expressions.
+    - `SemanticMetric`: A declared metric or measure. ``source_aggregation`` keeps the declared token verbatim;
     - `SemanticMetric.to_dict`: to dict; returns `dict[str, object]`.
-    - `SemanticMetric.from_dict`: from dict; returns `SemanticMetric`.
+    - `SemanticMetric.from_dict`: from dict; returns `SemanticMetric`. Raises `SemanticFailure`.
     - `SemanticRelationship`: record with fields id, name, source_reference, from_dataset, to_dataset, from_fields, to_fields, description ….
     - `SemanticRelationship.to_dict`: to dict; returns `dict[str, object]`.
     - `SemanticRelationship.from_dict`: from dict; returns `SemanticRelationship`.
     - `SemanticModel`: record with fields id, name, source_reference, datasets, relationships, metrics, description, synonyms.
     - `SemanticModel.to_dict`: to dict; returns `dict[str, object]`.
     - `SemanticModel.from_dict`: from dict; returns `SemanticModel`.
-    - `SemanticDiagnostic`: record with fields level, code, message, source_reference.
+    - `SemanticDiagnostic`: A reader or binder observation. ``candidates`` lists graph IDs of an ambiguous match.
     - `SemanticDiagnostic.to_dict`: to dict; returns `dict[str, object]`.
     - `SemanticDiagnostic.from_dict`: from dict; returns `SemanticDiagnostic`.
-    - `SemanticSourceEdit`: record with fields target_id, description, synonyms, reason.
-    - `SemanticSourceEdit.to_dict`: to dict; returns `dict[str, object]`.
-    - `SemanticSourceEdit.from_dict`: from dict; returns `SemanticSourceEdit`.
-    - `SemanticImportDocument`: record with fields name, graph_name, format_name, format_version, snapshot, models, diagnostics, edits ….
-    - `SemanticImportDocument.complete`: complete; returns `bool`.
-    - `SemanticImportDocument.revision`: revision; returns `str`.
-    - `SemanticImportDocument.to_dict`: to dict; returns `dict[str, object]`.
-    - `SemanticImportDocument.summary_dict`: summary dict; returns `dict[str, object]`.
-    - `SemanticImportDocument.from_dict`: from dict; returns `SemanticImportDocument`.
-    - `validate_semantic_import`: validate semantic import; returns `None`.
-    - `semantic_target_values`: semantic target values; returns `tuple[str | None, tuple[str, ...]]`.
-    - `semantic_target_original_values`: semantic target original values; returns `tuple[str | None, tuple[str, ...]]`.
-    - `semantic_target_patch_count`: semantic target patch count; returns `int`.
-- **Output:** returns `SemanticDataset`, `SemanticDiagnostic`, `SemanticExpression`, `SemanticField`, `SemanticImportDocument`, `SemanticMetric`, `SemanticModel`, `SemanticRelationship`, `SemanticSourceEdit`, `SourceSnapshot`
-- **Uses:** `tarel.errors`
-- **Used by:** `tarel.sdk.semantic`, `tarel.semantics`, `tarel.semantics.application`, `tarel.semantics.bindings`, `tarel.semantics.cube`, `tarel.semantics.ossie`, `tarel.semantics.projection`, `tarel.semantics.readers`, `tarel.semantics.sml`, `tarel.semantics.source`, `tarel.semantics.store`, `tarel.semantics.structured`, `tarel.ui.payloads.graph`, `tarel.ui.server`
-
-### `src/tarel/semantics/cube.py`
-
-Experimental reader for Cube YAML data-model projects.
-
-- **Input:** parameters `graph: GraphDocument`, `name: str`, `source: SemanticSourceBundle`
-- **Processing:**
-    - `read_cube_import`: read cube import; returns `SemanticImportDocument`. Calls `SemanticModel`, `bind_semantic_models`, `SemanticImportDocument`, `validate_semantic_import`, `load_structured_mapping`, `SemanticDiagnostic`; raises `SemanticFailure`.
-- **Output:** returns `SemanticImportDocument`
-- **Uses:** `tarel.graph.contracts`, `tarel.semantics.bindings`, `tarel.semantics.contracts`, `tarel.semantics.source`, `tarel.semantics.structured`
-- **Used by:** `tarel.semantics.readers`
+    - `model_targets`: Every editable element with its kind, in document order.
+    - `target_label`: target label; returns `str | None`.
+    - `validate_model_elements`: Check vocabularies and identity; returns the targets by ID.
+    - `validate_strings`: validate strings; returns `None`.
+    - `required_string`: required string; returns `str`.
+    - `optional_string`: optional string; returns `str | None`.
+    - `string_tuple`: string tuple; returns `tuple[str, ...]`.
+    - `object_list`: object list; returns `tuple[dict[str, Any], ...]`.
+    - `optional_bool`: optional bool; returns `bool | None`.
+- **Output:** returns `SemanticDataset`, `SemanticDependency`, `SemanticDiagnostic`, `SemanticExpression`, `SemanticField`, `SemanticMetric`, `SemanticModel`, `SemanticRelationship`, `bool | None`, `dict[str, SemanticTarget]`
+- **Uses:** `tarel.metric_semantics`, `tarel.semantics.errors`
+- **Used by:** `tarel.cli._text_semantic`, `tarel.semantics`, `tarel.semantics.application`, `tarel.semantics.bindings`, `tarel.semantics.changes`, `tarel.semantics.contracts`, `tarel.semantics.cube`, `tarel.semantics.declarative`, `tarel.semantics.dependencies`, `tarel.semantics.export`, `tarel.semantics.fingerprints`, `tarel.semantics.impact`, `tarel.semantics.lookml`, `tarel.semantics.malloy`, `tarel.semantics.merge`, `tarel.semantics.metricflow`, `tarel.semantics.ossie`, `tarel.semantics.projection`, `tarel.semantics.reader_support`, `tarel.semantics.readers`, `tarel.semantics.sml`, `tarel.semantics.snowflake`, `tarel.semantics.tabular`, `tarel.semantics.writeback`
 
 ### `src/tarel/semantics/ossie.py`
 
-Apache Ossie reader and deterministic bindings to an existing TAREL graph.
+Apache Ossie reader for the flat 0.3 layout and the legacy ``semantic_model`` layout.
 
-- **Input:** parameters `content: str`, `graph: GraphDocument`, `media_type: str`, `name: str`
+- **Input:** parameters `diagnostics: list[SemanticDiagnostic]`, `name: str`, `source: SemanticSourceBundle`
 - **Processing:**
-    - `read_ossie_import`: read ossie import; returns `SemanticImportDocument`. Calls `load_structured_mapping`, `bind_semantic_models`, `SemanticImportDocument`, `validate_semantic_import`, `SemanticDiagnostic`; raises `SemanticFailure`.
-- **Output:** returns `SemanticImportDocument`
-- **Uses:** `tarel.graph.contracts`, `tarel.semantics.bindings`, `tarel.semantics.contracts`, `tarel.semantics.structured`
+    - `read_ossie`: read ossie; returns `ParsedSemantics`. Calls `load_structured_mapping`, `diagnostic`, `ParsedSemantics`.
+- **Output:** returns `ParsedSemantics`
+- **Uses:** `tarel.semantics.dependencies`, `tarel.semantics.model`, `tarel.semantics.reader_support`, `tarel.semantics.source`, `tarel.semantics.structured`
 - **Used by:** `tarel.semantics.readers`
 
 ### `src/tarel/semantics/projection.py`
 
 Read-only projections that keep source semantics distinct from TAREL claims.
 
-- **Input:** parameters `documents: Iterable[SemanticImportDocument]`
+- **Input:** parameters `dataset: SemanticDataset`, `documents: Iterable[SemanticImportDocument]`, `field: SemanticField`, `fields: bool`, `kind: str`, `metric: SemanticMetric`, `relationship: SemanticRelationship`, `target: SemanticTarget`, `validated_only: bool`
 - **Processing:**
-    - `SemanticTarget`: Any imported semantic object that can be projected onto graph objects.
-    - `SemanticTarget.id`: id; returns `str`.
-    - `SemanticTarget.name`: name; returns `str`.
-    - `SemanticTarget.source_reference`: source reference; returns `str`.
-    - `SemanticTarget.description`: description; returns `str | None`.
-    - `SemanticTarget.synonyms`: synonyms; returns `tuple[str, ...]`.
+    - `SemanticView`: Effective documentation, overlays and review states of one document, computed once.
+    - `SemanticView.target`: target; returns `dict[str, object]`.
+    - `SemanticView.dataset`: dataset; returns `dict[str, object]`.
+    - `SemanticView.field`: field; returns `dict[str, object]`.
+    - `SemanticView.metric`: metric; returns `dict[str, object]`.
+    - `SemanticView.relationship`: relationship; returns `dict[str, object]`.
     - `semantic_import_catalog`: semantic import catalog; returns `list[dict[str, object]]`.
     - `semantic_model_catalog`: semantic model catalog; returns `list[dict[str, object]]`.
     - `semantic_node_bindings`: semantic node bindings; returns `dict[tuple[str, str], list[dict[str, object]]]`.
     - `semantic_edge_bindings`: semantic edge bindings; returns `dict[tuple[str, str], list[dict[str, object]]]`.
-- **Output:** returns `dict[tuple[str, str], list[dict[str, object]]]`, `list[dict[str, object]]`, `str`, `str | None`, `tuple[str, ...]`
-- **Uses:** `tarel.semantics.contracts`
-- **Used by:** `tarel.ui.optional_metadata`, `tarel.ui.payloads.graph`
+    - `semantic_search_sources`: Index imported labels, descriptions, synonyms, and metric names by bound graph node ID. Calls `effective_documentation`, `review_states`.
+- **Output:** returns `dict[str, object]`, `dict[str, tuple[tuple[str, str, int], ...]]`, `dict[tuple[str, str], list[dict[str, object]]]`, `list[dict[str, object]]`
+- **Uses:** `tarel.semantics.contracts`, `tarel.semantics.model`
+- **Used by:** `tarel.semantics.application`, `tarel.ui.optional_metadata`, `tarel.ui.payloads.graph`
+
+### `src/tarel/semantics/reader_support.py`
+
+Small typed accessors and diagnostics shared by the semantic-format readers.
+
+- **Input:** parameters `code: str`, `data: dict[str, Any]`, `diagnostics: list[SemanticDiagnostic]`, `error_code: str`, `items: tuple[dict[str, Any], ...]`, `key: str`, `kind: str`, `label: str`, `level: str`, `message: str`, `name: str`, `reference: str` …
+- **Processing:**
+    - `ParsedSemantics`: What a reader found, before dependency resolution and graph binding.
+    - `target_id`: target id; returns `str`.
+    - `Strict`: Typed access to parsed mappings; every violation raises ``code``.
+    - `Strict.fail`: fail; returns `NoReturn`. Raises `SemanticFailure`.
+    - `Strict.string`: string; returns `str`.
+    - `Strict.text`: text; returns `str`.
+    - `Strict.optional_string`: optional string; returns `str | None`.
+    - `Strict.object_list`: object list; returns `tuple[dict[str, Any], ...]`.
+    - `Strict.string_list`: string list; returns `tuple[str, ...]`.
+    - `Strict.mapping`: mapping; returns `dict[str, Any]`.
+    - `Strict.optional_bool`: optional bool; returns `bool | None`.
+    - `Strict.unique_names`: unique names; returns `None`.
+    - `unknown_keys`: unknown keys; returns `None`. Calls `SemanticDiagnostic`.
+    - `preserved`: preserved; returns `None`. Calls `SemanticDiagnostic`.
+    - `diagnostic`: diagnostic; returns `None`. Calls `SemanticDiagnostic`.
+    - `load_bundle_files`: Parse every file of a bundle; an unreadable file becomes an error diagnostic. Calls `load_structured_mapping`, `SemanticDiagnostic`.
+- **Output:** returns `NoReturn`, `bool | None`, `dict[str, Any]`, `list[tuple[dict[str, Any], SemanticSourceFile]]`, `str`, `str | None`, `tuple[dict[str, Any], ...]`, `tuple[str, ...]`
+- **Uses:** `tarel.semantics.errors`, `tarel.semantics.model`, `tarel.semantics.source`, `tarel.semantics.structured`
+- **Used by:** `tarel.semantics.cube`, `tarel.semantics.declarative`, `tarel.semantics.lookml`, `tarel.semantics.malloy`, `tarel.semantics.metricflow`, `tarel.semantics.ossie`, `tarel.semantics.readers`, `tarel.semantics.sml`, `tarel.semantics.snowflake`, `tarel.semantics.tabular`
 
 ### `src/tarel/semantics/readers.py`
 
-Small experimental dispatch over exercised semantic-model readers.
+Registry of semantic-model formats and the shared import pipeline.
 
-- **Input:** parameters `format_name: str`, `graph: GraphDocument`, `name: str`, `source: SemanticSourceBundle`, `value: str`
+- **Input:** parameters `format_name: str`, `graph: GraphDocument | None`, `name: str`, `origin: SemanticOrigin | None`, `overrides: tuple[SemanticBindingOverride, ...]`, `source: SemanticSourceBundle`, `value: str`
 - **Processing:**
-    - `normalize_semantic_format`: normalize semantic format; returns `str`. Raises `SemanticFailure`.
+    - `SemanticFormat`: record with fields name, label, aliases, suffixes, layout, read, writeback, export.
+    - `SemanticFormat.to_dict`: to dict; returns `dict[str, object]`.
+    - `semantic_format`: semantic format; returns `SemanticFormat`. Raises `SemanticFailure`.
+    - `normalize_semantic_format`: normalize semantic format; returns `str`.
     - `semantic_source_suffixes`: semantic source suffixes; returns `frozenset[str]`.
-    - `read_semantic_import`: read semantic import; returns `SemanticImportDocument`. Calls `read_ossie_import`, `read_sml_import`, `read_cube_import`.
-- **Output:** returns `SemanticImportDocument`, `frozenset[str]`, `str`
-- **Uses:** `tarel.graph.contracts`, `tarel.semantics.contracts`, `tarel.semantics.cube`, `tarel.semantics.ossie`, `tarel.semantics.sml`, `tarel.semantics.source`
-- **Used by:** `tarel.semantics.application`
+    - `format_choices`: format choices; returns `tuple[str, ...]`.
+    - `read_semantic_import`: read semantic import; returns `SemanticImportDocument`. Calls `bind_semantic_models`, `SemanticImportDocument`, `validate_semantic_import`, `resolve_model_dependencies`, `model_targets`.
+- **Output:** returns `SemanticFormat`, `SemanticImportDocument`, `dict[str, object]`, `frozenset[str]`, `str`, `tuple[str, ...]`
+- **Uses:** `tarel.graph.contracts`, `tarel.semantics.bindings`, `tarel.semantics.contracts`, `tarel.semantics.cube`, `tarel.semantics.declarative`, `tarel.semantics.dependencies`, `tarel.semantics.lookml`, `tarel.semantics.malloy`, `tarel.semantics.metricflow`, `tarel.semantics.model`, `tarel.semantics.ossie`, `tarel.semantics.reader_support`, `tarel.semantics.sml`, `tarel.semantics.snowflake`, `tarel.semantics.source`, `tarel.semantics.tabular`
+- **Used by:** `tarel.sdk.semantic`, `tarel.semantics.application`, `tarel.semantics.writeback`
 
 ### `src/tarel/semantics/sml.py`
 
-Experimental reader for Semantic Modeling Language project YAML.
+Reader for Semantic Modeling Language (SML) project YAML.
 
-- **Input:** parameters `graph: GraphDocument`, `name: str`, `source: SemanticSourceBundle`
+- **Input:** parameters `diagnostics: list[SemanticDiagnostic]`, `name: str`, `source: SemanticSourceBundle`
 - **Processing:**
-    - `read_sml_import`: read sml import; returns `SemanticImportDocument`. Calls `bind_semantic_models`, `SemanticImportDocument`, `validate_semantic_import`, `SemanticDiagnostic`.
-- **Output:** returns `SemanticImportDocument`
-- **Uses:** `tarel.graph.contracts`, `tarel.semantics.bindings`, `tarel.semantics.contracts`, `tarel.semantics.source`, `tarel.semantics.structured`
+    - `read_sml`: read sml; returns `ParsedSemantics`. Calls `load_bundle_files`, `ParsedSemantics`, `diagnostic`, `preserved`.
+- **Output:** returns `ParsedSemantics`
+- **Uses:** `tarel.semantics.aggregation`, `tarel.semantics.dependencies`, `tarel.semantics.model`, `tarel.semantics.reader_support`, `tarel.semantics.source`
+- **Used by:** `tarel.semantics.readers`
+
+### `src/tarel/semantics/snowflake.py`
+
+Reader for Snowflake semantic-view / Cortex Analyst semantic-model YAML.
+
+- **Input:** parameters `diagnostics: list[SemanticDiagnostic]`, `name: str`, `source: SemanticSourceBundle`
+- **Processing:**
+    - `read_snowflake`: read snowflake; returns `ParsedSemantics`. Calls `load_structured_mapping`, `target_id`, `unknown_keys`, `SemanticModel`, `ParsedSemantics`, `preserved`.
+- **Output:** returns `ParsedSemantics`
+- **Uses:** `tarel.semantics.aggregation`, `tarel.semantics.dependencies`, `tarel.semantics.model`, `tarel.semantics.reader_support`, `tarel.semantics.source`, `tarel.semantics.structured`
 - **Used by:** `tarel.semantics.readers`
 
 ### `src/tarel/semantics/source.py`
@@ -5697,13 +6032,39 @@ Exact source files and deterministic multi-file snapshots for semantic readers.
     - `read_semantic_source`: read semantic source; returns `SemanticSourceBundle`. Raises `SemanticFailure`.
 - **Output:** returns `SemanticSourceBundle`, `SemanticSourceFile`, `SourceSnapshot`
 - **Uses:** `tarel.semantics.contracts`
-- **Used by:** `tarel.semantics.application`, `tarel.semantics.cube`, `tarel.semantics.readers`, `tarel.semantics.sml`
+- **Used by:** `tarel.semantics.application`, `tarel.semantics.cube`, `tarel.semantics.declarative`, `tarel.semantics.lookml`, `tarel.semantics.malloy`, `tarel.semantics.metricflow`, `tarel.semantics.ossie`, `tarel.semantics.reader_support`, `tarel.semantics.readers`, `tarel.semantics.sml`, `tarel.semantics.snowflake`, `tarel.semantics.tabular`, `tarel.semantics.writeback`
+
+### `src/tarel/semantics/spans.py`
+
+Character spans of mappings, sequences and scalars in YAML, JSON and CSV sources.
+
+- **Input:** parameters `cells: list[str]`, `delimiter: str`, `edits: list[TextEdit]`, `index: int`, `json_source: bool`, `json_style: bool`, `key: str`, `line_ending: str`, `mapping: Span`, `pointer: str`, `rendered: str`, `root: Span` …
+- **Processing:**
+    - `Span`: record with fields kind, start, end, flow, entries, items.
+    - `Span.value_of`: The value written under ``key`` here; ``ALIAS`` when it is a YAML alias, whose span
+    - `Span.child`: child; returns `Span | None`.
+    - `TextEdit`: record with fields start, end, text.
+    - `parse_spans`: parse spans; returns `Span`. Raises `SemanticFailure`.
+    - `resolve_pointer`: resolve pointer; returns `Span | None`.
+    - `replace_value`: Replace a scalar or collection value; trailing line breaks of block values stay.
+    - `Insertion`: Where a new ``key: value`` pair goes and the text around it.
+    - `insertion_point`: After the mapping's ``name`` entry (or its first scalar entry), in the mapping's style.
+    - `line_column`: line column; returns `int`.
+    - `apply_edits`: apply edits; returns `str`. Raises `SemanticFailure`.
+    - `render_yaml_string`: render yaml string; returns `str`.
+    - `render_yaml_list`: render yaml list; returns `str`.
+    - `csv_row_spans`: ``(start, end, cells)`` of every data row; quoted line breaks stay inside one row.
+    - `csv_header`: csv header; returns `list[str]`.
+    - `render_csv_row`: render csv row; returns `str`.
+- **Output:** returns `Insertion | None`, `Span`, `Span | None`, `TextEdit`, `int`, `list[str]`, `list[tuple[int, int, list[str]]]`, `str`
+- **Uses:** `tarel.semantics.errors`
+- **Used by:** `tarel.semantics.writeback`
 
 ### `src/tarel/semantics/store.py`
 
 Atomic local persistence for semantic source snapshots and mappings.
 
-- **Input:** parameters `document: SemanticImportDocument`, `name: str`; reads files
+- **Input:** parameters `document: SemanticImportDocument`, `kind: str`, `name: str`, `payload: dict[str, object]`, `record_id: str`; reads files
 - **Processing:**
     - `SemanticImportStore`: class based on Protocol.
     - `SemanticImportStore.save`: save; returns `Path | str | None`.
@@ -5715,10 +6076,14 @@ Atomic local persistence for semantic source snapshots and mappings.
     - `FileSemanticImportStore.load`: load; returns `SemanticImportDocument`. Raises `SemanticFailure`.
     - `FileSemanticImportStore.list`: list; returns `tuple[str, ...]`.
     - `FileSemanticImportStore.exists`: exists; returns `bool`.
+    - `FileSemanticImportStore.save_record`: Persist a writeback proposal (``kind`` ``proposals``) or bridge run (``runs``). Calls `write_atomic`; raises `SemanticFailure`.
+    - `FileSemanticImportStore.load_record`: load record; returns `dict[str, object]`. Raises `SemanticFailure`.
+    - `FileSemanticImportStore.list_records`: list records; returns `tuple[str, ...]`.
+    - `FileSemanticImportStore.record_path`: record path; returns `Path`. Raises `SemanticFailure`.
     - `FileSemanticImportStore.path`: path; returns `Path`. Calls `SemanticImportDocument`, `validate_semantic_import`.
-- **Output:** returns `Path`, `Path | str | None`, `SemanticImportDocument`, `bool`, `tuple[str, ...]`; replaces state files atomically
+- **Output:** returns `Path`, `Path | str | None`, `SemanticImportDocument`, `bool`, `dict[str, object]`, `tuple[str, ...]`; replaces state files atomically
 - **Uses:** `tarel.atomic`, `tarel.semantics.contracts`
-- **Used by:** `tarel.runtime`
+- **Used by:** `tarel.runtime`, `tarel.semantics.bridge_application`
 
 ### `src/tarel/semantics/structured.py`
 
@@ -5729,7 +6094,43 @@ Strict JSON/YAML loading shared by dependency-light semantic readers.
     - `load_structured_mapping`: load structured mapping; returns `dict[str, Any]`. Raises `SemanticFailure`.
 - **Output:** returns `dict[str, Any]`
 - **Uses:** `tarel.semantics.contracts`
-- **Used by:** `tarel.semantics.cube`, `tarel.semantics.ossie`, `tarel.semantics.sml`
+- **Used by:** `tarel.semantics.declarative`, `tarel.semantics.ossie`, `tarel.semantics.reader_support`, `tarel.semantics.snowflake`
+
+### `src/tarel/semantics/tabular.py`
+
+Readers for Microsoft tabular models: ``Model.bim`` (TMSL JSON) and a TMDL folder subset.
+
+- **Input:** parameters `diagnostics: list[SemanticDiagnostic]`, `name: str`, `source: SemanticSourceBundle`
+- **Processing:**
+    - `read_model_bim`: read model bim; returns `ParsedSemantics`. Calls `ParsedSemantics`.
+    - `read_tmdl`: read tmdl; returns `ParsedSemantics`. Calls `ParsedSemantics`, `diagnostic`, `preserved`.
+- **Output:** returns `ParsedSemantics`
+- **Uses:** `tarel.semantics.aggregation`, `tarel.semantics.dependencies`, `tarel.semantics.errors`, `tarel.semantics.model`, `tarel.semantics.reader_support`, `tarel.semantics.source`
+- **Used by:** `tarel.semantics.readers`
+
+### `src/tarel/semantics/writeback.py`
+
+Turn active documentation overlays into reviewable patches of the semantic source files.
+
+- **Input:** parameters `changes: tuple[WritebackChange, ...]`, `contents: dict[str, str]`, `document: SemanticImportDocument`, `files: dict[str, str]`, `path: str`; reads files
+- **Processing:**
+    - `WritebackChange`: record with fields target_id, kind, field, file, line, before, after.
+    - `WritebackChange.to_dict`: to dict; returns `dict[str, object]`.
+    - `WritebackSkip`: record with fields target_id, field, reason, message.
+    - `WritebackSkip.to_dict`: to dict; returns `dict[str, object]`.
+    - `WritebackFile`: record with fields path, sha256_before, sha256_after, diff.
+    - `WritebackFile.to_dict`: to dict; returns `dict[str, object]`.
+    - `WritebackProposal`: record with fields proposal_id, import_name, import_revision, format_name, origin, files, changes, skipped ….
+    - `WritebackProposal.to_dict`: to dict; returns `dict[str, object]`.
+    - `snapshot_files`: The source files exactly as the import read them, keyed by bundle path. Calls `model_targets`; raises `SemanticFailure`.
+    - `origin_file`: origin file; returns `Path`. Raises `SemanticFailure`.
+    - `build_proposal`: build proposal; returns `WritebackProposal`. Calls `semantic_format`, `apply_edits`, `model_targets`, `canonical_sha256`.
+    - `verify_patch`: Read the patched files again and fail unless only the proposed documentation moved. Calls `semantic_format`, `SemanticSourceBundle`, `definition_sha256`, `resolve_model_dependencies`, `model_targets`, `SemanticSourceFile`; raises `SemanticFailure`.
+    - `write_source_files`: Replace each file atomically with exact bytes, keeping its permissions.
+    - `file_sha256`: file sha256; returns `str | None`.
+- **Output:** returns `Path`, `WritebackProposal`, `dict[str, object]`, `dict[str, str]`, `str | None`; deletes files; writes temporary files
+- **Uses:** `tarel.semantics.contracts`, `tarel.semantics.declarative`, `tarel.semantics.dependencies`, `tarel.semantics.errors`, `tarel.semantics.fingerprints`, `tarel.semantics.model`, `tarel.semantics.readers`, `tarel.semantics.source`, `tarel.semantics.spans`
+- **Used by:** `tarel.sdk.semantic`, `tarel.semantics.bridge_application`
 
 ## `tarel`
 

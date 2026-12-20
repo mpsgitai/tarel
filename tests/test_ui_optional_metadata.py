@@ -13,7 +13,6 @@ from tarel.entity_resolution.contracts import (
 from tarel.graph.revision import physical_graph_revision
 from tarel.sdk import Tarel
 from tarel.semantics.contracts import SemanticExpression, SourceSnapshot
-from tarel.semantics.ossie import read_ossie_import
 from tarel.ui.optional_metadata import OptionalMetadataFailure, optional_object_metadata
 from tests.test_discovery import (
     _complete_identity_inspection_run,
@@ -26,7 +25,7 @@ from tests.test_discovery import _graph as discovery_graph
 from tests.test_entity_resolution import _candidate, _graph
 from tests.test_reference_mapping import _candidate_contract
 from tests.test_semantic_imports import _graph as semantic_graph
-from tests.test_semantic_imports import _source
+from tests.test_semantic_imports import _read_ossie, _source
 
 
 class OptionalObjectMetadataTests(TestCase):
@@ -186,8 +185,8 @@ class OptionalObjectMetadataTests(TestCase):
     def test_imports_expose_only_selected_bindings_without_source_or_sql(self):
         graph = semantic_graph()
         self.sdk.runtime.graph_store().save(graph)
-        document = read_ossie_import("sales-model", graph=graph, content=_source(),
-                                     media_type="application/json")
+        document = _read_ossie("sales-model", graph=graph, content=_source(),
+                               media_type="application/json")
         model = document.models[0]
         dataset = model.datasets[0]
         field = replace(dataset.fields[0],
@@ -201,12 +200,17 @@ class OptionalObjectMetadataTests(TestCase):
                            snapshot=SourceSnapshot.from_content("PRIVATE_SNAPSHOT_ROWS",
                                                                  media_type="text/plain"))
         self.sdk.runtime.semantic_import_store().save(document)
+        self.sdk.semantic.review("sales-model", dataset.id, state="validated",
+                                 reviewer="analyst", reason="Checked.")
         result = optional_object_metadata(
             graph, dataset.graph_node_id, kind="imports",
             allowed_object_ids=frozenset({dataset.graph_node_id}), runtime=self.sdk.runtime,
         )
         self.assertEqual(len(result["items"]), 3)
         self.assertTrue(all(item["object_id"] == dataset.graph_node_id for item in result["items"]))
+        states = {item["target_id"]: item["review_state"] for item in result["items"]}
+        self.assertEqual(states.pop(dataset.id), "validated")
+        self.assertEqual(set(states.values()), {"imported"})
         self.assertEqual(result["artifact_revisions"][0]["id"], "sales-model")
         self.assertIn({"code": "model_wide_metadata_not_projected", "count": 1},
                       result["omissions"])
@@ -215,8 +219,8 @@ class OptionalObjectMetadataTests(TestCase):
 
     def test_oversized_semantic_description_is_omitted_as_a_whole(self):
         graph = semantic_graph()
-        document = read_ossie_import("huge-model", graph=graph, content=_source(),
-                                     media_type="application/json")
+        document = _read_ossie("huge-model", graph=graph, content=_source(),
+                               media_type="application/json")
         model = document.models[0]
         dataset = replace(model.datasets[0], description="X" * (128 * 1024))
         document = replace(document, models=(replace(model, datasets=(dataset,)),))

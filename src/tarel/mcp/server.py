@@ -296,6 +296,41 @@ def create_mcp_server(
         )
 
     @server.tool()
+    def tarel_semantic_inspect(
+        action: str = "list",
+        name: str | None = None,
+        graph: str | None = None,
+        max_characters: int = DEFAULT_CONTEXT_MAX_CHARS,
+    ) -> str:
+        """Inspect imported external semantic models: list, show NAME, or formats."""
+        return _dump(
+            dispatcher.semantic_inspect(
+                action=action, name=name, graph=graph, max_characters=max_characters
+            )
+        )
+
+    @server.tool()
+    def tarel_semantic_impact(
+        graph: str,
+        fields: list[str] | None = None,
+        objects: list[str] | None = None,
+        from_observe: bool = False,
+        as_of: str | None = None,
+        include_lineage: bool = True,
+    ) -> str:
+        """Trace which imported semantic metrics a field, object, or observe finding touches."""
+        return _dump(
+            dispatcher.semantic_impact(
+                graph=graph,
+                fields=fields,
+                objects=objects,
+                from_observe=from_observe,
+                as_of=as_of,
+                include_lineage=include_lineage,
+            )
+        )
+
+    @server.tool()
     def tarel_observe(
         action: str = "digest",
         graph: str | None = None,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from tarel.annotations.states import (
@@ -262,6 +263,7 @@ def search_graph(
     namespace: str | None = None,
     object_ids: frozenset[str] | None = None,
     annotation_states: frozenset[str] = DEFAULT_CONTEXT_ANNOTATION_STATES,
+    semantic_sources: Mapping[str, tuple[tuple[str, str, int], ...]] | None = None,
 ) -> SearchResults:
     """Rank tables and views using only persisted graph metadata."""
     if not 1 <= limit <= 100:
@@ -290,6 +292,7 @@ def search_graph(
             fields_by_object.get(node.id, []),
             terms,
             annotation_states=annotation_states,
+            semantic_sources=semantic_sources,
         )
         if hit is not None:
             hits.append(hit)
@@ -441,9 +444,15 @@ def score_object(
     terms: tuple[str, ...],
     *,
     annotation_states: frozenset[str],
+    semantic_sources: Mapping[str, tuple[tuple[str, str, int], ...]] | None = None,
 ) -> SearchHit | None:
-    object_sources = _object_sources(node, annotation_states)
-    field_matches = [_score_field(field, terms, annotation_states) for field in fields]
+    object_sources = _object_sources(node, annotation_states) + (
+        semantic_sources.get(node.id, ()) if semantic_sources else ()
+    )
+    field_matches = [
+        _score_field(field, terms, annotation_states, semantic_sources=semantic_sources)
+        for field in fields
+    ]
     field_hits = [hit for hit in field_matches if hit is not None]
     best_by_term: dict[str, tuple[int, str]] = {}
 
@@ -514,10 +523,15 @@ def _score_field(
     field: GraphNode,
     terms: tuple[str, ...],
     annotation_states: frozenset[str],
+    *,
+    semantic_sources: Mapping[str, tuple[tuple[str, str, int], ...]] | None = None,
 ) -> _ScoredField | None:
     best_by_term: dict[str, tuple[int, str]] = {}
+    sources = _field_sources(field, annotation_states) + (
+        semantic_sources.get(field.id, ()) if semantic_sources else ()
+    )
     for term in terms:
-        for reason, text, weight in _field_sources(field, annotation_states):
+        for reason, text, weight in sources:
             if term in _tokens(text):
                 _keep_strongest(best_by_term, term, weight, f"{reason}:{term}")
     if not best_by_term:

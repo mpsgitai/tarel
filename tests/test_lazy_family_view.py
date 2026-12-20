@@ -181,6 +181,31 @@ class LazyFamilyViewTests(TestCase):
         self.assertTrue(payload["storage"]["full_document_read"])
         self.assertEqual(payload["objects"][0]["object_family"]["member_count"], 7)
 
+    def test_semantic_imports_stay_on_the_lazy_path_and_remain_visible(self) -> None:
+        source = self.project / "prices.ossie.yaml"
+        source.write_text(
+            'version: "0.3.0.dev0"\nname: prices\ndatasets:\n'
+            "  - name: prices_00007\n    source: prices.prices_00007\n"
+            "    description: Unfamilied price table.\n    fields:\n"
+            "      - name: value_0\n        expression: {sql: value_0}\n",
+            encoding="utf-8",
+        )
+        self.sdk.semantic.import_file(
+            "prices-semantics", graph="estate", source=source, format_name="apache-ossie"
+        )
+
+        attempt = try_lazy_family_graph_view_use_case(
+            "estate", family_mode="confirmed_only", runtime=self.sdk.runtime
+        )
+
+        self.assertIsNone(attempt.fallback_reason)
+        assert attempt.payload is not None
+        self.assertEqual(attempt.payload["storage"]["mode"], "selective_family_projection")
+        self.assertEqual(attempt.payload["semantic_imports"][0]["name"], "prices-semantics")
+        objects = attempt.payload["objects"]
+        visible = next(item for item in objects if item.get("label") == "prices.prices_00007")
+        self.assertEqual(visible["source_semantics"][0]["description"], "Unfamilied price table.")
+
     def test_focus_requests_select_the_explicit_full_projection_path(self) -> None:
         with patch.object(
             FileGraphStore, "load", side_effect=AssertionError("no eager work in selector")

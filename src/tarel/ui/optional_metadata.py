@@ -126,7 +126,7 @@ def optional_object_metadata(
                 # No source snapshot, expressions, original values or local source references.
                 record = {key: entry[key] for key in (
                     "import_name", "import_revision", "target_id", "kind", "name",
-                    "description", "synonyms", "patch_count",
+                    "description", "synonyms", "patch_count", "review_state",
                 )}
                 record.update(
                     object_id=object_id, field_id=node.id if node.type == "field" else None,

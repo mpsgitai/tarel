@@ -542,9 +542,10 @@
 .theme-atlas .field-card[open] > summary::before { transform: rotate(90deg); }
 .theme-atlas .field-card > summary:hover { background: var(--at-surface-2); }
 .theme-atlas .field-card[open] > summary { border-color: var(--at-line); background: var(--at-surface-2); }
-.theme-atlas .field-summary-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: baseline; }
+/* A long data type ("timestamp with time zone") wraps itself; the name keeps a readable width. */
+.theme-atlas .field-summary-copy { display: grid; grid-template-columns: minmax(min(100%, 12ch), 1fr) minmax(0, max-content); column-gap: 8px; align-items: baseline; }
 .theme-atlas .field-summary-copy strong { font: 600 12.5px var(--at-mono); color: var(--at-ink); }
-.theme-atlas .field-summary-copy small.mono { margin: 0; color: var(--at-ink-3); font-size: 11px; text-transform: lowercase; }
+.theme-atlas .field-summary-copy small.mono { margin: 0; color: var(--at-ink-3); font-size: 11px; text-transform: lowercase; overflow-wrap: normal; text-align: right; }
 .theme-atlas .field-summary-description { grid-column: 1 / -1; color: var(--at-ink-2) !important; font-size: var(--fs-sm); }
 .theme-atlas .field-annotation-body { padding: 10px 12px 12px 26px; background: var(--at-surface-2); }
 .theme-atlas .field-missing { color: var(--at-ink-3); }

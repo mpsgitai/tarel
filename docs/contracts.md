@@ -1303,10 +1303,10 @@ explicit rebuild.
 
 ## Semantic model imports
 
-TAREL can preserve and project an external semantic model without making that format the internal
-graph contract. This boundary is experimental. Three deliberately small readers currently
-exercise it: Apache Ossie `semantic_model`, Semantic Modeling Language (SML), and Cube YAML. This
-is tested import coverage, not a general compatibility or round-trip claim for any format.
+TAREL reads external semantic-layer models as metadata about existing objects. The source model
+owns its definitions; TAREL keeps an exact snapshot, binds it to graph IDs, lets people correct
+documentation, and proposes those corrections back to the source. It never executes, translates,
+or recomputes a metric. This boundary is experimental.
 
 ### Why the import stays beside the graph
 
@@ -1316,128 +1316,200 @@ and lifecycles:
 ```text
 database observation ─► tarel.graph.v0.1
                               ▲ stable node and edge bindings
-external semantic file ─► tarel.semantic_import.v0.1
-                              │ exact source snapshot + normalized projection
+external semantic files ─► tarel.semantic_import.v0.2
+                              │ exact source snapshot + normalized model + overlays + reviews
 TAREL/provider/human ───► graph annotations and review history
 ```
 
 An imported description is not silently promoted to a reviewed TAREL annotation. The browser shows
-both layers separately. A correction to an imported value is stored as an overlay event; the exact
-source text and its SHA-256 identity remain unchanged.
+both layers separately. A correction to an imported value is stored as an overlay; the source
+snapshot and its SHA-256 identity remain unchanged until the source itself changes.
 
-This avoids two destructive shortcuts: reshaping the graph around one external standard and
-overwriting TAREL annotations when the external model is re-imported.
+### Formats
 
-### Import a semantic model
+`tarel semantic formats` (SDK `tarel.semantic.formats()`) lists every reader with its
+writeback fields and export support:
 
-YAML parsing is an optional capability; JSON Ossie documents work with the standard-library base
-installation.
+| Format | Reads | Writeback | Export |
+| --- | --- | --- | --- |
+| `apache-ossie` | Ossie 0.3 flat datasets/fields/metrics/relationships; legacy `semantic_model` | description, synonyms (`ai_context.synonyms`) | yes |
+| `cube` | cubes, dimensions, measures, joins | description | yes |
+| `snowflake` | semantic view / Cortex Analyst YAML | description, synonyms | yes |
+| `metricflow` | dbt semantic models, measures, simple/ratio/derived/cumulative/conversion metrics | description | no |
+| `sml` | datasets, columns, metrics | description | no |
+| `model-bim` | Tabular `Model.bim` tables, columns, measures, relationships | description | no |
+| `declarative` | CSV/JSON glossary mapping | description, synonyms (CSV rows) | no |
+| `lookml` | views, dimensions, measures, explores, `view: +name` refinements (subset) | no | no |
+| `malloy` | sources, dimensions, measures (subset) | no | no |
+| `tmdl` | TMDL tables, columns, measures, relationships (subset) | no | no |
+
+Each reader normalizes only constructs its tests prove. Unknown keys, unsupported constructs,
+unbound objects and malformed input become diagnostics with a JSON-pointer-like location; a file
+that cannot be parsed at all fails with a format-specific code (`invalid_ossie`, `invalid_lookml`,
+`invalid_malloy`, ...). An import whose reader found no model is stored as `complete: false`, and
+the CLI exits with status 1. Nothing is silently discarded: the snapshot keeps every byte.
+
+### Import, bind, and review
+
+YAML parsing needs the optional `tarel[semantic]` extra; JSON, CSV, LookML, Malloy and TMDL work
+with the base installation.
 
 ```bash
-python -m pip install 'tarel[semantic]'
-
-tarel semantic import retail-ossie \
-  --graph retail-demo \
-  --source-format apache-ossie \
-  --source semantic-model.yaml \
-  --format json
-
-tarel semantic import retail-sml \
-  --graph retail-demo \
-  --source-format sml \
-  --source path/to/sml-project
-
-tarel semantic import retail-cube \
-  --graph retail-demo \
-  --source-format cube \
-  --source path/to/cube-model
-
+tarel semantic import retail-ossie --graph retail-demo --source-format apache-ossie \
+  --source semantic-model.yaml --format json
 tarel semantic list --graph retail-demo
 tarel semantic show retail-ossie --format json
+tarel semantic bind retail-ossie --target 'model:retail/dataset:sales' \
+  --to 'table:retail_demo/main/sales' --reason 'Confirmed with the data owner.'
+tarel semantic review retail-ossie 'model:retail/dataset:sales' --state validated \
+  --reviewer analyst --reason 'Description checked.'
 ```
 
-Each source is limited to 8 MiB, 256 files, and UTF-8. A single file is preserved byte-for-byte as
-text. A project directory is preserved as a deterministic bundle containing every selected file's
-relative path and exact text. Symlinks and path traversal are rejected. TAREL stores
-that snapshot below `.tarel/semantic-imports/<name>/semantic-import.json`; `semantic show` omits
-the content unless `--include-source` is explicit.
+Each source is limited to 8 MiB, 256 files, and UTF-8. A directory is preserved as a deterministic
+bundle of relative paths and exact text; symlinks and path traversal are rejected. State lives
+below `.tarel/semantic-imports/<name>/semantic-import.json`; `semantic show` omits source content
+unless `--include-source` is explicit. Documents written as `tarel.semantic_import.v0.1` are read
+and upgraded on the next write.
 
-Dataset bindings use, in order, `catalog.schema.object`, `schema.object`, or a unique object name.
-Fields bind only when an Ossie dialect expression is a simple identifier that uniquely matches a
-field on the bound object. Relationships bind only to a declared TAREL `foreign_key` edge with the
-same object direction and exact field lists. There is no fuzzy or LLM-created binding inside this
-kernel step.
+Bindings are conservative and deterministic. Datasets bind by their declared source at three tiers
+(`catalog.namespace.name`, `namespace.name`, `name`); several matches at one tier stay unbound with a
+`dataset_binding_ambiguous` diagnostic that lists the candidates. A field binds when its expression is exactly one column that
+matches one graph field. Relationships bind only to a declared `foreign_key` edge with the same
+direction and field lists. Parsed dependencies of fields and metrics (column references, other
+metrics, filters) are recorded with the graph node they resolve to, or as unresolved. A human
+override (`bind --target ... --to ...`, `--keep-unbound`, `--clear`) applies only to the graph it
+names. There is no fuzzy or LLM-created binding.
 
-The readers normalize only constructs proven by their test fixtures:
+Each target carries a `review_state`: `imported`, `edited` (an overlay exists), `validated` or
+`rejected` (a recorded review), `stale_review` (the documentation changed after the review), or
+`conflict` (see below). A review stores the documentation hash it was given for;
+`review --state unreviewed` withdraws it.
 
-- **Apache Ossie:** semantic models, datasets, fields, metrics, and relationships. Ontology
-  documents are preserved with an explicit `unsupported_ossie_ontology` error.
-- **SML:** catalog/model/dataset/metric objects, dataset columns, and direct metric definitions.
-  Connections, dimensions, logical relationships, metric calculations, and unsupported keys stay
-  preserved with diagnostics rather than being guessed into physical graph edges.
-- **Cube YAML:** cubes, dimensions, measures, and simple joins. Views, links, cardinality metadata,
-  inline SQL datasets, and unsupported keys stay preserved with diagnostics.
+### Overlays and re-import
 
-Unknown keys, custom extensions, unbound objects, unbound fields, and unbound relationships become
-diagnostics. They remain available in the exact source snapshot; nothing is silently discarded.
-
-### Re-import and edit rules
-
-Importing the same file again is idempotent and refreshes deterministic bindings against the
-current graph. Different source content requires `--replace`. Replacement fails when source
-overlays exist, because silently dropping them would lose reviewed work; migration and three-way
-merge are deliberately deferred.
-
-Descriptions and synonyms can be corrected without changing the source snapshot:
-
-```json
-{
-  "description": "Reviewed business description.",
-  "synonyms": ["sales ledger", "revenue facts"]
-}
-```
+Descriptions and synonyms can be corrected without touching the source:
 
 ```bash
-tarel semantic edit retail-ossie \
-  'model:retail/dataset:sales' \
-  --input patch.json \
+echo '{"description": "Reviewed business description.", "synonyms": ["sales ledger"]}' \
+  > patch.json
+tarel semantic edit retail-ossie 'model:retail/dataset:sales' --input patch.json \
   --reason 'Confirmed with the data owner.'
 ```
 
-The local UI exposes the same operation in edit mode. TAREL annotations stay in the existing review
-surface; imported dataset and field values appear in a separate source-colored section with their
-original values and overlay count.
+There is one overlay per target. It stores the source value it was written against (its base).
+Importing the same content again is idempotent. Different content needs `--replace`, and
+`tarel semantic plan NAME` previews it. Replacement runs a three-way merge per overlaid field:
 
-### Embedded SDK
+| base → source | overlay | outcome |
+| --- | --- | --- |
+| unchanged | none | `noop` |
+| changed | none | `accept_source` |
+| unchanged | present | `propose` (the overlay stays and can be written back) |
+| changed to the overlay value | present | `converged` (the overlay closes) |
+| changed to another value | present | `conflict` (both values stay visible) |
+| target deleted | present | `orphaned` (kept, never recreated in the source) |
+
+Reviews, overlays and binding overrides survive replacement; definition, documentation, binding
+and source fingerprints show which part of an import changed. A conflict is resolved with `semantic edit`:
+submitting the source value closes the overlay, re-submitting the local value rebases the overlay
+on the new source value.
+
+### Writeback proposals
+
+```bash
+tarel semantic propose retail-ossie --format json
+tarel semantic apply retail-ossie --proposal <proposal_id> --approval 'Approved by data owner.'
+```
+
+`propose` turns open overlays into a `tarel.semantic_writeback.v0.1` proposal: a minimal text
+patch per file plus a unified diff. YAML values are located with `yaml.compose` marks, JSON with a
+span parser, and CSV by row; comments, key order, quoting, line endings, a BOM and block style are
+preserved. Anchors and aliases are never patched (`anchor_not_writable`, `alias_not_writable`);
+targets the format cannot describe are listed under `skipped` with a reason. Every proposal is
+re-parsed in memory before it is offered: the definition fingerprint must stay unchanged and only
+the proposed documentation may differ.
+
+`apply` needs a non-empty approval. It takes a lock on the import store, rebuilds the proposal
+from the stored import (the persisted proposal record is never written verbatim), and refuses to
+write when the proposal ID no longer matches (`stale_semantic_proposal`) or a source file changed
+since import (`stale_semantic_source`). After writing it re-imports the files; unless the
+definition fingerprint is unchanged and every proposed field `converged`, it restores the original
+files and the previous import and fails with `semantic_writeback_unverified`. A concurrent bridge
+writer fails with the retryable `semantic_bridge_busy`.
+
+### Export and compare
+
+```bash
+tarel semantic export retail-ossie --target-format cube --output ./export
+tarel semantic compare retail-ossie retail-cube --format json
+```
+
+Export writes another format (`apache-ossie`, `cube`, `snowflake`) as a review artifact, never as
+a second source of truth. Expressions are copied as written; only mechanical rewrites the target
+requires are made, and each one, like everything the target cannot hold, is listed in `losses`
+(for example `aggregation_not_portable` for an aggregation the target has no name for, or
+`filters_not_supported` for Snowflake metric filters). No expression is translated between
+dialects. `compare` matches two imports format-neutrally by normalized name, scoped by model when
+a document holds several models, and reports `only_left`, `only_right`, and documentation, time-flag or
+aggregation `differences`; expressions are never compared or declared equivalent.
+
+### Impact and scheduled runs
+
+```bash
+tarel semantic impact --graph retail-demo --field main.sales.amount --format json
+tarel semantic impact --graph retail-demo --from-observe
+tarel semantic run --graph retail-demo --mode observe
+```
+
+`impact` starts from changed fields or objects, or the objects of the latest observe digest
+(`--from-observe`, `--as-of`), widens downstream through stored lineage unless `--no-lineage`, and
+follows recorded bindings and dependencies. Every reached target lands in `affected` (an unbroken
+chain of column-level evidence), `unknown` (a table-level or unresolved step), or `not_affected`
+(a metric on a touched dataset whose resolved dependencies do not reach a start). The digest ends
+with "TAREL recomputed nothing; metric values stay in the source system."
+
+`run` re-reads every import's recorded origin (for one workspace, graph, or `--name` list) under
+the store lock and records the run below `.tarel/semantic-imports/_runs/`. Only `observe` is
+supported: a changed source is re-imported with the `--replace` merge; source files are never
+written. Per import the run reports
+`unchanged`, `updated`, `origin_missing`, `failed` (with the error code; the run continues), or
+`incomplete_kept_previous` (a complete import is never replaced by an incomplete re-read).
+
+### Search and context
+
+Bound imports feed retrieval. Lexical search and the lexical context compiler match imported
+names, descriptions and synonyms and mark hits with `imported_semantic_*` reasons. BM25 and hybrid
+search append the same text to their in-memory BM25 documents and tag hits that only the imported
+text explains with `imported_semantics`. When the caller restricts annotation states to exclude
+`draft` (for example `--annotation-state validated`), only imported targets with a `validated` review count.
+Imported targets with a `rejected` review never contribute to retrieval.
+Imported text never enters the vector index: embeddings stay built from graph and annotation text,
+so a hybrid hit through an imported synonym comes from its BM25 side.
+
+### Embedded SDK and MCP
 
 ```python
 from tarel.sdk import Tarel
 
 tarel = Tarel("/srv/agent/.tarel")
-result = tarel.semantic.import_file(
-    "retail-ossie",
-    graph="retail-demo",
-    source="semantic-model.yaml",
-)
-
-imports = tarel.semantic.list(graph="retail-demo")
-payload = tarel.view.graph("retail-demo", editable=True)
+result = tarel.semantic.import_file("retail-ossie", graph="retail-demo", source="model.yaml")
+proposal = tarel.semantic.propose("retail-ossie")
+impact = tarel.semantic.impact(graph="retail-demo", fields=["main.sales.amount"])
 ```
 
-The browser projection contains normalized values, bindings, diagnostics, and import revisions. It
-never contains the raw source snapshot.
+Every CLI verb has an SDK method on `tarel.semantic` with the same parameters. The MCP server
+offers the read-only subset: `tarel_semantic_inspect` (`formats`, `list`, `show`) and
+`tarel_semantic_impact`; see [MCP](mcp.md). The browser projection contains normalized values,
+bindings, review states and diagnostics, never the raw source snapshot.
 
-### Deliberate limits of the experimental boundary
+### Deliberate limits
 
-- The three readers cover representative fixtures, not their complete evolving specifications.
-- Import and projection only; semantic-model values are not yet compiled into retrieval or context.
-- Reader dispatch is internal. The core contract must survive more formats and review before a
-  public adapter/plugin discovery API is stabilized.
-- No source export or round-trip compatibility claim. Official examples must pass schema
-  validation and tested round trips before that claim is made.
-
-The reproducible three-format evidence and its precise scope are documented in
-[Experimental three-format contract test](contracts.md#semantic-model-imports).
+- Readers cover tested subsets of evolving specifications, not complete compatibility.
+- Writeback covers descriptions and synonyms only; definitions are never edited.
+- Export makes no round-trip claim; the loss report is part of every export.
+- Reader dispatch is internal. No public adapter or plugin API is stable before the core contract
+  has passed review against more formats.
+- Imported text is not embedded; vector search does not see it.
 
 
 ## Compact projections and errors
