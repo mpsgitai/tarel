@@ -11,8 +11,11 @@ from unittest.mock import patch
 from tarel.runtime import TarelRuntime
 from tarel.sdk import Tarel
 from tarel.semantics import bridge_application
+from tarel.semantics.compare import compare_semantic_documents
+from tarel.semantics.contracts import review_states
 from tarel.semantics.errors import SemanticFailure
 from tarel.semantics.model import SemanticMetric, model_targets
+from tarel.semantics.projection import semantic_search_sources
 from tests.test_mcp_server import _build_synthetic_workspace
 from tests.test_semantic_bridge import FLAT_OSSIE_YAML, _build_retail_graph
 from tests.test_semantic_bridge_hardening import _deps, _metrics, _read
@@ -316,6 +319,177 @@ class BindingReviewTests(_Workspace):
         )
         buckets = {item.name: item.bucket for item in impact.items if item.kind == "metric"}
         self.assertEqual(buckets[metric.name], "affected")
+
+
+CUBE_LOSSES = """\
+cubes:
+  - name: orders
+    sql_table: analytics.orders
+    dimensions:
+      - {name: order_id, sql: "{CUBE}.order_id", type: number, primary_key: true}
+    measures:
+      - {name: visitors, type: count_distinct_approx, sql: "{CUBE}.customer_id"}
+      - name: paid
+        type: sum
+        sql: "{CUBE}.order_total"
+        filters: [{sql: "{CUBE}.status = 'paid'"}]
+"""
+
+METRICFLOW_AVERAGE = """\
+semantic_models:
+  - name: orders
+    model: ref('orders')
+    entities: [{name: order_id, type: primary}]
+    measures:
+      - {name: basket, agg: average, expr: order_total}
+"""
+
+
+def _two_models(ops_description: str) -> str:
+    def model(name: str, description: str) -> dict[str, object]:
+        return {
+            "name": name,
+            "datasets": [
+                {
+                    "name": "orders",
+                    "source": f"{name}.orders",
+                    "description": description,
+                    "fields": [{"name": "order_id", "expression": {"sql": "order_id"}}],
+                }
+            ],
+        }
+
+    return json.dumps(
+        {
+            "version": "0.2.0.dev0",
+            "semantic_model": [model("sales", "Sales orders"), model("ops", ops_description)],
+        }
+    )
+
+
+class SecondReviewTests(_Workspace):
+    def test_aggregation_aliases_export_and_unknown_tokens_are_losses(self) -> None:
+        source = self.write("orders.yml", METRICFLOW_AVERAGE)
+        self.client.semantic.import_file("mf", source=source, format_name="metricflow")
+        content = self.client.semantic.export("mf", format_name="apache-ossie").files[0][1]
+        self.assertIn("AVG(order_total)", content)
+
+        source = self.write("orders.cube.yaml", CUBE_LOSSES)
+        self.client.semantic.import_file("losses", source=source, format_name="cube")
+        export = self.client.semantic.export("losses", format_name="apache-ossie")
+        codes = {(item.target_id.rsplit(":", 1)[-1], item.code) for item in export.losses}
+        self.assertIn(("orders.visitors", "aggregation_not_portable"), codes)
+
+    def test_snowflake_export_reports_dropped_metric_filters(self) -> None:
+        source = self.write("orders.cube.yaml", CUBE_LOSSES)
+        self.client.semantic.import_file("losses", source=source, format_name="cube")
+        export = self.client.semantic.export("losses", format_name="snowflake")
+        codes = {(item.target_id.rsplit(":", 1)[-1], item.code) for item in export.losses}
+        self.assertIn(("orders.paid", "filters_not_supported"), codes)
+
+    def test_a_touched_metric_over_an_unresolved_field_stays_unknown(self) -> None:
+        source = self.write(
+            "net.ossie.json",
+            json.dumps(
+                {
+                    "version": "0.3.0.dev0",
+                    "name": "net",
+                    "datasets": [
+                        {
+                            "name": "orders",
+                            "source": "analytics.orders",
+                            "fields": [
+                                {"name": "order_total", "expression": {"sql": "order_total"}},
+                                {"name": "net", "expression": {"sql": "gross - rebate"}},
+                            ],
+                            "metrics": [
+                                {"name": "net_revenue", "expression": {"sql": "SUM(net)"}}
+                            ],
+                        }
+                    ],
+                }
+            ),
+        )
+        self.client.semantic.import_file("net", source=source, graph="retail")
+        impact = self.client.semantic.impact(
+            graph="retail", fields=["analytics.orders.order_total"], include_lineage=False
+        )
+        buckets = {item.name: item.bucket for item in impact.items}
+        self.assertEqual(buckets["orders.net_revenue"], "unknown")
+        self.assertEqual(buckets["net"], "unknown")
+
+    def test_a_metric_over_an_unchanged_bound_column_is_not_affected(self) -> None:
+        source = self.write("jaffle.ossie.yaml", FLAT_OSSIE_YAML)
+        self.client.semantic.import_file("jaffle", source=source, graph="retail")
+        impact = self.client.semantic.impact(
+            graph="retail", fields=["analytics.orders.ordered_at"], include_lineage=False
+        )
+        buckets = {item.name: item.bucket for item in impact.items if item.kind == "metric"}
+        self.assertEqual(buckets["orders.total_revenue"], "not_affected")
+
+    def test_rejected_terms_never_feed_retrieval(self) -> None:
+        source = self.write("jaffle.ossie.yaml", FLAT_OSSIE_YAML)
+        document = self.client.semantic.import_file(
+            "jaffle", source=source, graph="retail"
+        ).document
+        self.client.semantic.review(
+            "jaffle",
+            _target(document, "order_total"),
+            state="rejected",
+            reviewer="owner",
+            reason="wrong synonyms",
+        )
+        terms = semantic_search_sources([self.client.semantic.load("jaffle")])
+        texts = {text for entries in terms.values() for _reason, text, _weight in entries}
+        self.assertFalse(any("brutto_umsatz" in text for text in texts))
+        self.assertTrue(any("Total order revenue" in text for text in texts))
+
+    def test_unreviewed_withdraws_a_review(self) -> None:
+        source = self.write("jaffle.ossie.yaml", FLAT_OSSIE_YAML)
+        document = self.client.semantic.import_file("jaffle", source=source).document
+        target = _target(document, "orders")
+        self.client.semantic.review(
+            "jaffle", target, state="validated", reviewer="owner", reason="checked"
+        )
+        withdrawn = self.client.semantic.review(
+            "jaffle", target, state="unreviewed", reviewer="owner", reason="re-open"
+        ).document
+        self.assertEqual(withdrawn.reviews, ())
+        self.assertEqual(review_states(withdrawn).get(target, "imported"), "imported")
+        with self.assertRaises(SemanticFailure) as raised:
+            self.client.semantic.review(
+                "jaffle", target, state="unreviewed", reviewer="owner", reason="again"
+            )
+        self.assertEqual(raised.exception.code, "semantic_review_not_found")
+
+    def test_resubmitting_the_local_value_resolves_a_conflict(self) -> None:
+        source = self.write("jaffle.ossie.yaml", FLAT_OSSIE_YAML)
+        document = self.client.semantic.import_file("jaffle", source=source).document
+        target = _target(document, "orders")
+        self.client.semantic.edit("jaffle", target, {"description": "Local"}, reason="owner")
+        source.write_text(
+            FLAT_OSSIE_YAML.replace("Customer orders", "Upstream orders"), encoding="utf-8"
+        )
+        refreshed = self.client.semantic.import_file("jaffle", source=source, replace=True)
+        self.assertEqual(review_states(refreshed.document)[target], "conflict")
+
+        resolved = self.client.semantic.edit(
+            "jaffle", target, {"description": "Local"}, reason="keep local"
+        ).document
+        (edit,) = resolved.edits
+        self.assertEqual(edit.status, "active")
+        self.assertEqual(edit.base_description, "Upstream orders")
+        self.assertEqual(review_states(resolved)[target], "edited")
+
+    def test_compare_keeps_same_named_datasets_of_different_models_apart(self) -> None:
+        left = _read("apache-ossie", {"m.json": _two_models("Ops orders")})
+        right = _read("apache-ossie", {"m.json": _two_models("Changed ops orders")})
+        self.assertEqual(len(left.models), 2)
+        comparison = compare_semantic_documents(left, right)
+        labels = [item["element"] for item in comparison.differences]
+        self.assertEqual(labels, ["ops/orders"])
+        self.assertEqual(comparison.matched["datasets"], 2)
+        self.assertEqual(comparison.matched["datasets"], 2)
 
 
 if __name__ == "__main__":

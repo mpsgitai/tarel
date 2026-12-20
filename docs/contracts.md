@@ -1382,7 +1382,8 @@ names. There is no fuzzy or LLM-created binding.
 
 Each target carries a `review_state`: `imported`, `edited` (an overlay exists), `validated` or
 `rejected` (a recorded review), `stale_review` (the documentation changed after the review), or
-`conflict` (see below). A review stores the documentation hash it was given for.
+`conflict` (see below). A review stores the documentation hash it was given for;
+`review --state unreviewed` withdraws it.
 
 ### Overlays and re-import
 
@@ -1409,7 +1410,9 @@ Importing the same content again is idempotent. Different content needs `--repla
 | target deleted | present | `orphaned` (kept, never recreated in the source) |
 
 Reviews, overlays and binding overrides survive replacement; definition, documentation, binding
-and source fingerprints show which part of an import changed.
+and source fingerprints show which part of an import changed. A conflict is resolved with `semantic edit`:
+submitting the source value closes the overlay, re-submitting the local value rebases the overlay
+on the new source value.
 
 ### Writeback proposals
 
@@ -1443,9 +1446,11 @@ tarel semantic compare retail-ossie retail-cube --format json
 
 Export writes another format (`apache-ossie`, `cube`, `snowflake`) as a review artifact, never as
 a second source of truth. Expressions are copied as written; only mechanical rewrites the target
-requires are made, and each one, like everything the target cannot hold, is listed in `losses`.
-No expression is translated between dialects. `compare` matches two imports format-neutrally by
-normalized name and reports `only_left`, `only_right`, and documentation, time-flag or
+requires are made, and each one, like everything the target cannot hold, is listed in `losses`
+(for example `aggregation_not_portable` for an aggregation the target has no name for, or
+`filters_not_supported` for Snowflake metric filters). No expression is translated between
+dialects. `compare` matches two imports format-neutrally by normalized name, scoped by model when
+a document holds several models, and reports `only_left`, `only_right`, and documentation, time-flag or
 aggregation `differences`; expressions are never compared or declared equivalent.
 
 ### Impact and scheduled runs
@@ -1477,6 +1482,7 @@ names, descriptions and synonyms and mark hits with `imported_semantic_*` reason
 search append the same text to their in-memory BM25 documents and tag hits that only the imported
 text explains with `imported_semantics`. When the caller restricts annotation states to exclude
 `draft` (for example `--annotation-state validated`), only imported targets with a `validated` review count.
+Imported targets with a `rejected` review never contribute to retrieval.
 Imported text never enters the vector index: embeddings stay built from graph and annotation text,
 so a hybrid hit through an imported synonym comes from its BM25 side.
 

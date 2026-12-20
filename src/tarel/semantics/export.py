@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from tarel.semantics.aggregation import aggregation_rule
 from tarel.semantics.contracts import SemanticImportDocument, effective_documentation
 from tarel.semantics.dependencies import metric_local_name, sole_column
 from tarel.semantics.errors import SemanticFailure
@@ -417,6 +418,12 @@ class _Exporter:
                 if expression is None:
                     self.lose(metric.id, "expression_not_portable", "Snowflake needs SQL.")
                     continue
+                if metric.filters:
+                    self.lose(
+                        metric.id,
+                        "filters_not_supported",
+                        "Snowflake metrics carry no filters; the exported metric is unfiltered.",
+                    )
                 entry = {"name": metric_local_name(metric), "expr": expression}
                 self.docs(metric.id, entry, synonyms_key="synonyms")
                 entry.pop("label", None)
@@ -478,8 +485,10 @@ class _Exporter:
     def aggregate_sql(self, metric: SemanticMetric) -> str | None:
         """``AGG(expression)`` for a declared aggregation, or the expression if it aggregates."""
         sql = self.plain_sql(metric.id, metric.expressions)
-        aggregation = (metric.source_aggregation or "").upper().replace(" ", "_")
-        if metric.kind != "measure" or aggregation not in _AGGREGATIONS:
+        aggregation, portable = self.measure_aggregation(metric)
+        if not portable:
+            return None
+        if aggregation is None:
             return sql
         if sql is None:
             # Only a measure without any SQL input is a row count; a failed conversion stays None.
@@ -491,11 +500,30 @@ class _Exporter:
             return f"COUNT(DISTINCT {sql})"
         return f"{aggregation}({sql})"
 
+    def measure_aggregation(self, metric: SemanticMetric) -> tuple[str | None, bool]:
+        """``(aggregation, portable)`` of a measure's declared token. A token outside the shared
+        vocabulary is a loss: exporting the bare input would silently change the metric."""
+        token = metric.source_aggregation
+        if metric.kind != "measure" or not token:
+            return None, True
+        aggregation = _portable_aggregation(token)
+        if aggregation is None:
+            self.lose(
+                metric.id,
+                "aggregation_not_portable",
+                f"Aggregation {token!r} has no equivalent in the target format.",
+            )
+            return None, False
+        return aggregation, True
+
     def split_measure(self, metric: SemanticMetric) -> tuple[str, str | None] | None:
         sql = self.plain_sql(metric.id, metric.expressions)
-        aggregation = (metric.source_aggregation or "").casefold()
+        declared, portable = self.measure_aggregation(metric)
+        if not portable:
+            return None
         parts = _aggregate_parts(sql) if sql is not None else None
-        if metric.kind == "measure" and aggregation.upper() in _AGGREGATIONS:
+        if declared is not None:
+            aggregation = declared.casefold()
             # A reader may already store the aggregate (Cube count: ``COUNT(*)``); unwrap it.
             if parts is not None and parts[0] == aggregation:
                 return parts
@@ -503,6 +531,15 @@ class _Exporter:
         if sql is None:
             return None
         return parts or ("number", sql)
+
+
+def _portable_aggregation(token: str) -> str | None:
+    """The target-neutral aggregation for a declared token, through the shared vocabulary
+    (``average`` and ``mean`` are ``AVG``); semi-additive and other tokens have none."""
+    rule = aggregation_rule(token)
+    if rule is None or rule.time_aggregation is not None:
+        return None
+    return rule.default_aggregation if rule.default_aggregation in _AGGREGATIONS else None
 
 
 def _aggregate_parts(sql: str) -> tuple[str, str | None] | None:

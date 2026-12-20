@@ -5590,7 +5590,7 @@ Map declared aggregation tokens of external semantic layers onto TAREL's shared 
     - `aggregation_rule`: The shared rule for a declared token, or ``None`` when the token is outside the vocabulary. Calls `AggregationRule`.
 - **Output:** returns `AggregationRule | None`, `str`
 - **Uses:** `tarel.metric_semantics`
-- **Used by:** `tarel.semantics.cube`, `tarel.semantics.declarative`, `tarel.semantics.lookml`, `tarel.semantics.malloy`, `tarel.semantics.metricflow`, `tarel.semantics.sml`, `tarel.semantics.snowflake`, `tarel.semantics.tabular`
+- **Used by:** `tarel.semantics.cube`, `tarel.semantics.declarative`, `tarel.semantics.export`, `tarel.semantics.lookml`, `tarel.semantics.malloy`, `tarel.semantics.metricflow`, `tarel.semantics.sml`, `tarel.semantics.snowflake`, `tarel.semantics.tabular`
 
 ### `src/tarel/semantics/application.py`
 
@@ -5789,7 +5789,7 @@ Export one normalized import into another semantic format, with an explicit loss
     - `SemanticExport.to_dict`: to dict; returns `dict[str, object]`.
     - `export_semantic_document`: export semantic document; returns `SemanticExport`. Raises `SemanticFailure`.
 - **Output:** returns `SemanticExport`, `dict[str, object]`, `dict[str, str]`
-- **Uses:** `tarel.semantics.contracts`, `tarel.semantics.dependencies`, `tarel.semantics.errors`, `tarel.semantics.model`
+- **Uses:** `tarel.semantics.aggregation`, `tarel.semantics.contracts`, `tarel.semantics.dependencies`, `tarel.semantics.errors`, `tarel.semantics.model`
 - **Used by:** `tarel.cli.semantic`, `tarel.sdk.semantic`, `tarel.semantics.bridge_application`
 
 ### `src/tarel/semantics/fingerprints.py`

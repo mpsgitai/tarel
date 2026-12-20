@@ -313,7 +313,11 @@ def edit_semantic_source_use_case(
         _description(patch["description"]) if "description" in patch else current_description
     )
     synonyms = _synonyms(patch["synonyms"]) if "synonyms" in patch else current_synonyms
-    if (description, synonyms) == (current_description, current_synonyms):
+    existing = next((item for item in document.edits if item.target_id == target_id), None)
+    resolves_conflict = existing is not None and existing.status == "conflict"
+    # Re-submitting the local value of a conflicting overlay is a decision: it rebases the overlay
+    # onto the current source and clears the conflict.
+    if (description, synonyms) == (current_description, current_synonyms) and not resolves_conflict:
         raise SemanticFailure(
             "semantic_edit_no_change",
             "Semantic edit does not change the target.",
@@ -359,16 +363,28 @@ def review_semantic_target_use_case(
     store = resolve_runtime(runtime).semantic_import_store()
     document = store.load(name)
     _check_revision(document, expected_revision)
-    if state not in REVIEW_STATES:
+    if state not in (*REVIEW_STATES, "unreviewed"):
         raise SemanticFailure(
             "invalid_semantic_review",
-            "Review state must be one of: " + ", ".join(REVIEW_STATES),
+            "Review state must be one of: " + ", ".join((*REVIEW_STATES, "unreviewed")),
         )
     if not reviewer.strip() or not reason.strip():
         raise SemanticFailure(
             "invalid_semantic_review",
             "A semantic review needs a reviewer and a reason.",
         )
+    if state == "unreviewed":
+        # Withdrawing a decision removes the stored review; the derived state falls back to
+        # ``imported`` or ``edited``.
+        remaining = tuple(item for item in document.reviews if item.target_id != target_id)
+        if len(remaining) == len(document.reviews):
+            raise SemanticFailure(
+                "semantic_review_not_found",
+                f"Semantic target has no review to withdraw: {target_id}",
+            )
+        changed = replace(document, reviews=remaining)
+        validate_semantic_import(changed)
+        return SemanticImportResult(changed, store.save(changed), True)
     values = effective_documentation(document)
     if target_id not in values:
         raise SemanticFailure(

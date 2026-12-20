@@ -240,13 +240,20 @@ def _follow(
     key = (import_name, target.id)
     if dependency.graph_node_id is not None:
         start = walk.fields.get(dependency.graph_node_id)
-        if start is not None:
-            walk.touched.add(key)
-            bucket = "affected" if start.column_level else "unknown"
-            return _mark(walk, import_name, target.id, bucket, (start.label, target.name))
+        if start is None:
+            return False  # resolved to an unchanged graph node
+        walk.touched.add(key)
+        bucket = "affected" if start.column_level else "unknown"
+        return _mark(walk, import_name, target.id, bucket, (start.label, target.name))
     if dependency.target_id is not None:
-        upstream = walk.marks.get((import_name, dependency.target_id))
+        upstream_key = (import_name, dependency.target_id)
+        upstream = walk.marks.get(upstream_key)
         if upstream is None:
+            # A touched target hands the question upstream: an unresolved input of the field it
+            # reads then marks that field unknown, and the next round carries it back here.
+            if key in walk.touched and upstream_key not in walk.touched:
+                walk.touched.add(upstream_key)
+                return True
             return False
         walk.touched.add(key)
         return _mark(walk, import_name, target.id, upstream.bucket, (*upstream.path, target.name))

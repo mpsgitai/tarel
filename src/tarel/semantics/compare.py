@@ -1,7 +1,8 @@
 """Format-neutral comparison of two semantic imports, for round trips and migrations.
 
-Elements match by normalized name: datasets by name, fields by dataset and name, metrics by
-dataset and local name, relationships by their endpoint datasets and columns. Two matched
+Elements match by normalized name, inside their model when a document has several: datasets by
+name, fields by dataset and name, metrics by dataset and local name, relationships by their
+endpoint datasets and columns. Two matched
 elements differ when their effective documentation, time flag or declared aggregation differ.
 Expressions are not compared: the same calculation is spelled differently in every dialect and
 TAREL never claims two expressions are equivalent.
@@ -101,14 +102,22 @@ def _elements(
         _label, description, synonyms = values[target_id]
         return {"description": description, "synonyms": sorted(synonyms)}
 
+    # Formats name their single model differently, so one-model documents match without the
+    # model name; with several models the name keeps same-named elements apart.
+    scoped = len(document.models) > 1
     for model in document.models:
+        scope: tuple[str, ...] = (normalized_name(model.name),) if scoped else ()
+        prefix = f"{model.name}/" if scoped else ""
         for dataset in model.datasets:
             dataset_key = normalized_name(dataset.name)
-            elements["datasets"][(dataset_key,)] = (dataset.name, docs(dataset.id))
+            elements["datasets"][(*scope, dataset_key)] = (
+                f"{prefix}{dataset.name}",
+                docs(dataset.id),
+            )
             for field in dataset.fields:
                 facts = {**docs(field.id), "is_time": field.is_time}
-                elements["fields"][(dataset_key, normalized_name(field.name))] = (
-                    f"{dataset.name}.{field.name}",
+                elements["fields"][(*scope, dataset_key, normalized_name(field.name))] = (
+                    f"{prefix}{dataset.name}.{field.name}",
                     facts,
                 )
         for metric in model.metrics:
@@ -121,9 +130,13 @@ def _elements(
                 ),
             }
             label = f"{metric.dataset}.{local}" if metric.dataset else local
-            elements["metrics"][(dataset_key, normalized_name(local))] = (label, facts)
+            elements["metrics"][(*scope, dataset_key, normalized_name(local))] = (
+                f"{prefix}{label}",
+                facts,
+            )
         for relationship in model.relationships:
             key = (
+                *scope,
                 normalized_name(relationship.from_dataset),
                 normalized_name(relationship.to_dataset),
                 *(normalized_name(item) for item in relationship.from_fields),
@@ -131,5 +144,5 @@ def _elements(
                 *(normalized_name(item) for item in relationship.to_fields),
             )
             facts = {"cardinality": relationship.cardinality}
-            elements["relationships"][key] = (relationship.name, facts)
+            elements["relationships"][key] = (f"{prefix}{relationship.name}", facts)
     return elements

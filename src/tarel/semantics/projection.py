@@ -196,9 +196,10 @@ def semantic_search_sources(
 ) -> dict[str, tuple[tuple[str, str, int], ...]]:
     """Index imported labels, descriptions, synonyms, and metric names by bound graph node ID.
 
-    When ``validated_only`` is true, only targets explicitly reviewed as ``validated`` contribute
-    search terms. Imported terms carry ``imported_semantic_*`` reason prefixes so provenance stays
-    distinguishable from TAREL-authored annotations.
+    Targets reviewed as ``rejected`` never contribute. When ``validated_only`` is true, only
+    targets explicitly reviewed as ``validated`` contribute search terms. Imported terms carry
+    ``imported_semantic_*`` reason prefixes so provenance stays distinguishable from
+    TAREL-authored annotations.
     """
     from tarel.semantics.contracts import effective_documentation, review_states
 
@@ -217,9 +218,10 @@ def semantic_search_sources(
         states = review_states(document)
 
         def _visible(target_id: str, states_map: dict[str, str] = states) -> bool:
-            if not validated_only:
-                return True
-            return states_map.get(target_id) == "validated"
+            state = states_map.get(target_id)
+            if state == "rejected":
+                return False  # a human rejected these terms; they never steer retrieval
+            return state == "validated" if validated_only else True
 
         for model in document.models:
             dataset_nodes: dict[str, str] = {}
