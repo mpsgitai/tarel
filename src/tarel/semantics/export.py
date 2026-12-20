@@ -119,15 +119,20 @@ def export_semantic_document(
         )
     writer = _Exporter(document)
     files: list[tuple[str, str]] = []
+    stems: set[str] = set()
     for model in document.models:
+        # Distinct model names can share a file stem; a suffix keeps every model in the export.
+        stem = base = _file_stem(model.name)
+        counter = 2
+        while stem.casefold() in stems:
+            stem, counter = f"{base}-{counter}", counter + 1
+        stems.add(stem.casefold())
         if format_name == "apache-ossie":
-            files.append((f"{_file_stem(model.name)}.ossie.yaml", _dump(writer.ossie(model))))
+            files.append((f"{stem}.ossie.yaml", _dump(writer.ossie(model))))
         elif format_name == "cube":
-            files.append((f"{_file_stem(model.name)}.cube.yaml", _dump(writer.cube(model))))
+            files.append((f"{stem}.cube.yaml", _dump(writer.cube(model))))
         else:
-            files.append(
-                (f"{_file_stem(model.name)}.semantic-view.yaml", _dump(writer.snowflake(model)))
-            )
+            files.append((f"{stem}.semantic-view.yaml", _dump(writer.snowflake(model))))
     return SemanticExport(
         format_name=format_name,
         import_name=document.name,
@@ -292,9 +297,11 @@ class _Exporter:
     def cube(self, model: SemanticModel) -> dict[str, object]:
         cubes = []
         for dataset in model.datasets:
+            # Cube reads a query from ``sql`` and a table reference from ``sql_table``.
+            source_key = "sql" if _is_query(dataset.source) else "sql_table"
             cube: dict[str, object] = {
                 "name": _identifier(dataset.name),
-                "sql_table": dataset.source,
+                source_key: dataset.source,
             }
             self.docs(dataset.id, cube, synonyms_key=None)
             if "label" in cube:
@@ -384,7 +391,13 @@ class _Exporter:
         for dataset in model.datasets:
             table: dict[str, object] = {"name": dataset.name}
             parts = [item.strip('"') for item in dataset.source.split(".")]
-            if len(parts) == 3:
+            if _is_query(dataset.source):
+                self.lose(
+                    dataset.id,
+                    "base_table_not_portable",
+                    "The source is a query; a Snowflake semantic view needs a base table.",
+                )
+            elif len(parts) == 3:
                 table["base_table"] = {"database": parts[0], "schema": parts[1], "table": parts[2]}
             else:
                 table["base_table"] = {"table": parts[-1]}
@@ -580,6 +593,14 @@ def _cube_type(value: str | None) -> str:
 def _identifier(value: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_]+", "_", value).strip("_")
     return cleaned if cleaned and not cleaned[0].isdigit() else f"_{cleaned}"
+
+
+_QUOTED = re.compile(r'"[^"]*"|`[^`]*`|\[[^\]]*\]')
+
+
+def _is_query(source: str) -> bool:
+    """A source that is SQL rather than a (possibly quoted) table reference."""
+    return bool(re.search(r"\s", _QUOTED.sub("x", source.strip())))
 
 
 def _file_stem(value: str) -> str:

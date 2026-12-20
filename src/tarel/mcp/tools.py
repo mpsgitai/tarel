@@ -951,10 +951,11 @@ class TarelMcpDispatcher:
         action: str = "list",
         name: str | None = None,
         graph: str | None = None,
+        max_characters: int = DEFAULT_CONTEXT_MAX_CHARS,
     ) -> dict[str, Any]:
         return self._execute(
             "tarel_semantic_inspect",
-            {"action": action, "name": name, "graph": graph},
+            {"action": action, "name": name, "graph": graph, "max_characters": max_characters},
             self._handle_semantic_inspect,
         )
 
@@ -978,8 +979,30 @@ class TarelMcpDispatcher:
             name = args.get("name")
             if not isinstance(name, str) or not name.strip():
                 raise McpFailure("missing_name", "action='show' requires a semantic import name.")
+            max_chars, chars_clamped = clamp_int(
+                args.get("max_characters", DEFAULT_CONTEXT_MAX_CHARS),
+                minimum=1_000,
+                maximum=MAX_CONTEXT_MAX_CHARS,
+                field_name="max_characters",
+            )
             doc = self._client.semantic.load(name.strip())
-            return {"status": "ok", **doc.to_dict(include_source_content=False)}
+            payload = doc.to_dict(include_source_content=False)
+            characters = len(json.dumps(payload, ensure_ascii=False))
+            if characters <= max_chars:
+                return {"status": "ok", **payload}
+            # The hard cap holds: an import larger than the budget comes back as its summary.
+            return {
+                "status": "ok",
+                "truncated": True,
+                "truncated_reason": "max_characters",
+                "characters": characters,
+                "budget": {"max_characters": max_chars, "clamped": chars_clamped},
+                "summary": doc.summary_dict(),
+                "hint": (
+                    f"Raise max_characters (up to {MAX_CONTEXT_MAX_CHARS}) or read the full "
+                    f"import with `tarel semantic show {doc.name} --format json`."
+                ),
+            }
         raise McpFailure(
             "invalid_action",
             f"Unsupported semantic_inspect action: {action!r}.",

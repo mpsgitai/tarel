@@ -353,7 +353,10 @@ def _identity(
                 reference,
             )
         return None
-    return "/".join(values)
+    if len(values) == 1:
+        return values[0]
+    # Escaped components keep ("a/b", "c") and ("a", "b/c") apart.
+    return "/".join(value.replace("%", "%25").replace("/", "%2F") for value in values)
 
 
 def _input(value: object, reference: str, mapping_path: str) -> MappingInput:

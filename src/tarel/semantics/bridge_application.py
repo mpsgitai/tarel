@@ -280,10 +280,17 @@ def impact_semantic_use_case(
     if include_lineage:
         _widen_with_lineage(rt, graph, starts, warnings)
 
+    changed_objects = {item.node_id for item in starts if item.kind == "object"}
+    column_objects = {
+        node.id: owner
+        for node in graph.nodes
+        if (owner := str(node.metadata.get("object_id") or "")) in changed_objects
+    }
     return semantic_impact(
         graph_name,
         documents,
         tuple(starts),
+        column_objects=column_objects,
         warnings=tuple(warnings),
     )
 

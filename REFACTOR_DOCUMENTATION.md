@@ -5814,7 +5814,7 @@ Deterministic fingerprints that separate definition, documentation and binding c
 
 Which imported semantics a physical change may touch, with the evidence for every step.
 
-- **Input:** parameters `documents: tuple[SemanticImportDocument, ...]`, `graph_name: str`, `name: str`, `starts: tuple[ImpactStart, ...]`, `warnings: tuple[str, ...]`
+- **Input:** parameters `column_objects: dict[str, str] | None`, `documents: tuple[SemanticImportDocument, ...]`, `graph_name: str`, `name: str`, `starts: tuple[ImpactStart, ...]`, `warnings: tuple[str, ...]`
 - **Processing:**
     - `ImpactStart`: A changed graph node: ``kind`` is ``field`` or ``object``; ``evidence`` is ``requested``,
     - `ImpactStart.to_dict`: to dict; returns `dict[str, object]`.
@@ -5824,7 +5824,7 @@ Which imported semantics a physical change may touch, with the evidence for ever
     - `SemanticImpact.bucket`: bucket; returns `tuple[ImpactItem, ...]`.
     - `SemanticImpact.to_dict`: to dict; returns `dict[str, object]`.
     - `SemanticImpact.digest`: A short deterministic English text for chat or a ticket.
-    - `semantic_impact`: semantic impact; returns `SemanticImpact`. Calls `review_states`.
+    - `semantic_impact`: ``column_objects`` maps graph column node IDs to their object node ID, so a column read Calls `review_states`.
 - **Output:** returns `SemanticImpact`, `dict[str, object]`, `str`, `tuple[ImpactItem, ...]`
 - **Uses:** `tarel.semantics.bindings`, `tarel.semantics.contracts`, `tarel.semantics.dependencies`, `tarel.semantics.model`
 - **Used by:** `tarel.sdk.semantic`, `tarel.semantics.bridge_application`

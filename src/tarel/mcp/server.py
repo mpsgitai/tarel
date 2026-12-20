@@ -300,9 +300,14 @@ def create_mcp_server(
         action: str = "list",
         name: str | None = None,
         graph: str | None = None,
+        max_characters: int = DEFAULT_CONTEXT_MAX_CHARS,
     ) -> str:
         """Inspect imported external semantic models: list, show NAME, or formats."""
-        return _dump(dispatcher.semantic_inspect(action=action, name=name, graph=graph))
+        return _dump(
+            dispatcher.semantic_inspect(
+                action=action, name=name, graph=graph, max_characters=max_characters
+            )
+        )
 
     @server.tool()
     def tarel_semantic_impact(

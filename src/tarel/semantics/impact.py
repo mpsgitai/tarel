@@ -138,6 +138,7 @@ class _Walk:
     documents: tuple[SemanticImportDocument, ...]
     fields: dict[str, ImpactStart]
     objects: dict[str, ImpactStart]
+    column_objects: dict[str, str] = field(default_factory=dict)
     marks: dict[tuple[str, str], _Mark] = field(default_factory=dict)
     touched: set[tuple[str, str]] = field(default_factory=set)
 
@@ -147,12 +148,16 @@ def semantic_impact(
     documents: tuple[SemanticImportDocument, ...],
     starts: tuple[ImpactStart, ...],
     *,
+    column_objects: dict[str, str] | None = None,
     warnings: tuple[str, ...] = (),
 ) -> SemanticImpact:
+    """``column_objects`` maps graph column node IDs to their object node ID, so a column read
+    directly by a metric counts as changed (at table level) when its object is a start."""
     walk = _Walk(
         documents=documents,
         fields={item.node_id: item for item in starts if item.kind == "field"},
         objects={item.node_id: item for item in starts if item.kind == "object"},
+        column_objects=dict(column_objects or {}),
     )
     _seed(walk)
     for _ in range(64):
@@ -239,7 +244,9 @@ def _follow(
 ) -> bool:
     key = (import_name, target.id)
     if dependency.graph_node_id is not None:
-        start = walk.fields.get(dependency.graph_node_id)
+        start = walk.fields.get(dependency.graph_node_id) or walk.objects.get(
+            walk.column_objects.get(dependency.graph_node_id, "")
+        )
         if start is None:
             return False  # resolved to an unchanged graph node
         walk.touched.add(key)

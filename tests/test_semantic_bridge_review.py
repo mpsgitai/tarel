@@ -492,5 +492,88 @@ class SecondReviewTests(_Workspace):
         self.assertEqual(comparison.matched["datasets"], 2)
 
 
+class ThirdReviewTests(_Workspace):
+    def _ossie(self, name: str, payload: dict[str, object]) -> Path:
+        return self.write(f"{name}.ossie.json", json.dumps({"version": "0.3.0.dev0", **payload}))
+
+    def test_an_object_change_reaches_metrics_that_read_its_columns_directly(self) -> None:
+        source = self._ossie(
+            "direct",
+            {
+                "name": "direct",
+                "datasets": [
+                    {
+                        "name": "orders",
+                        "source": "analytics.orders",
+                        "metrics": [
+                            {"name": "revenue", "expression": {"sql": "SUM(order_total)"}}
+                        ],
+                    }
+                ],
+            },
+        )
+        self.client.semantic.import_file("direct", source=source, graph="retail")
+        impact = self.client.semantic.impact(
+            graph="retail", objects=["analytics.orders"], include_lineage=False
+        )
+        buckets = {item.name: item.bucket for item in impact.items if item.kind == "metric"}
+        self.assertEqual(buckets["orders.revenue"], "unknown")
+        unrelated = self.client.semantic.impact(
+            graph="retail", objects=["analytics.customers"], include_lineage=False
+        )
+        self.assertNotIn(
+            "unknown", {item.bucket for item in unrelated.items if item.kind == "metric"}
+        )
+
+    def test_query_backed_cubes_export_as_sql(self) -> None:
+        cube = (
+            "cubes:\n  - name: paid\n    sql: SELECT * FROM analytics.orders WHERE paid\n"
+            "    measures:\n      - {name: count, type: count}\n"
+        )
+        source = self.write("paid.cube.yaml", cube)
+        self.client.semantic.import_file("paid", source=source, format_name="cube")
+        content = self.client.semantic.export("paid", format_name="cube").files[0][1]
+        self.assertIn("sql: SELECT * FROM analytics.orders WHERE paid", content)
+        self.assertNotIn("sql_table", content)
+        snowflake = self.client.semantic.export("paid", format_name="snowflake")
+        self.assertIn("base_table_not_portable", {item.code for item in snowflake.losses})
+        self.assertNotIn("base_table", snowflake.files[0][1])
+
+    def test_models_with_colliding_file_stems_export_to_distinct_files(self) -> None:
+        def model(name: str) -> dict[str, object]:
+            return {"name": name, "datasets": [{"name": "orders", "source": "s.orders"}]}
+
+        source = self.write(
+            "two.ossie.json",
+            json.dumps(
+                {
+                    "version": "0.2.0.dev0",
+                    "semantic_model": [model("sales/a"), model("sales-a")],
+                }
+            ),
+        )
+        self.client.semantic.import_file("two", source=source)
+        paths = [path for path, _content in self.client.semantic.export(
+            "two", format_name="apache-ossie"
+        ).files]
+        self.assertEqual(paths, ["sales-a.ossie.yaml", "sales-a-2.ossie.yaml"])
+
+    def test_composite_identities_with_slashes_stay_distinct(self) -> None:
+        mapping = json.dumps(
+            {
+                "source_id": "g",
+                "input": {"kind": "csv", "file": "terms.csv", "delimiter": ";"},
+                "identity": ["site", "code"],
+                "fields": {"name": "code"},
+            }
+        )
+        rows = "site;code\na/b;c\na;b/c\n"
+        document = _read("declarative", {"mapping.json": mapping, "terms.csv": rows})
+        names = sorted(item.name for model in document.models for item in model.metrics)
+        self.assertEqual(names, ["a%2Fb/c", "a/b%2Fc"])
+        codes = {item.code for item in document.diagnostics}
+        self.assertNotIn("mapping_identity_duplicate", codes)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -364,6 +364,24 @@ class TestTarelMcpServer(unittest.TestCase):
             self.assertEqual(impact["status"], "ok")
             self.assertEqual(impact["counts"], {"affected": 2, "unknown": 0, "not_affected": 0})
 
+    def test_semantic_show_holds_the_character_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_root, sdk = _build_synthetic_workspace(Path(tmp))
+            large = json.loads(json.dumps(_SEMANTIC_OSSIE))
+            large["description"] = "x" * 20_000
+            source = Path(tmp) / "large.ossie.json"
+            source.write_text(json.dumps(large), encoding="utf-8")
+            sdk.semantic.import_file("large", source=source, graph="retail")
+            dispatcher = TarelMcpDispatcher(McpServerConfig(state_root=state_root, profile="meta"))
+            capped = dispatcher.semantic_inspect(action="show", name="large")
+            self.assertEqual(capped["status"], "ok")
+            self.assertTrue(capped["truncated"])
+            self.assertEqual(capped["summary"]["name"], "large")
+            self.assertLessEqual(len(json.dumps(capped)), 16_000)
+            whole = dispatcher.semantic_inspect(action="show", name="large", max_characters=64_000)
+            self.assertNotIn("truncated", whole)
+            self.assertEqual(whole["name"], "large")
+
     def test_compact_reads_page_with_budget_and_cursor(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             state_root, _ = _build_synthetic_workspace(Path(tmp))
