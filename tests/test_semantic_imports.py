@@ -25,10 +25,12 @@ from tarel.semantics.contracts import (
     SemanticFailure,
     SemanticImportDocument,
     SourceSnapshot,
+    review_state,
     semantic_target_values,
     validate_semantic_import,
 )
-from tarel.semantics.ossie import read_ossie_import
+from tarel.semantics.readers import read_semantic_import
+from tarel.semantics.source import SemanticSourceBundle, SemanticSourceFile
 from tarel.ui.backend import (
     TarelUIBackend,
 )
@@ -45,7 +47,7 @@ class SemanticImportTests(TestCase):
         graph = _graph()
         content = _source()
 
-        document = read_ossie_import(
+        document = _read_ossie(
             "sales-model",
             graph=graph,
             content=content,
@@ -71,7 +73,7 @@ class SemanticImportTests(TestCase):
         )
         self.assertEqual(
             [item.code for item in document.diagnostics],
-            ["preserved_unknown_construct", "preserved_unknown_construct"],
+            ["preserved_unknown_construct", "preserved_construct"],
         )
         self.assertTrue(
             any(
@@ -88,7 +90,7 @@ class SemanticImportTests(TestCase):
             }
         )
 
-        document = read_ossie_import(
+        document = _read_ossie(
             "ontology",
             graph=_graph(),
             content=content,
@@ -104,7 +106,7 @@ class SemanticImportTests(TestCase):
         content = '{"version":"0.2.0.dev0","version":"changed","semantic_model":[]}'
 
         with self.assertRaises(SemanticFailure) as raised:
-            read_ossie_import(
+            _read_ossie(
                 "duplicate",
                 graph=_graph(),
                 content=content,
@@ -221,7 +223,7 @@ class SemanticImportTests(TestCase):
             "vendor.experimental",
         )
 
-    def test_replace_refuses_to_discard_source_edits(self) -> None:
+    def test_replace_merges_overlays_and_keeps_conflicts_visible(self) -> None:
         with TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             runtime = TarelRuntime.local(root / "state")
@@ -234,15 +236,16 @@ class SemanticImportTests(TestCase):
                 source_path=source,
                 runtime=runtime,
             )
+            dataset_id = imported.document.models[0].datasets[0].id
             edit_semantic_source_use_case(
                 "sales-model",
-                imported.document.models[0].datasets[0].id,
+                dataset_id,
                 {"description": "Reviewed."},
                 reason="Owner review.",
                 runtime=runtime,
             )
             changed = json.loads(_source())
-            changed["semantic_model"][0]["description"] = "New source revision."
+            changed["semantic_model"][0]["datasets"][0]["description"] = "New source revision."
             source.write_text(json.dumps(changed), encoding="utf-8")
 
             with self.assertRaises(SemanticFailure) as raised:
@@ -250,14 +253,33 @@ class SemanticImportTests(TestCase):
                     "sales-model",
                     graph_name="sales",
                     source_path=source,
-                    replace_existing=True,
                     runtime=runtime,
                 )
+            replaced = import_semantic_use_case(
+                "sales-model",
+                graph_name="sales",
+                source_path=source,
+                replace_existing=True,
+                runtime=runtime,
+            )
 
-        self.assertEqual(raised.exception.code, "semantic_import_has_edits")
+        self.assertEqual(raised.exception.code, "semantic_import_exists")
+        outcome = next(
+            item
+            for item in replaced.merge
+            if item.target_id == dataset_id and item.field == "description"
+        )
+        self.assertEqual(outcome.outcome, "conflict")
+        self.assertEqual(replaced.document.edits[0].status, "conflict")
+        self.assertEqual(
+            semantic_target_values(replaced.document, dataset_id),
+            ("Reviewed.", ()),
+        )
+        self.assertEqual(review_state(replaced.document, dataset_id), "conflict")
+        self.assertEqual(replaced.changes.classes, ("documentation",))
 
     def test_browser_projection_keeps_tarel_and_source_semantics_separate(self) -> None:
-        document = read_ossie_import(
+        document = _read_ossie(
             "sales-model",
             graph=_graph(),
             content=_source(),
@@ -705,3 +727,13 @@ def _cube_source_files() -> dict[str, dict[str, object]]:
             ]
         },
     }
+
+
+def _read_ossie(name: str, *, graph, content: str, media_type: str) -> SemanticImportDocument:
+    suffix = ".json" if media_type == "application/json" else ".yaml"
+    return read_semantic_import(
+        name,
+        graph=graph,
+        source=SemanticSourceBundle(files=(SemanticSourceFile(f"model{suffix}", content),)),
+        format_name="apache-ossie",
+    )

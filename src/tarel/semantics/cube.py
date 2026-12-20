@@ -1,247 +1,333 @@
-"""Experimental reader for Cube YAML data-model projects."""
+"""Reader for Cube YAML data-model projects (``cubes`` and ``views``).
+
+Measures become dataset-scoped metrics named ``cube.measure``. Their declared ``type`` is kept as
+``source_aggregation`` and mapped onto the shared vocabulary where it fits. Joins become
+relationships when their SQL is an equality of member templates such as
+``${CUBE}.order_id = ${orders.order_id}``; a join target defined outside the bundle stays a named
+endpoint that binding may resolve against the graph. Views, segments and pre-aggregations remain
+source evidence.
+"""
 
 from __future__ import annotations
 
 import re
 from typing import Any
-from urllib.parse import quote
 
-from tarel.graph.contracts import GraphDocument
-from tarel.semantics.bindings import bind_semantic_models
-from tarel.semantics.contracts import (
+from tarel.semantics.aggregation import aggregation_rule
+from tarel.semantics.dependencies import dependencies, sole_column, sql_references
+from tarel.semantics.model import (
     SemanticDataset,
+    SemanticDependency,
     SemanticDiagnostic,
     SemanticExpression,
-    SemanticFailure,
     SemanticField,
-    SemanticImportDocument,
     SemanticMetric,
     SemanticModel,
     SemanticRelationship,
-    validate_semantic_import,
+)
+from tarel.semantics.reader_support import (
+    ParsedSemantics,
+    Strict,
+    diagnostic,
+    load_bundle_files,
+    preserved,
+    target_id,
+    unknown_keys,
 )
 from tarel.semantics.source import SemanticSourceBundle, SemanticSourceFile
-from tarel.semantics.structured import load_structured_mapping
 
-_JOIN_EXPRESSION = re.compile(
-    r"^\s*\{CUBE\}\.([A-Za-z_][A-Za-z0-9_$]*)\s*=\s*"
-    r"\{([A-Za-z_][A-Za-z0-9_$]*)\.([A-Za-z_][A-Za-z0-9_$]*)\}\s*$"
+DIALECT = "cube-sql"
+_S = Strict("invalid_cube", "Cube")
+_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+_MEMBER = re.compile(
+    rf"^\$?\{{\s*({_NAME})\s*(?:\.\s*({_NAME})\s*)?\}}(?:\s*\.\s*({_NAME}))?$"
 )
+_CARDINALITY = {
+    "belongs_to": "many_to_one",
+    "belongsto": "many_to_one",
+    "has_many": "one_to_many",
+    "hasmany": "one_to_many",
+    "has_one": "one_to_one",
+    "hasone": "one_to_one",
+    "many_to_one": "many_to_one",
+    "one_to_many": "one_to_many",
+    "one_to_one": "one_to_one",
+}
+_KIND = {"number": "calculated", "running_total": "cumulative"}
+_IGNORED_DISPLAY = {"format", "meta", "public", "shown", "title"}
 
 
-def read_cube_import(
+def read_cube(
     name: str,
-    *,
-    graph: GraphDocument,
     source: SemanticSourceBundle,
-) -> SemanticImportDocument:
-    diagnostics: list[SemanticDiagnostic] = []
+    diagnostics: list[SemanticDiagnostic],
+) -> ParsedSemantics:
     raw_cubes: list[tuple[dict[str, Any], SemanticSourceFile, int]] = []
-    for item in source.files:
-        root = load_structured_mapping(
-            item.content,
-            error_code="invalid_cube",
-            label=f"Cube {item.path}",
-        )
-        cubes = _object_list(root.get("cubes", []), f"{item.path}#/cubes")
+    for root, item in load_bundle_files(
+        source, error_code="invalid_cube", label="Cube", diagnostics=diagnostics,
+    ):
+        cubes = _S.object_list(root.get("cubes", []), f"{item.path}#/cubes")
         raw_cubes.extend((cube, item, index) for index, cube in enumerate(cubes))
-        views = _object_list(root.get("views", []), f"{item.path}#/views")
+        views = _S.object_list(root.get("views", []), f"{item.path}#/views")
         if views:
-            diagnostics.append(
-                SemanticDiagnostic(
-                    level="warning",
-                    code="preserved_cube_views",
-                    message=(
-                        f"{len(views)} Cube views remain in the source snapshot; "
-                        "view projection is not normalized yet."
-                    ),
-                    source_reference=f"{item.path}#/views",
-                )
+            diagnostic(
+                diagnostics,
+                "warning",
+                "preserved_cube_views",
+                f"{len(views)} Cube views remain in the source snapshot; "
+                "view projection is not normalized.",
+                f"{item.path}#/views",
             )
-        _unknown_keys(root, {"cubes", "views"}, item.path, diagnostics)
-
-    cube_names = [
-        _required_string(cube, "name", f"{item.path}#/cubes/{index}")
-        for cube, item, index in raw_cubes
+        unknown_keys(root, {"cubes", "views"}, f"{item.path}#", diagnostics, "Cube")
+    names = [
+        _S.string(cube, "name", f"{item.path}#/cubes/{index}") for cube, item, index in raw_cubes
     ]
-    if len(cube_names) != len(set(cube_names)):
-        raise SemanticFailure("invalid_cube", "Cube names must be unique across the project.")
-    model_id = _id("model", name)
-    datasets = tuple(
-        _dataset(cube, item, index, model_id, diagnostics)
-        for cube, item, index in raw_cubes
-    )
-    dataset_names = {dataset.name for dataset in datasets}
-    relationships = tuple(
-        relationship
-        for cube, item, index in raw_cubes
-        for relationship in _relationships(
-            cube,
-            item,
-            index,
-            model_id,
-            dataset_names,
-            diagnostics,
-        )
-    )
-    metrics = tuple(
-        metric
-        for cube, item, index in raw_cubes
-        for metric in _metrics(cube, item, index, model_id, diagnostics)
-    )
+    duplicates = sorted({value for value in names if names.count(value) > 1})
+    if duplicates:
+        _S.fail("names must be unique across the project: " + ", ".join(duplicates))
+    model_id = target_id("model", name)
+    known = set(names)
+    datasets: list[SemanticDataset] = []
+    metrics: list[SemanticMetric] = []
+    relationships: list[SemanticRelationship] = []
+    for cube, item, index in raw_cubes:
+        reference = f"{item.path}#/cubes/{index}"
+        datasets.append(_dataset(cube, reference, model_id, diagnostics))
+        metrics.extend(_metrics(cube, reference, model_id, diagnostics))
+        relationships.extend(_relationships(cube, reference, model_id, known, diagnostics))
     if not datasets:
-        diagnostics.append(
-            SemanticDiagnostic(
-                level="error",
-                code="cube_models_missing",
-                message="Cube project contains no cubes.",
-                source_reference="/",
-            )
+        diagnostic(
+            diagnostics, "error", "cube_models_missing", "Cube project contains no cubes.", "/",
         )
     model = SemanticModel(
         id=model_id,
         name=name,
         source_reference="/",
-        datasets=datasets,
-        relationships=relationships,
-        metrics=metrics,
+        datasets=tuple(datasets),
+        relationships=tuple(relationships),
+        metrics=tuple(metrics),
     )
-    models = bind_semantic_models((model,), graph, diagnostics)
-    document = SemanticImportDocument(
-        name=name,
-        graph_name=graph.name,
-        format_name="cube",
-        format_version="yaml",
-        snapshot=source.snapshot,
-        models=models,
-        diagnostics=tuple(diagnostics),
-    )
-    validate_semantic_import(document)
-    return document
+    return ParsedSemantics("yaml", (model,))
 
 
 def _dataset(
     cube: dict[str, Any],
-    item: SemanticSourceFile,
-    index: int,
+    reference: str,
     model_id: str,
     diagnostics: list[SemanticDiagnostic],
 ) -> SemanticDataset:
-    reference = f"{item.path}#/cubes/{index}"
-    name = _required_string(cube, "name", reference)
-    dataset_id = f"{model_id}/{_id('dataset', name)}"
-    dimensions = _object_list(cube.get("dimensions", []), f"{reference}/dimensions")
+    name = _S.string(cube, "name", reference)
+    dataset_id = f"{model_id}/{target_id('dataset', name)}"
+    dimensions = _S.object_list(cube.get("dimensions", []), f"{reference}/dimensions")
     fields = tuple(
-        _field(dimension, dataset_id, reference, dimension_index, diagnostics)
-        for dimension_index, dimension in enumerate(dimensions)
+        _field(dimension, dataset_id, f"{reference}/dimensions/{index}", diagnostics)
+        for index, dimension in enumerate(dimensions)
     )
     primary_key = tuple(
         field.name
         for field, dimension in zip(fields, dimensions, strict=True)
-        if dimension.get("primary_key") is True
+        if _S.optional_bool(dimension.get("primary_key"), reference) is True
     )
-    source_value = cube.get("sql_table")
-    if source_value is None:
-        source_value = cube.get("sql")
-    source_expression = _required_value_string(source_value, f"{reference}/sql")
-    _unknown_keys(
+    table = cube.get("sql_table")
+    source = _S.text(table if table is not None else cube.get("sql"), f"{reference}/sql_table")
+    if table is None:
+        preserved(
+            f"{reference}/sql",
+            "Cube SQL source is kept verbatim; only a plain table reference can bind.",
+            diagnostics,
+        )
+    for key, message in (
+        ("segments", "Cube segments remain source evidence."),
+        ("pre_aggregations", "Cube pre-aggregations are not normalized; they never change "
+         "TAREL's description of the measure."),
+        ("hierarchies", "Cube hierarchies remain source evidence."),
+    ):
+        if cube.get(key):
+            preserved(f"{reference}/{key}", message, diagnostics)
+    unknown_keys(
         cube,
         {
+            "data_source",
             "description",
             "dimensions",
+            "extends",
+            "hierarchies",
             "joins",
             "measures",
             "name",
+            "pre_aggregations",
+            "refresh_key",
+            "segments",
             "sql",
+            "sql_alias",
             "sql_table",
+            *_IGNORED_DISPLAY,
         },
         reference,
         diagnostics,
+        "Cube",
     )
     return SemanticDataset(
         id=dataset_id,
         name=name,
         source_reference=reference,
-        source=source_expression,
+        source=source,
         fields=fields,
-        description=_optional_string(cube.get("description"), reference),
+        description=_S.optional_string(cube.get("description"), f"{reference}/description"),
         primary_key=primary_key,
+        label=_S.optional_string(cube.get("title"), f"{reference}/title"),
     )
 
 
 def _field(
     dimension: dict[str, Any],
     dataset_id: str,
-    dataset_reference: str,
-    index: int,
+    reference: str,
     diagnostics: list[SemanticDiagnostic],
 ) -> SemanticField:
-    reference = f"{dataset_reference}/dimensions/{index}"
-    name = _required_string(dimension, "name", reference)
-    expression = _required_string(dimension, "sql", reference)
-    _unknown_keys(
+    name = _S.string(dimension, "name", reference)
+    data_type = _S.optional_string(dimension.get("type"), f"{reference}/type")
+    expressions: tuple[SemanticExpression, ...] = ()
+    found: tuple[SemanticDependency, ...] = ()
+    if "sql" in dimension:
+        sql = _S.string(dimension, "sql", reference)
+        expressions = (SemanticExpression(dialect=DIALECT, expression=sql),)
+        if sole_column(sql) is None:
+            found = dependencies(sql_references(sql), evidence="parsed")
+    elif "case" in dimension:
+        case = _S.mapping(dimension.get("case"), f"{reference}/case")
+        conditions = _S.object_list(case.get("when"), f"{reference}/case/when")
+        pairs = tuple(
+            pair
+            for condition in conditions
+            for pair in sql_references(str(condition.get("sql") or ""))
+        )
+        found = dependencies(pairs, evidence="parsed")
+        preserved(
+            f"{reference}/case",
+            "Cube case dimension labels remain source evidence; their conditions are read "
+            "as dependencies.",
+            diagnostics,
+        )
+    else:
+        diagnostic(
+            diagnostics,
+            "warning",
+            "cube_dimension_without_sql",
+            "Cube dimension has neither sql nor case.",
+            reference,
+        )
+    unknown_keys(
         dimension,
-        {"description", "name", "primary_key", "sql", "type"},
+        {
+            "case",
+            "description",
+            "name",
+            "primary_key",
+            "propagate_filters_to_sub_query",
+            "sql",
+            "sub_query",
+            "type",
+            *_IGNORED_DISPLAY,
+        },
         reference,
         diagnostics,
+        "Cube",
     )
     return SemanticField(
-        id=f"{dataset_id}/{_id('field', name)}",
+        id=f"{dataset_id}/{target_id('field', name)}",
         name=name,
         source_reference=reference,
-        description=_optional_string(dimension.get("description"), reference),
-        data_type=_optional_string(dimension.get("type"), reference),
-        expressions=(SemanticExpression(dialect="cube-sql", expression=expression),),
+        description=_S.optional_string(dimension.get("description"), f"{reference}/description"),
+        data_type=data_type,
+        is_time=True if data_type == "time" else None,
+        expressions=expressions,
+        label=_S.optional_string(dimension.get("title"), f"{reference}/title"),
+        dependencies=found,
     )
 
 
 def _metrics(
     cube: dict[str, Any],
-    item: SemanticSourceFile,
-    cube_index: int,
+    reference: str,
     model_id: str,
     diagnostics: list[SemanticDiagnostic],
 ) -> tuple[SemanticMetric, ...]:
-    reference = f"{item.path}#/cubes/{cube_index}"
-    cube_name = _required_string(cube, "name", reference)
-    measures = _object_list(cube.get("measures", []), f"{reference}/measures")
+    cube_name = _S.string(cube, "name", reference)
+    measures = _S.object_list(cube.get("measures", []), f"{reference}/measures")
     metrics: list[SemanticMetric] = []
     for index, measure in enumerate(measures):
         measure_reference = f"{reference}/measures/{index}"
-        name = _required_string(measure, "name", measure_reference)
-        measure_type = _required_string(measure, "type", measure_reference)
-        expression = measure.get("sql")
-        if expression is None and measure_type == "count":
+        local = _S.string(measure, "name", measure_reference)
+        measure_type = _S.string(measure, "type", measure_reference)
+        sql = measure.get("sql")
+        if sql is None and measure_type == "count":
             expression = "COUNT(*)"
-        elif expression is None:
+        elif sql is None:
             expression = f"CUBE_MEASURE({measure_type})"
-            diagnostics.append(
-                SemanticDiagnostic(
-                    level="warning",
-                    code="cube_measure_expression_opaque",
-                    message="Cube measure has no SQL expression; its type marker is preserved.",
-                    source_reference=measure_reference,
-                )
+            diagnostic(
+                diagnostics,
+                "warning",
+                "cube_measure_expression_opaque",
+                "Cube measure has no SQL expression; its type marker is preserved.",
+                measure_reference,
             )
-        _unknown_keys(
+        else:
+            expression = _S.text(sql, f"{measure_reference}/sql")
+        filters = tuple(
+            _S.string(item, "sql", f"{measure_reference}/filters/{position}")
+            for position, item in enumerate(
+                _S.object_list(measure.get("filters", []), f"{measure_reference}/filters")
+            )
+        )
+        pairs = tuple(
+            pair
+            for text in ((sql,) if isinstance(sql, str) else ()) + filters
+            for pair in sql_references(text)
+        )
+        if measure.get("rolling_window"):
+            preserved(
+                f"{measure_reference}/rolling_window",
+                "Cube rolling windows remain source evidence.",
+                diagnostics,
+            )
+        unknown_keys(
             measure,
-            {"description", "name", "sql", "type"},
+            {
+                "description",
+                "drill_members",
+                "filters",
+                "name",
+                "rolling_window",
+                "sql",
+                "type",
+                *_IGNORED_DISPLAY,
+            },
             measure_reference,
             diagnostics,
+            "Cube",
         )
-        qualified_name = f"{cube_name}.{name}"
+        qualified = f"{cube_name}.{local}"
         metrics.append(
             SemanticMetric(
-                id=f"{model_id}/{_id('metric', qualified_name)}",
-                name=qualified_name,
+                id=f"{model_id}/{target_id('metric', qualified)}",
+                name=qualified,
                 source_reference=measure_reference,
-                description=_optional_string(measure.get("description"), measure_reference),
-                expressions=(
-                    SemanticExpression(
-                        dialect="cube-sql",
-                        expression=_required_value_string(expression, measure_reference),
-                    ),
+                description=_S.optional_string(
+                    measure.get("description"),
+                    f"{measure_reference}/description",
                 ),
+                expressions=(SemanticExpression(dialect=DIALECT, expression=expression),),
+                label=_S.optional_string(measure.get("title"), f"{measure_reference}/title"),
+                dataset=cube_name,
+                kind=_KIND.get(
+                    measure_type,
+                    "cumulative" if measure.get("rolling_window") else "measure",
+                ),
+                source_aggregation=measure_type,
+                aggregation=aggregation_rule(measure_type),
+                filters=filters,
+                dependencies=dependencies(pairs, evidence="parsed"),
             )
         )
     return tuple(metrics)
@@ -249,112 +335,108 @@ def _metrics(
 
 def _relationships(
     cube: dict[str, Any],
-    item: SemanticSourceFile,
-    cube_index: int,
+    reference: str,
     model_id: str,
-    dataset_names: set[str],
+    known: set[str],
     diagnostics: list[SemanticDiagnostic],
 ) -> tuple[SemanticRelationship, ...]:
-    reference = f"{item.path}#/cubes/{cube_index}"
-    cube_name = _required_string(cube, "name", reference)
-    joins = _object_list(cube.get("joins", []), f"{reference}/joins")
+    cube_name = _S.string(cube, "name", reference)
+    joins = _S.object_list(cube.get("joins", []), f"{reference}/joins")
     relationships: list[SemanticRelationship] = []
     for index, join in enumerate(joins):
         join_reference = f"{reference}/joins/{index}"
-        target_name = _required_string(join, "name", join_reference)
-        expression = _required_string(join, "sql", join_reference)
-        match = _JOIN_EXPRESSION.fullmatch(expression)
-        if match is None or match.group(2) != target_name:
-            diagnostics.append(
-                SemanticDiagnostic(
-                    level="warning",
-                    code="cube_join_preserved",
-                    message="Cube join SQL is not a simple exact field equality.",
-                    source_reference=join_reference,
-                )
-            )
-            continue
-        if target_name not in dataset_names:
-            diagnostics.append(
-                SemanticDiagnostic(
-                    level="error",
-                    code="cube_join_target_missing",
-                    message=f"Cube join target is not present in the source bundle: {target_name}",
-                    source_reference=join_reference,
-                )
-            )
-            continue
-        relationship_name = f"{cube_name}_to_{target_name}"
-        relationships.append(
-            SemanticRelationship(
-                id=f"{model_id}/{_id('relationship', relationship_name)}",
-                name=relationship_name,
-                source_reference=join_reference,
-                from_dataset=cube_name,
-                to_dataset=target_name,
-                from_fields=(match.group(1),),
-                to_fields=(match.group(3),),
-                description=_optional_string(join.get("description"), join_reference),
-            )
-        )
-        _unknown_keys(
+        target = _S.string(join, "name", join_reference)
+        columns = _join_columns(_S.string(join, "sql", join_reference), cube_name, target)
+        unknown_keys(
             join,
             {"description", "name", "relationship", "sql"},
             join_reference,
             diagnostics,
+            "Cube",
         )
-        if "relationship" in join:
-            diagnostics.append(
-                SemanticDiagnostic(
-                    level="warning",
-                    code="preserved_cube_cardinality",
-                    message="Cube relationship cardinality remains source evidence.",
-                    source_reference=f"{join_reference}/relationship",
-                )
+        if columns is None:
+            diagnostic(
+                diagnostics,
+                "warning",
+                "cube_join_preserved",
+                "Cube join SQL is not an equality of member references; it stays source evidence.",
+                join_reference,
             )
+            continue
+        if target not in known:
+            diagnostic(
+                diagnostics,
+                "info",
+                "cube_join_target_external",
+                f"Cube join target {target} is not defined in this bundle; the relationship "
+                "keeps it as a named endpoint.",
+                join_reference,
+            )
+        raw_cardinality = join.get("relationship")
+        cardinality = None
+        if raw_cardinality is not None:
+            token = str(raw_cardinality).replace("-", "_").casefold()
+            cardinality = _CARDINALITY.get(token)
+            if cardinality is None:
+                diagnostic(
+                    diagnostics,
+                    "warning",
+                    "cube_cardinality_unknown",
+                    f"Cube join relationship is not recognized: {raw_cardinality}",
+                    f"{join_reference}/relationship",
+                )
+        relationship_name = f"{cube_name}_to_{target}"
+        relationships.append(
+            SemanticRelationship(
+                id=f"{model_id}/{target_id('relationship', relationship_name)}",
+                name=relationship_name,
+                source_reference=join_reference,
+                from_dataset=cube_name,
+                to_dataset=target,
+                from_fields=columns[0],
+                to_fields=columns[1],
+                description=_S.optional_string(join.get("description"), join_reference),
+                cardinality=cardinality,
+            )
+        )
     return tuple(relationships)
 
 
-def _required_string(data: dict[str, Any], key: str, reference: str) -> str:
-    return _required_value_string(data.get(key), f"{reference}/{key}")
-
-
-def _required_value_string(value: object, reference: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise SemanticFailure("invalid_cube", f"Cube string is required: {reference}")
-    return value.strip()
-
-
-def _optional_string(value: object, reference: str) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise SemanticFailure("invalid_cube", f"Cube value must be a string: {reference}")
-    return value.strip() or None
-
-
-def _object_list(value: object, reference: str) -> tuple[dict[str, Any], ...]:
-    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
-        raise SemanticFailure("invalid_cube", f"Cube value must be an object array: {reference}")
-    return tuple(value)
-
-
-def _unknown_keys(
-    value: dict[str, Any],
-    supported: set[str],
-    reference: str,
-    diagnostics: list[SemanticDiagnostic],
-) -> None:
-    for key in sorted(set(value) - supported):
-        diagnostics.append(
-            SemanticDiagnostic(
-                level="warning",
-                code="preserved_unknown_construct",
-                message=f"Unsupported Cube key remains in the source snapshot: {key}",
-                source_reference=f"{reference.rstrip('/')}/{key}",
-            )
+def _join_columns(
+    sql: str,
+    cube_name: str,
+    target: str,
+) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """``(own columns, target columns)`` for ANDed equalities of member templates."""
+    own: list[str] = []
+    other: list[str] = []
+    for condition in re.split(r"\s+AND\s+", sql.strip(), flags=re.IGNORECASE):
+        sides = condition.split("=")
+        if len(sides) != 2:
+            return None
+        parsed = [_member(side.strip(), cube_name) for side in sides]
+        if any(item is None for item in parsed):
+            return None
+        (left_cube, left_column), (right_cube, right_column) = (
+            item for item in parsed if item is not None
         )
+        if left_cube == cube_name and right_cube == target:
+            own.append(left_column)
+            other.append(right_column)
+        elif right_cube == cube_name and left_cube == target:
+            own.append(right_column)
+            other.append(left_column)
+        else:
+            return None
+    return (tuple(own), tuple(other)) if own else None
 
 
-def _id(kind: str, name: str) -> str:
-    return f"{kind}:{quote(name, safe='')}"
+def _member(value: str, cube_name: str) -> tuple[str, str] | None:
+    match = _MEMBER.fullmatch(value)
+    if match is None:
+        return None
+    head, inner, outer = match.groups()
+    column = inner or outer
+    if column is None or (inner and outer):
+        return None
+    return (cube_name if head == "CUBE" else head, column)

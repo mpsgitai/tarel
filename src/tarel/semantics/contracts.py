@@ -1,24 +1,80 @@
-"""Experimental contracts for source-faithful semantic-model imports."""
+"""Persisted contract of one source-faithful semantic import (``tarel.semantic_import.v0.2``).
+
+A document keeps the exact source snapshot, the normalized models read from it, the reader's
+diagnostics, and four kinds of TAREL-side state that never change the snapshot: description and
+synonym overlays (``edits``), reviews of the effective documentation, scoped binding overrides,
+and the origin path a refresh or an approved write-back reads again.
+"""
 
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NoReturn
 
-from tarel.errors import TarelError
+from tarel.semantics.errors import SemanticFailure
+from tarel.semantics.fingerprints import (
+    binding_sha256,
+    canonical_sha256,
+    definition_sha256,
+    source_documentation_sha256,
+    target_documentation_sha256,
+)
+from tarel.semantics.model import (
+    DIAGNOSTIC_LEVELS,
+    SemanticDataset,
+    SemanticDiagnostic,
+    SemanticExpression,
+    SemanticField,
+    SemanticMetric,
+    SemanticModel,
+    SemanticRelationship,
+    SemanticTarget,
+    model_targets,
+    object_list,
+    optional_string,
+    required_string,
+    string_tuple,
+    target_label,
+    validate_model_elements,
+    validate_strings,
+)
 
-SEMANTIC_IMPORT_CONTRACT_VERSION = "tarel.semantic_import.v0.1"
+__all__ = [
+    "EDIT_FIELDS",
+    "EDIT_STATUSES",
+    "ORIGIN_KINDS",
+    "REVIEW_STATES",
+    "SEMANTIC_IMPORT_CONTRACT_VERSION",
+    "SemanticBindingOverride",
+    "SemanticExpression",
+    "SemanticFailure",
+    "SemanticImportDocument",
+    "SemanticMetric",
+    "SemanticOrigin",
+    "SemanticReview",
+    "SemanticSourceEdit",
+    "SourceSnapshot",
+    "effective_documentation",
+    "review_state",
+    "review_states",
+    "semantic_target_original_values",
+    "semantic_target_patch_count",
+    "semantic_target_values",
+    "validate_semantic_import",
+]
+
+SEMANTIC_IMPORT_CONTRACT_VERSION = "tarel.semantic_import.v0.2"
+_V01 = "tarel.semantic_import.v0.1"
+EDIT_FIELDS = ("description", "synonyms")
+EDIT_STATUSES = ("active", "conflict", "orphaned")
+REVIEW_STATES = ("validated", "rejected")
+ORIGIN_KINDS = ("file", "directory")
 
 _IMPORT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _FORMAT_NAME = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
-_DIAGNOSTIC_LEVELS = frozenset({"error", "info", "warning"})
-
-
-class SemanticFailure(TarelError):
-    """Raised when a semantic operation is rejected."""
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,276 +103,58 @@ class SourceSnapshot:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SourceSnapshot:
         return cls(
-            media_type=_required_string(data, "media_type"),
-            sha256=_required_string(data, "sha256"),
-            content=_required_string(data, "content", strip=False),
+            media_type=required_string(data, "media_type"),
+            sha256=required_string(data, "sha256"),
+            content=required_string(data, "content", strip=False),
         )
 
 
 @dataclass(frozen=True, slots=True)
-class SemanticExpression:
-    dialect: str
-    expression: str
+class SemanticOrigin:
+    """Where the snapshot was read; a refresh or an approved write-back reads it again."""
+
+    path: str
+    kind: str
 
     def to_dict(self) -> dict[str, object]:
-        return {"dialect": self.dialect, "expression": self.expression}
+        return {"kind": self.kind, "path": self.path}
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> SemanticExpression:
-        return cls(
-            dialect=_required_string(data, "dialect"),
-            expression=_required_string(data, "expression"),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class SemanticField:
-    id: str
-    name: str
-    source_reference: str
-    description: str | None = None
-    synonyms: tuple[str, ...] = ()
-    data_type: str | None = None
-    is_time: bool | None = None
-    expressions: tuple[SemanticExpression, ...] = ()
-    graph_node_id: str | None = None
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "data_type": self.data_type,
-            "description": self.description,
-            "expressions": [item.to_dict() for item in self.expressions],
-            "graph_node_id": self.graph_node_id,
-            "id": self.id,
-            "is_time": self.is_time,
-            "name": self.name,
-            "source_reference": self.source_reference,
-            "synonyms": list(self.synonyms),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> SemanticField:
-        return cls(
-            id=_required_string(data, "id"),
-            name=_required_string(data, "name"),
-            source_reference=_required_string(data, "source_reference"),
-            description=_optional_string(data.get("description"), "description"),
-            synonyms=_strings(data.get("synonyms", []), "synonyms"),
-            data_type=_optional_string(data.get("data_type"), "data_type"),
-            is_time=_optional_bool(data.get("is_time"), "is_time"),
-            expressions=tuple(
-                SemanticExpression.from_dict(item)
-                for item in _objects(data.get("expressions", []), "expressions")
-            ),
-            graph_node_id=_optional_string(data.get("graph_node_id"), "graph_node_id"),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class SemanticDataset:
-    id: str
-    name: str
-    source_reference: str
-    source: str
-    fields: tuple[SemanticField, ...]
-    description: str | None = None
-    synonyms: tuple[str, ...] = ()
-    primary_key: tuple[str, ...] = ()
-    graph_node_id: str | None = None
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "description": self.description,
-            "fields": [item.to_dict() for item in self.fields],
-            "graph_node_id": self.graph_node_id,
-            "id": self.id,
-            "name": self.name,
-            "primary_key": list(self.primary_key),
-            "source": self.source,
-            "source_reference": self.source_reference,
-            "synonyms": list(self.synonyms),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> SemanticDataset:
-        return cls(
-            id=_required_string(data, "id"),
-            name=_required_string(data, "name"),
-            source_reference=_required_string(data, "source_reference"),
-            source=_required_string(data, "source"),
-            fields=tuple(
-                SemanticField.from_dict(item)
-                for item in _objects(data.get("fields", []), "fields")
-            ),
-            description=_optional_string(data.get("description"), "description"),
-            synonyms=_strings(data.get("synonyms", []), "synonyms"),
-            primary_key=_strings(data.get("primary_key", []), "primary_key"),
-            graph_node_id=_optional_string(data.get("graph_node_id"), "graph_node_id"),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class SemanticMetric:
-    id: str
-    name: str
-    source_reference: str
-    description: str | None = None
-    synonyms: tuple[str, ...] = ()
-    data_type: str | None = None
-    expressions: tuple[SemanticExpression, ...] = ()
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "data_type": self.data_type,
-            "description": self.description,
-            "expressions": [item.to_dict() for item in self.expressions],
-            "id": self.id,
-            "name": self.name,
-            "source_reference": self.source_reference,
-            "synonyms": list(self.synonyms),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> SemanticMetric:
-        return cls(
-            id=_required_string(data, "id"),
-            name=_required_string(data, "name"),
-            source_reference=_required_string(data, "source_reference"),
-            description=_optional_string(data.get("description"), "description"),
-            synonyms=_strings(data.get("synonyms", []), "synonyms"),
-            data_type=_optional_string(data.get("data_type"), "data_type"),
-            expressions=tuple(
-                SemanticExpression.from_dict(item)
-                for item in _objects(data.get("expressions", []), "expressions")
-            ),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class SemanticRelationship:
-    id: str
-    name: str
-    source_reference: str
-    from_dataset: str
-    to_dataset: str
-    from_fields: tuple[str, ...]
-    to_fields: tuple[str, ...]
-    description: str | None = None
-    synonyms: tuple[str, ...] = ()
-    graph_edge_id: str | None = None
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "description": self.description,
-            "from_dataset": self.from_dataset,
-            "from_fields": list(self.from_fields),
-            "graph_edge_id": self.graph_edge_id,
-            "id": self.id,
-            "name": self.name,
-            "source_reference": self.source_reference,
-            "synonyms": list(self.synonyms),
-            "to_dataset": self.to_dataset,
-            "to_fields": list(self.to_fields),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> SemanticRelationship:
-        return cls(
-            id=_required_string(data, "id"),
-            name=_required_string(data, "name"),
-            source_reference=_required_string(data, "source_reference"),
-            from_dataset=_required_string(data, "from_dataset"),
-            to_dataset=_required_string(data, "to_dataset"),
-            from_fields=_strings(data.get("from_fields"), "from_fields"),
-            to_fields=_strings(data.get("to_fields"), "to_fields"),
-            description=_optional_string(data.get("description"), "description"),
-            synonyms=_strings(data.get("synonyms", []), "synonyms"),
-            graph_edge_id=_optional_string(data.get("graph_edge_id"), "graph_edge_id"),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class SemanticModel:
-    id: str
-    name: str
-    source_reference: str
-    datasets: tuple[SemanticDataset, ...]
-    relationships: tuple[SemanticRelationship, ...]
-    metrics: tuple[SemanticMetric, ...]
-    description: str | None = None
-    synonyms: tuple[str, ...] = ()
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "datasets": [item.to_dict() for item in self.datasets],
-            "description": self.description,
-            "id": self.id,
-            "metrics": [item.to_dict() for item in self.metrics],
-            "name": self.name,
-            "relationships": [item.to_dict() for item in self.relationships],
-            "source_reference": self.source_reference,
-            "synonyms": list(self.synonyms),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> SemanticModel:
-        return cls(
-            id=_required_string(data, "id"),
-            name=_required_string(data, "name"),
-            source_reference=_required_string(data, "source_reference"),
-            datasets=tuple(
-                SemanticDataset.from_dict(item)
-                for item in _objects(data.get("datasets", []), "datasets")
-            ),
-            relationships=tuple(
-                SemanticRelationship.from_dict(item)
-                for item in _objects(data.get("relationships", []), "relationships")
-            ),
-            metrics=tuple(
-                SemanticMetric.from_dict(item)
-                for item in _objects(data.get("metrics", []), "metrics")
-            ),
-            description=_optional_string(data.get("description"), "description"),
-            synonyms=_strings(data.get("synonyms", []), "synonyms"),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class SemanticDiagnostic:
-    level: str
-    code: str
-    message: str
-    source_reference: str
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "code": self.code,
-            "level": self.level,
-            "message": self.message,
-            "source_reference": self.source_reference,
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> SemanticDiagnostic:
-        return cls(
-            level=_required_string(data, "level"),
-            code=_required_string(data, "code"),
-            message=_required_string(data, "message"),
-            source_reference=_required_string(data, "source_reference"),
-        )
+    def from_dict(cls, data: dict[str, Any]) -> SemanticOrigin:
+        return cls(path=required_string(data, "path"), kind=required_string(data, "kind"))
 
 
 @dataclass(frozen=True, slots=True)
 class SemanticSourceEdit:
+    """A local overlay of one target's documentation.
+
+    ``fields`` names the overlaid values; the other values always follow the source. The base
+    values are the source values the overlay was written against, so a later import can tell a
+    converged, conflicting or orphaned overlay apart (three-way comparison)."""
+
     target_id: str
+    fields: tuple[str, ...]
     description: str | None
     synonyms: tuple[str, ...]
+    base_description: str | None
+    base_synonyms: tuple[str, ...]
     reason: str
+    status: str = "active"
+
+    def value(self, field: str) -> object:
+        return self.description if field == "description" else self.synonyms
+
+    def base_value(self, field: str) -> object:
+        return self.base_description if field == "description" else self.base_synonyms
 
     def to_dict(self) -> dict[str, object]:
         return {
+            "base_description": self.base_description,
+            "base_synonyms": list(self.base_synonyms),
             "description": self.description,
+            "fields": list(self.fields),
             "reason": self.reason,
+            "status": self.status,
             "synonyms": list(self.synonyms),
             "target_id": self.target_id,
         }
@@ -324,23 +162,91 @@ class SemanticSourceEdit:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SemanticSourceEdit:
         return cls(
-            target_id=_required_string(data, "target_id"),
-            description=_optional_string(data.get("description"), "description"),
-            synonyms=_strings(data.get("synonyms", []), "synonyms"),
-            reason=_required_string(data, "reason"),
+            target_id=required_string(data, "target_id"),
+            fields=string_tuple(data.get("fields"), "fields"),
+            description=optional_string(data.get("description"), "description"),
+            synonyms=string_tuple(data.get("synonyms", []), "synonyms"),
+            base_description=optional_string(data.get("base_description"), "base_description"),
+            base_synonyms=string_tuple(data.get("base_synonyms", []), "base_synonyms"),
+            reason=required_string(data, "reason"),
+            status=required_string(data, "status"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SemanticReview:
+    """A human decision about one target's effective documentation.
+
+    The review holds while the documentation hash still matches; any later change of label,
+    description or synonyms makes it stale instead of silently carrying the approval forward."""
+
+    target_id: str
+    state: str
+    documentation_sha256: str
+    reviewer: str
+    reason: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "documentation_sha256": self.documentation_sha256,
+            "reason": self.reason,
+            "reviewer": self.reviewer,
+            "state": self.state,
+            "target_id": self.target_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> SemanticReview:
+        return cls(
+            target_id=required_string(data, "target_id"),
+            state=required_string(data, "state"),
+            documentation_sha256=required_string(data, "documentation_sha256"),
+            reviewer=required_string(data, "reviewer"),
+            reason=required_string(data, "reason"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SemanticBindingOverride:
+    """A human binding choice valid only for ``graph_name``; ``graph_id`` ``None`` keeps the
+    target unbound even when an automatic rule would match."""
+
+    target_id: str
+    graph_name: str
+    graph_id: str | None
+    reason: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "graph_id": self.graph_id,
+            "graph_name": self.graph_name,
+            "reason": self.reason,
+            "target_id": self.target_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> SemanticBindingOverride:
+        return cls(
+            target_id=required_string(data, "target_id"),
+            graph_name=required_string(data, "graph_name"),
+            graph_id=optional_string(data.get("graph_id"), "graph_id"),
+            reason=required_string(data, "reason"),
         )
 
 
 @dataclass(frozen=True, slots=True)
 class SemanticImportDocument:
     name: str
-    graph_name: str
+    graph_name: str | None
     format_name: str
     format_version: str
     snapshot: SourceSnapshot
     models: tuple[SemanticModel, ...]
     diagnostics: tuple[SemanticDiagnostic, ...] = ()
     edits: tuple[SemanticSourceEdit, ...] = ()
+    reviews: tuple[SemanticReview, ...] = ()
+    binding_overrides: tuple[SemanticBindingOverride, ...] = ()
+    origin: SemanticOrigin | None = None
     contract_version: str = SEMANTIC_IMPORT_CONTRACT_VERSION
 
     @property
@@ -349,16 +255,25 @@ class SemanticImportDocument:
 
     @property
     def revision(self) -> str:
-        payload = json.dumps(
-            self.to_dict(),
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        ).encode("utf-8")
-        return hashlib.sha256(payload).hexdigest()
+        return canonical_sha256(self.to_dict())
+
+    def fingerprints(self) -> dict[str, str]:
+        return {
+            "binding_sha256": binding_sha256(self.models),
+            "definition_sha256": definition_sha256(self.models),
+            "documentation_sha256": canonical_sha256(
+                sorted(
+                    [target_id, list(values[0:2]), list(values[2])]
+                    for target_id, values in effective_documentation(self).items()
+                )
+            ),
+            "source_documentation_sha256": source_documentation_sha256(self.models),
+            "source_sha256": self.snapshot.sha256,
+        }
 
     def to_dict(self, *, include_source_content: bool = True) -> dict[str, object]:
         return {
+            "binding_overrides": [item.to_dict() for item in self.binding_overrides],
             "contract_version": self.contract_version,
             "diagnostics": [item.to_dict() for item in self.diagnostics],
             "edits": [item.to_dict() for item in self.edits],
@@ -367,26 +282,42 @@ class SemanticImportDocument:
             "graph_name": self.graph_name,
             "models": [item.to_dict() for item in self.models],
             "name": self.name,
+            "origin": self.origin.to_dict() if self.origin else None,
+            "reviews": [item.to_dict() for item in self.reviews],
             "snapshot": self.snapshot.to_dict(include_content=include_source_content),
         }
 
     def summary_dict(self) -> dict[str, object]:
+        levels = dict.fromkeys(DIAGNOSTIC_LEVELS, 0)
+        for item in self.diagnostics:
+            levels[item.level] += 1
         return {
+            "bindings": binding_coverage(self.models),
             "complete": self.complete,
+            "diagnostic_levels": levels,
             "diagnostics": len(self.diagnostics),
             "edits": len(self.edits),
+            "edit_statuses": {
+                status: sum(item.status == status for item in self.edits)
+                for status in EDIT_STATUSES
+            },
+            "fingerprints": self.fingerprints(),
             "format_name": self.format_name,
             "format_version": self.format_version,
             "graph_name": self.graph_name,
+            "metrics": sum(len(model.metrics) for model in self.models),
             "models": len(self.models),
             "name": self.name,
+            "origin": self.origin.to_dict() if self.origin else None,
+            "reviews": len(self.reviews),
             "revision": self.revision,
             "source_sha256": self.snapshot.sha256,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SemanticImportDocument:
-        if data.get("contract_version") != SEMANTIC_IMPORT_CONTRACT_VERSION:
+        version = data.get("contract_version")
+        if version not in {SEMANTIC_IMPORT_CONTRACT_VERSION, _V01}:
             raise SemanticFailure(
                 "unsupported_semantic_import",
                 "Unsupported TAREL semantic-import contract.",
@@ -394,27 +325,64 @@ class SemanticImportDocument:
         snapshot = data.get("snapshot")
         if not isinstance(snapshot, dict):
             raise SemanticFailure("invalid_semantic_import", "Snapshot must be an object.")
+        models = tuple(
+            SemanticModel.from_dict(item) for item in object_list(data.get("models", []), "models")
+        )
+        if version == _V01:
+            edits = _edits_from_v01(models, object_list(data.get("edits", []), "edits"))
+            reviews: tuple[SemanticReview, ...] = ()
+            overrides: tuple[SemanticBindingOverride, ...] = ()
+            origin = None
+        else:
+            edits = tuple(
+                SemanticSourceEdit.from_dict(item)
+                for item in object_list(data.get("edits", []), "edits")
+            )
+            reviews = tuple(
+                SemanticReview.from_dict(item)
+                for item in object_list(data.get("reviews", []), "reviews")
+            )
+            overrides = tuple(
+                SemanticBindingOverride.from_dict(item)
+                for item in object_list(data.get("binding_overrides", []), "binding_overrides")
+            )
+            raw_origin = data.get("origin")
+            if raw_origin is not None and not isinstance(raw_origin, dict):
+                raise SemanticFailure("invalid_semantic_import", "Origin must be an object.")
+            origin = SemanticOrigin.from_dict(raw_origin) if raw_origin else None
         document = cls(
-            name=_required_string(data, "name"),
-            graph_name=_required_string(data, "graph_name"),
-            format_name=_required_string(data, "format_name"),
-            format_version=_required_string(data, "format_version"),
+            name=required_string(data, "name"),
+            graph_name=optional_string(data.get("graph_name"), "graph_name"),
+            format_name=required_string(data, "format_name"),
+            format_version=required_string(data, "format_version"),
             snapshot=SourceSnapshot.from_dict(snapshot),
-            models=tuple(
-                SemanticModel.from_dict(item)
-                for item in _objects(data.get("models", []), "models")
-            ),
+            models=models,
             diagnostics=tuple(
                 SemanticDiagnostic.from_dict(item)
-                for item in _objects(data.get("diagnostics", []), "diagnostics")
+                for item in object_list(data.get("diagnostics", []), "diagnostics")
             ),
-            edits=tuple(
-                SemanticSourceEdit.from_dict(item)
-                for item in _objects(data.get("edits", []), "edits")
-            ),
+            edits=edits,
+            reviews=reviews,
+            binding_overrides=overrides,
+            origin=origin,
         )
         validate_semantic_import(document)
         return document
+
+
+def binding_coverage(models: tuple[SemanticModel, ...]) -> dict[str, dict[str, int]]:
+    counts = {
+        kind: {"bound": 0, "total": 0} for kind in ("datasets", "fields", "relationships")
+    }
+    for kind, target in model_targets(models):
+        if isinstance(target, SemanticDataset | SemanticField):
+            bucket = counts["datasets" if kind == "dataset" else "fields"]
+            bucket["total"] += 1
+            bucket["bound"] += target.graph_node_id is not None
+        elif isinstance(target, SemanticRelationship):
+            counts["relationships"]["total"] += 1
+            counts["relationships"]["bound"] += target.graph_edge_id is not None
+    return counts
 
 
 def validate_semantic_import(document: SemanticImportDocument) -> None:
@@ -428,7 +396,7 @@ def validate_semantic_import(document: SemanticImportDocument) -> None:
             "invalid_semantic_import_name",
             "Semantic import names may contain letters, numbers, dots, underscores, and hyphens.",
         )
-    if not _IMPORT_NAME.fullmatch(document.graph_name):
+    if document.graph_name is not None and not _IMPORT_NAME.fullmatch(document.graph_name):
         raise SemanticFailure("invalid_semantic_import", "Semantic import graph name is invalid.")
     if not _FORMAT_NAME.fullmatch(document.format_name):
         raise SemanticFailure(
@@ -446,68 +414,145 @@ def validate_semantic_import(document: SemanticImportDocument) -> None:
             "invalid_semantic_snapshot",
             "Semantic source snapshot does not match its SHA-256 digest.",
         )
-
-    targets: dict[str, tuple[str | None, tuple[str, ...]]] = {}
-    for model in document.models:
-        _add_target(targets, model.id, model.description, model.synonyms)
-        for dataset in model.datasets:
-            _add_target(targets, dataset.id, dataset.description, dataset.synonyms)
-            for field in dataset.fields:
-                _add_target(targets, field.id, field.description, field.synonyms)
-                _validate_expressions(field.expressions, field.source_reference)
-        for relationship in model.relationships:
-            _add_target(
-                targets,
-                relationship.id,
-                relationship.description,
-                relationship.synonyms,
-            )
-            if not relationship.from_fields or len(relationship.from_fields) != len(
-                relationship.to_fields
-            ):
-                raise SemanticFailure(
-                    "invalid_semantic_import",
-                    f"Relationship fields do not align: {relationship.source_reference}",
-                )
-        for metric in model.metrics:
-            _add_target(targets, metric.id, metric.description, metric.synonyms)
-            _validate_expressions(metric.expressions, metric.source_reference)
-
+    if document.origin is not None and document.origin.kind not in ORIGIN_KINDS:
+        raise SemanticFailure("invalid_semantic_import", "Semantic origin kind is invalid.")
+    targets = validate_model_elements(document.models)
     for diagnostic in document.diagnostics:
-        if diagnostic.level not in _DIAGNOSTIC_LEVELS:
+        if diagnostic.level not in DIAGNOSTIC_LEVELS:
             raise SemanticFailure(
                 "invalid_semantic_import",
                 f"Unsupported semantic diagnostic level: {diagnostic.level}",
             )
-    for edit in document.edits:
-        if edit.target_id not in targets:
-            raise SemanticFailure(
-                "invalid_semantic_import",
-                f"Semantic source edit references an unknown target: {edit.target_id}",
-            )
+    _validate_edits(document.edits, targets)
+    _validate_reviews(document.reviews, targets)
+    _validate_overrides(document.binding_overrides, targets)
+
+
+def _validate_edits(
+    edits: tuple[SemanticSourceEdit, ...],
+    targets: dict[str, SemanticTarget],
+) -> None:
+    seen: set[str] = set()
+    for edit in edits:
+        if edit.target_id in seen:
+            _invalid(f"Semantic import has two overlays for one target: {edit.target_id}")
+        seen.add(edit.target_id)
+        if edit.status not in EDIT_STATUSES:
+            _invalid(f"Unsupported semantic edit status: {edit.status}")
+        if edit.status != "orphaned" and edit.target_id not in targets:
+            _invalid(f"Semantic source edit references an unknown target: {edit.target_id}")
+        if not edit.fields or any(field not in EDIT_FIELDS for field in edit.fields):
+            _invalid(f"Semantic edit fields are invalid: {edit.target_id}")
         if not edit.reason.strip():
-            raise SemanticFailure(
-                "invalid_semantic_import",
-                "Semantic source edits require a non-empty reason.",
+            _invalid("Semantic source edits require a non-empty reason.")
+        validate_strings(edit.synonyms, "edit synonyms")
+        validate_strings(edit.base_synonyms, "edit base synonyms")
+        for field in edit.fields:
+            if edit.value(field) == edit.base_value(field):
+                _invalid(f"Semantic edit does not change {field}: {edit.target_id}")
+
+
+def _validate_reviews(
+    reviews: tuple[SemanticReview, ...],
+    targets: dict[str, SemanticTarget],
+) -> None:
+    seen: set[str] = set()
+    for review in reviews:
+        if review.target_id in seen or review.target_id not in targets:
+            _invalid(f"Semantic review target is unknown or repeated: {review.target_id}")
+        seen.add(review.target_id)
+        if review.state not in REVIEW_STATES:
+            _invalid(f"Unsupported semantic review state: {review.state}")
+        if not _SHA256.fullmatch(review.documentation_sha256):
+            _invalid("Semantic review documentation hash must be a SHA-256 hex digest.")
+
+
+def _validate_overrides(
+    overrides: tuple[SemanticBindingOverride, ...],
+    targets: dict[str, SemanticTarget],
+) -> None:
+    seen: set[tuple[str, str]] = set()
+    for item in overrides:
+        key = (item.graph_name, item.target_id)
+        if key in seen:
+            _invalid(f"Semantic binding override repeats a target: {item.target_id}")
+        seen.add(key)
+        target = targets.get(item.target_id)
+        if not isinstance(target, SemanticDataset | SemanticField | SemanticRelationship):
+            _invalid(
+                "Binding overrides apply to datasets, fields and relationships only: "
+                + item.target_id
             )
-        _validate_strings(edit.synonyms, "edit synonyms")
+        if not _IMPORT_NAME.fullmatch(item.graph_name):
+            _invalid("Semantic binding override graph name is invalid.")
+
+
+def effective_documentation(
+    document: SemanticImportDocument,
+) -> dict[str, tuple[str | None, str | None, tuple[str, ...]]]:
+    """``target_id -> (label, description, synonyms)`` after applying overlays."""
+    values = {
+        target.id: (target_label(target), target.description, target.synonyms)
+        for _kind, target in model_targets(document.models)
+    }
+    for edit in document.edits:
+        if edit.target_id not in values:
+            continue
+        label, description, synonyms = values[edit.target_id]
+        if "description" in edit.fields:
+            description = edit.description
+        if "synonyms" in edit.fields:
+            synonyms = edit.synonyms
+        values[edit.target_id] = (label, description, synonyms)
+    return values
+
+
+def review_states(document: SemanticImportDocument) -> dict[str, str]:
+    """``target_id -> state``: ``conflict`` (overlay and source both changed), ``validated``,
+    ``rejected`` or ``stale_review`` (the reviewed documentation changed since), ``edited``
+    or ``imported``."""
+    values = effective_documentation(document)
+    reviews = {item.target_id: item for item in document.reviews}
+    overlays = {item.target_id: item.status for item in document.edits}
+    states: dict[str, str] = {}
+    for target_id, (label, description, synonyms) in values.items():
+        review = reviews.get(target_id)
+        status = overlays.get(target_id)
+        if status == "conflict":
+            states[target_id] = "conflict"
+        elif review is not None:
+            current = target_documentation_sha256(label, description, synonyms)
+            states[target_id] = (
+                review.state if review.documentation_sha256 == current else "stale_review"
+            )
+        elif status == "active":
+            states[target_id] = "edited"
+        else:
+            states[target_id] = "imported"
+    return states
+
+
+def review_state(document: SemanticImportDocument, target_id: str) -> str:
+    try:
+        return review_states(document)[target_id]
+    except KeyError as exc:
+        raise SemanticFailure(
+            "semantic_target_not_found",
+            f"Semantic source target not found: {target_id}",
+        ) from exc
 
 
 def semantic_target_values(
     document: SemanticImportDocument,
     target_id: str,
 ) -> tuple[str | None, tuple[str, ...]]:
-    targets = _target_values(document)
     try:
-        description, synonyms = targets[target_id]
+        _label, description, synonyms = effective_documentation(document)[target_id]
     except KeyError as exc:
         raise SemanticFailure(
             "semantic_target_not_found",
             f"Semantic source target not found: {target_id}",
         ) from exc
-    for edit in document.edits:
-        if edit.target_id == target_id:
-            description, synonyms = edit.description, edit.synonyms
     return description, synonyms
 
 
@@ -515,125 +560,64 @@ def semantic_target_original_values(
     document: SemanticImportDocument,
     target_id: str,
 ) -> tuple[str | None, tuple[str, ...]]:
-    try:
-        return _target_values(document)[target_id]
-    except KeyError as exc:
-        raise SemanticFailure(
-            "semantic_target_not_found",
-            f"Semantic source target not found: {target_id}",
-        ) from exc
+    for _kind, target in model_targets(document.models):
+        if target.id == target_id:
+            return target.description, target.synonyms
+    raise SemanticFailure(
+        "semantic_target_not_found",
+        f"Semantic source target not found: {target_id}",
+    )
 
 
 def semantic_target_patch_count(document: SemanticImportDocument, target_id: str) -> int:
     return sum(item.target_id == target_id for item in document.edits)
 
 
-def _target_values(
-    document: SemanticImportDocument,
-) -> dict[str, tuple[str | None, tuple[str, ...]]]:
-    targets: dict[str, tuple[str | None, tuple[str, ...]]] = {}
-    for model in document.models:
-        targets[model.id] = (model.description, model.synonyms)
-        for dataset in model.datasets:
-            targets[dataset.id] = (dataset.description, dataset.synonyms)
-            targets.update(
-                (field.id, (field.description, field.synonyms)) for field in dataset.fields
+def _edits_from_v01(
+    models: tuple[SemanticModel, ...],
+    raw_edits: tuple[dict[str, Any], ...],
+) -> tuple[SemanticSourceEdit, ...]:
+    """v0.1 stored an append-only list of full replacements; v0.2 keeps one overlay per target.
+
+    v0.1 models hold the source values, so they are the base of the upgraded overlay. The last
+    edit per target wins, as it did when v0.1 projected the edits."""
+    sources = {
+        target.id: (target.description, target.synonyms)
+        for _kind, target in model_targets(models)
+    }
+    latest: dict[str, dict[str, Any]] = {}
+    for item in raw_edits:
+        latest[required_string(item, "target_id")] = item
+    upgraded: list[SemanticSourceEdit] = []
+    for target_id, item in latest.items():
+        if target_id not in sources:
+            _invalid(f"Semantic source edit references an unknown target: {target_id}")
+        base_description, base_synonyms = sources[target_id]
+        description = optional_string(item.get("description"), "description")
+        synonyms = string_tuple(item.get("synonyms", []), "synonyms")
+        fields = tuple(
+            field
+            for field, changed in (
+                ("description", description != base_description),
+                ("synonyms", synonyms != base_synonyms),
             )
-        targets.update(
-            (item.id, (item.description, item.synonyms))
-            for items in (model.relationships, model.metrics)
-            for item in items
+            if changed
         )
-    return targets
+        if fields:
+            upgraded.append(
+                SemanticSourceEdit(
+                    target_id=target_id,
+                    fields=fields,
+                    description=description,
+                    synonyms=synonyms,
+                    base_description=base_description,
+                    base_synonyms=base_synonyms,
+                    reason=required_string(item, "reason"),
+                )
+            )
+    return tuple(upgraded)
 
 
-def _add_target(
-    targets: dict[str, tuple[str | None, tuple[str, ...]]],
-    target_id: str,
-    description: str | None,
-    synonyms: tuple[str, ...],
-) -> None:
-    if target_id in targets:
-        raise SemanticFailure(
-            "invalid_semantic_import",
-            f"Semantic import contains a duplicate target ID: {target_id}",
-        )
-    _validate_strings(synonyms, "synonyms")
-    targets[target_id] = (description, synonyms)
+def _invalid(message: str) -> NoReturn:
+    raise SemanticFailure("invalid_semantic_import", message)
 
-
-def _validate_expressions(
-    expressions: tuple[SemanticExpression, ...],
-    source_reference: str,
-) -> None:
-    dialects = [item.dialect.casefold() for item in expressions]
-    if len(dialects) != len(set(dialects)):
-        raise SemanticFailure(
-            "invalid_semantic_import",
-            f"Semantic expressions repeat a dialect: {source_reference}",
-        )
-
-
-def _validate_strings(values: tuple[str, ...], label: str) -> None:
-    if any(not item.strip() for item in values) or len(values) != len(set(values)):
-        raise SemanticFailure(
-            "invalid_semantic_import",
-            f"Semantic {label} must be unique non-empty strings.",
-        )
-
-
-def _required_string(
-    data: dict[str, Any],
-    key: str,
-    *,
-    strip: bool = True,
-) -> str:
-    value = data.get(key)
-    if not isinstance(value, str) or (strip and not value.strip()) or (not strip and not value):
-        raise SemanticFailure(
-            "invalid_semantic_import",
-            f"Semantic import field must be a string: {key}",
-        )
-    return value.strip() if strip else value
-
-
-def _optional_string(value: Any, key: str) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise SemanticFailure(
-            "invalid_semantic_import",
-            f"Semantic import field must be null or a string: {key}",
-        )
-    return value.strip() or None
-
-
-def _strings(value: Any, key: str) -> tuple[str, ...]:
-    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
-        raise SemanticFailure(
-            "invalid_semantic_import",
-            f"Semantic import field must be a string array: {key}",
-        )
-    result = tuple(item.strip() for item in value)
-    _validate_strings(result, key)
-    return result
-
-
-def _objects(value: Any, key: str) -> tuple[dict[str, Any], ...]:
-    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
-        raise SemanticFailure(
-            "invalid_semantic_import",
-            f"Semantic import field must be an object array: {key}",
-        )
-    return tuple(value)
-
-
-def _optional_bool(value: Any, key: str) -> bool | None:
-    if value is None:
-        return None
-    if not isinstance(value, bool):
-        raise SemanticFailure(
-            "invalid_semantic_import",
-            f"Semantic import field must be null or boolean: {key}",
-        )
-    return value

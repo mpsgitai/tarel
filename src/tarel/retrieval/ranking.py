@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import sys
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -52,7 +53,10 @@ def search_retrieval(
     query_vector: tuple[float, ...] | None = None,
     vector_backend: str = "auto",
     model_sha256: str | None = None,
+    semantic_sources: Mapping[str, tuple[tuple[str, str, int], ...]] | None = None,
 ) -> SearchResults:
+    """``semantic_sources`` (imported terms by graph node ID) extend the BM25 documents only;
+    persisted vector indexes keep the graph-only text they were built from."""
     if mode not in {"bm25", "vector", "hybrid"}:
         raise RetrievalFailure("invalid_retrieval_mode", "Mode must be bm25, vector, or hybrid.")
     if not 1 <= limit <= 100:
@@ -67,7 +71,9 @@ def search_retrieval(
     )
     candidate_limit = max(20, min(len(documents), limit * 5))
     bm25_results = (
-        rank_bm25(documents, query, limit=candidate_limit) if mode in {"bm25", "hybrid"} else ()
+        _rank_bm25_with_semantics(documents, query, candidate_limit, semantic_sources)
+        if mode in {"bm25", "hybrid"}
+        else ()
     )
     vector_results: tuple[RankedDocument, ...] = ()
     warnings: tuple[str, ...] = ()
@@ -111,6 +117,38 @@ def search_retrieval(
         _object_results(graph, query, mode=mode, ranked=ranked, limit=limit),
         warnings=warnings,
     )
+
+
+def _rank_bm25_with_semantics(
+    documents: tuple[RetrievalDocument, ...],
+    query: str,
+    limit: int,
+    semantic_sources: Mapping[str, tuple[tuple[str, str, int], ...]] | None,
+) -> tuple[RankedDocument, ...]:
+    if not semantic_sources:
+        return rank_bm25(documents, query, limit=limit)
+    extended: list[RetrievalDocument] = []
+    imported_terms: dict[str, set[str]] = {}
+    for document in documents:
+        node_id = document.field_id or document.object_id
+        texts = [text for _reason, text, _weight in semantic_sources.get(node_id, ())]
+        if not texts:
+            extended.append(document)
+            continue
+        imported = " ".join(texts)
+        imported_terms[document.id] = set(tokenize(imported))
+        extended.append(replace(document, text=f"{document.text}\nImported semantics: {imported}"))
+    originals = {document.id: document for document in documents}
+    query_terms = set(tokenize(query))
+    ranked = []
+    for result in rank_bm25(tuple(extended), query, limit=limit):
+        sources = result.sources
+        original = originals[result.document.id]
+        own = set(tokenize(f"{original.label} {original.text}"))
+        if (imported_terms.get(result.document.id, set()) & query_terms) - own:
+            sources = (*sources, "imported_semantics")
+        ranked.append(replace(result, sources=sources))
+    return tuple(ranked)
 
 
 def validate_bm25_weight(mode: str, weight: float | None) -> float:

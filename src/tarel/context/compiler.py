@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from tarel.annotations.states import (
@@ -64,14 +65,19 @@ def compile_context(
     max_characters: int = DEFAULT_MAX_CONTEXT_CHARACTERS,
     annotation_states: frozenset[str] = DEFAULT_CONTEXT_ANNOTATION_STATES,
     scope: ContextScope | None = None,
+    semantic_sources: Mapping[str, tuple[tuple[str, str, int], ...]] | None = None,
 ) -> ContextResult:
-    """Build context without querying source data or invoking an LLM."""
+    """Build context without querying source data or invoking an LLM.
+
+    ``semantic_sources`` are imported semantic-layer terms by graph node ID; they only help
+    select seeds and never enter the compiled object text."""
     search = search_graph(
         graph,
         query,
         limit=100,
         namespace=namespace,
         annotation_states=annotation_states,
+        semantic_sources=semantic_sources,
     )
     return compile_context_from_search(
         graph,

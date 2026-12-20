@@ -64,6 +64,8 @@ READ_ONLY_TOOL_NAMES: tuple[str, ...] = (
     "tarel_focus",
     "tarel_metrics",
     "tarel_observe",
+    "tarel_semantic_inspect",
+    "tarel_semantic_impact",
 )
 WRITE_TOOL_NAMES: tuple[str, ...] = ("tarel_annotate_draft",)
 
@@ -942,6 +944,84 @@ class TarelMcpDispatcher:
              "budget_tokens": budget_tokens, "cursor": cursor},
             self._handle_focus,
         )
+
+    def semantic_inspect(
+        self,
+        *,
+        action: str = "list",
+        name: str | None = None,
+        graph: str | None = None,
+    ) -> dict[str, Any]:
+        return self._execute(
+            "tarel_semantic_inspect",
+            {"action": action, "name": name, "graph": graph},
+            self._handle_semantic_inspect,
+        )
+
+    def _handle_semantic_inspect(self, args: dict[str, Any]) -> dict[str, Any]:
+        action = str(args.get("action") or "list").strip().lower()
+        if action == "formats":
+            items = self._client.semantic.formats()
+            return {
+                "status": "ok",
+                "count": len(items),
+                "formats": [item.to_dict() for item in items],
+            }
+        if action == "list":
+            docs = self._client.semantic.list(graph=args.get("graph"))
+            return {
+                "status": "ok",
+                "count": len(docs),
+                "imports": [item.summary_dict() for item in docs],
+            }
+        if action == "show":
+            name = args.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise McpFailure("missing_name", "action='show' requires a semantic import name.")
+            doc = self._client.semantic.load(name.strip())
+            return {"status": "ok", **doc.to_dict(include_source_content=False)}
+        raise McpFailure(
+            "invalid_action",
+            f"Unsupported semantic_inspect action: {action!r}.",
+            hint="Use one of: list, show, formats.",
+        )
+
+    def semantic_impact(
+        self,
+        *,
+        graph: str,
+        fields: list[str] | None = None,
+        objects: list[str] | None = None,
+        from_observe: bool = False,
+        as_of: str | None = None,
+        include_lineage: bool = True,
+    ) -> dict[str, Any]:
+        return self._execute(
+            "tarel_semantic_impact",
+            {
+                "graph": graph,
+                "fields": fields or [],
+                "objects": objects or [],
+                "from_observe": from_observe,
+                "as_of": as_of,
+                "include_lineage": include_lineage,
+            },
+            self._handle_semantic_impact,
+        )
+
+    def _handle_semantic_impact(self, args: dict[str, Any]) -> dict[str, Any]:
+        graph = str(args.get("graph") or "").strip()
+        if not graph:
+            raise McpFailure("missing_graph", "tarel_semantic_impact requires a graph name.")
+        result = self._client.semantic.impact(
+            graph=graph,
+            fields=tuple(str(item) for item in (args.get("fields") or ())),
+            objects=tuple(str(item) for item in (args.get("objects") or ())),
+            from_observe=bool(args.get("from_observe", False)),
+            as_of=args.get("as_of"),
+            include_lineage=bool(args.get("include_lineage", True)),
+        )
+        return {"status": "ok", **result.to_dict()}
 
     def _handle_focus(self, args: dict[str, Any]) -> dict[str, Any]:
         action = str(args.get("action") or "list").strip().lower()

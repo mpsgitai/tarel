@@ -311,6 +311,13 @@ def _search_loaded_graph(
     annotation_states: frozenset[str],
     runtime: TarelRuntime | None = None,
 ) -> SearchResults:
+    from tarel.semantics.application import semantic_search_sources_use_case
+
+    semantic_sources = semantic_search_sources_use_case(
+        graph.name,
+        validated_only=semantic_validated_only(annotation_states),
+        runtime=runtime,
+    )
     if mode == "lexical":
         return search_graph(
             graph,
@@ -319,6 +326,7 @@ def _search_loaded_graph(
             namespace=namespace,
             object_ids=object_ids,
             annotation_states=annotation_states,
+            semantic_sources=semantic_sources,
         )
     if mode == "bm25":
         return search_retrieval(
@@ -330,6 +338,7 @@ def _search_loaded_graph(
             object_ids=object_ids,
             annotation_states=annotation_states,
             bm25_weight=bm25_weight,
+            semantic_sources=semantic_sources,
         )
     selected_model = resolved_model or resolved_embedding_model(runtime, model_path)
     selected_model_sha256 = model_sha256 or embedding_model_sha256(runtime, selected_model)
@@ -350,7 +359,13 @@ def _search_loaded_graph(
         store=resolve_runtime(runtime).retrieval_index(),
         query_vector=query_vector,
         model_sha256=selected_model_sha256,
+        semantic_sources=semantic_sources,
     )
+
+
+def semantic_validated_only(annotation_states: frozenset[str]) -> bool:
+    """Imported terms count only after review when the caller excludes draft annotations."""
+    return "draft" not in annotation_states
 
 
 def project_graph_scope(

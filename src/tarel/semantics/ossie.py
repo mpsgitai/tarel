@@ -1,257 +1,249 @@
-"""Apache Ossie reader and deterministic bindings to an existing TAREL graph."""
+"""Apache Ossie reader for the flat 0.3 layout and the legacy ``semantic_model`` layout.
+
+Ossie 0.3 puts one model at the document root (``datasets``, ``relationships``, ``metrics``) and
+writes expressions as ``{sql, nonportable_dialects}``. The legacy layout wraps models in a
+``semantic_model`` array and writes expressions as ``{dialects: [...]}``. A document that mixes
+both layouts is reported as an error instead of being merged silently; a mixed expression form
+inside one layout is read and reported as a warning.
+"""
 
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import quote
 
-from tarel.graph.contracts import GraphDocument
-from tarel.semantics.bindings import bind_semantic_models
-from tarel.semantics.contracts import (
+from tarel.semantics.dependencies import dependencies, sole_column, sql_references
+from tarel.semantics.model import (
     SemanticDataset,
+    SemanticDependency,
     SemanticDiagnostic,
     SemanticExpression,
-    SemanticFailure,
     SemanticField,
-    SemanticImportDocument,
     SemanticMetric,
     SemanticModel,
     SemanticRelationship,
-    SourceSnapshot,
-    validate_semantic_import,
 )
+from tarel.semantics.reader_support import (
+    ParsedSemantics,
+    Strict,
+    diagnostic,
+    preserved,
+    target_id,
+)
+from tarel.semantics.source import SemanticSourceBundle
 from tarel.semantics.structured import load_structured_mapping
 
+PORTABLE_DIALECT = "sql"
+_S = Strict("invalid_ossie", "Ossie")
+_CARDINALITY = {
+    "ManyToOne": "many_to_one",
+    "OneToMany": "one_to_many",
+    "OneToOne": "one_to_one",
+}
+_FLAT_ROOT = {
+    "$schema",
+    "ai_context",
+    "datasets",
+    "description",
+    "metrics",
+    "name",
+    "nonportable_extensions",
+    "relationships",
+    "version",
+}
+_LEGACY_ROOT = {
+    "$schema", "description", "name", "ontology", "requires", "semantic_model", "version",
+}
+_EXTENSIONS = ("nonportable_extensions", "custom_extensions")
 
-def read_ossie_import(
+
+def read_ossie(
     name: str,
-    *,
-    graph: GraphDocument,
-    content: str,
-    media_type: str,
-) -> SemanticImportDocument:
-    root = load_structured_mapping(
-        content,
-        error_code="invalid_ossie",
-        label="Ossie",
-    )
-    version = _required_string(root, "version", "/version")
-    snapshot = SourceSnapshot.from_content(content, media_type=media_type)
-    diagnostics: list[SemanticDiagnostic] = []
-
-    raw_models = root.get("semantic_model")
-    if raw_models is None:
-        if "ontology" in root:
-            diagnostics.append(
-                SemanticDiagnostic(
-                    level="error",
-                    code="unsupported_ossie_ontology",
-                    message=(
-                        "This first reader supports Ossie semantic_model documents; "
-                        "ontology documents are preserved but not mapped."
-                    ),
-                    source_reference="/ontology",
-                )
-            )
-            models: tuple[SemanticModel, ...] = ()
-        else:
-            raise SemanticFailure(
-                "invalid_ossie",
-                "Ossie document requires a semantic_model array.",
-            )
-    else:
-        models = _parse_models(raw_models, diagnostics)
-
-    _diagnose_unknown_keys(
-        root,
-        {"$schema", "description", "name", "ontology", "requires", "semantic_model", "version"},
-        "/",
-        diagnostics,
-    )
-    models = bind_semantic_models(models, graph, diagnostics)
-    document = SemanticImportDocument(
-        name=name,
-        graph_name=graph.name,
-        format_name="apache-ossie",
-        format_version=version,
-        snapshot=snapshot,
-        models=models,
-        diagnostics=tuple(diagnostics),
-    )
-    validate_semantic_import(document)
-    return document
-
-
-def _parse_models(
-    value: object,
+    source: SemanticSourceBundle,
     diagnostics: list[SemanticDiagnostic],
-) -> tuple[SemanticModel, ...]:
-    models = _object_list(value, "/semantic_model")
-    _require_unique_names(models, "/semantic_model")
-    parsed: list[SemanticModel] = []
-    for index, item in enumerate(models):
-        reference = f"/semantic_model/{index}"
-        name = _required_string(item, "name", f"{reference}/name")
-        model_id = _id("model", name)
-        datasets = _parse_datasets(item.get("datasets", []), model_id, reference, diagnostics)
-        relationships = _parse_relationships(
-            item.get("relationships", []),
-            model_id,
-            reference,
+) -> ParsedSemantics:
+    item = source.only_file(format_name="Apache Ossie")
+    root = load_structured_mapping(item.content, error_code="invalid_ossie", label="Ossie")
+    legacy = "semantic_model" in root
+    version = _version(root, legacy, diagnostics)
+    flat = "datasets" in root
+    reader = _OssieReader(diagnostics, layout="legacy" if legacy else "flat")
+    if legacy and flat:
+        diagnostic(
             diagnostics,
+            "error",
+            "ossie_mixed_layout",
+            "The document has both a legacy semantic_model array and 0.3 root datasets; "
+            "TAREL reads neither part as authoritative.",
+            "/",
         )
-        metrics = _parse_metrics(item.get("metrics", []), model_id, reference, diagnostics)
-        dataset_names = {dataset.name for dataset in datasets}
-        for relationship in relationships:
-            missing = {
-                relationship.from_dataset,
-                relationship.to_dataset,
-            } - dataset_names
+        return ParsedSemantics(version, ())
+    if legacy:
+        models = _S.object_list(root.get("semantic_model"), "/semantic_model")
+        _S.unique_names(models, "name", "/semantic_model")
+        parsed = tuple(
+            reader.model(entry, f"/semantic_model/{index}") for index, entry in enumerate(models)
+        )
+        reader.unknown(root, _LEGACY_ROOT, "/")
+        return ParsedSemantics(version, parsed)
+    if flat:
+        reader.unknown(root, _FLAT_ROOT, "/")
+        return ParsedSemantics(version, (reader.model(root, ""),))
+    if {"concepts", "ontology", "ontology_mappings"} & set(root):
+        diagnostic(
+            diagnostics,
+            "error",
+            "unsupported_ossie_ontology",
+            "This reader maps Ossie semantic models; ontology documents are preserved "
+            "but not mapped.",
+            "/ontology",
+        )
+        return ParsedSemantics(version, ())
+    _S.fail("document requires root datasets (0.3) or a semantic_model array (legacy).")
+
+
+class _OssieReader:
+    def __init__(self, diagnostics: list[SemanticDiagnostic], *, layout: str) -> None:
+        self.diagnostics = diagnostics
+        self.layout = layout
+
+    def model(self, item: dict[str, Any], reference: str) -> SemanticModel:
+        name = _S.string(item, "name", reference or "/")
+        model_id = target_id("model", name)
+        datasets = _S.object_list(item.get("datasets", []), f"{reference}/datasets")
+        _S.unique_names(datasets, "name", f"{reference}/datasets")
+        parsed_datasets: list[SemanticDataset] = []
+        scoped_metrics: list[SemanticMetric] = []
+        for index, entry in enumerate(datasets):
+            dataset, metrics = self.dataset(entry, model_id, f"{reference}/datasets/{index}")
+            parsed_datasets.append(dataset)
+            scoped_metrics.extend(metrics)
+        relationships = _S.object_list(
+            item.get("relationships", []), f"{reference}/relationships",
+        )
+        _S.unique_names(relationships, "name", f"{reference}/relationships")
+        parsed_relationships = tuple(
+            self.relationship(entry, model_id, f"{reference}/relationships/{index}")
+            for index, entry in enumerate(relationships)
+        )
+        known = {dataset.name for dataset in parsed_datasets}
+        for relationship in parsed_relationships:
+            missing = {relationship.from_dataset, relationship.to_dataset} - known
             if missing:
-                diagnostics.append(
-                    SemanticDiagnostic(
-                        level="error",
-                        code="unknown_relationship_dataset",
-                        message=(
-                            "Relationship references an unknown dataset: "
-                            + ", ".join(sorted(missing))
-                        ),
-                        source_reference=relationship.source_reference,
-                    )
+                diagnostic(
+                    self.diagnostics,
+                    "error",
+                    "unknown_relationship_dataset",
+                    "Relationship references an unknown dataset: " + ", ".join(sorted(missing)),
+                    relationship.source_reference,
                 )
-        if item.get("custom_extensions"):
-            _preserved_diagnostic(
-                f"{reference}/custom_extensions",
-                "Ossie custom extensions remain in the exact source snapshot.",
-                diagnostics,
+        metric_items = _S.object_list(item.get("metrics", []), f"{reference}/metrics")
+        _S.unique_names(metric_items, "name", f"{reference}/metrics")
+        model_metrics = [
+            self.metric(entry, model_id, f"{reference}/metrics/{index}", dataset=None)
+            for index, entry in enumerate(metric_items)
+        ]
+        self.extensions(item, reference)
+        if self.layout == "legacy":
+            self.unknown(
+                item,
+                {
+                    "ai_context",
+                    "custom_extensions",
+                    "datasets",
+                    "description",
+                    "metrics",
+                    "name",
+                    "relationships",
+                },
+                reference,
             )
-        _diagnose_unknown_keys(
-            item,
-            {
-                "ai_context",
-                "custom_extensions",
-                "datasets",
-                "description",
-                "metrics",
-                "name",
-                "relationships",
-            },
-            reference,
-            diagnostics,
+        return SemanticModel(
+            id=model_id,
+            name=name,
+            source_reference=reference or "/",
+            datasets=tuple(parsed_datasets),
+            relationships=parsed_relationships,
+            metrics=(*scoped_metrics, *model_metrics),
+            description=_S.optional_string(item.get("description"), f"{reference}/description"),
+            synonyms=self.synonyms(item.get("ai_context"), f"{reference}/ai_context"),
         )
-        parsed.append(
-            SemanticModel(
-                id=model_id,
-                name=name,
-                source_reference=reference,
-                datasets=datasets,
-                relationships=relationships,
-                metrics=metrics,
-                description=_optional_string(item.get("description"), f"{reference}/description"),
-                synonyms=_synonyms(
-                    item.get("ai_context"),
-                    f"{reference}/ai_context",
-                    diagnostics,
-                ),
-            )
-        )
-    return tuple(parsed)
 
-
-def _parse_datasets(
-    value: object,
-    model_id: str,
-    model_reference: str,
-    diagnostics: list[SemanticDiagnostic],
-) -> tuple[SemanticDataset, ...]:
-    datasets = _object_list(value, f"{model_reference}/datasets")
-    _require_unique_names(datasets, f"{model_reference}/datasets")
-    parsed: list[SemanticDataset] = []
-    for index, item in enumerate(datasets):
-        reference = f"{model_reference}/datasets/{index}"
-        name = _required_string(item, "name", f"{reference}/name")
-        dataset_id = f"{model_id}/{_id('dataset', name)}"
-        fields = _parse_fields(item.get("fields", []), dataset_id, reference, diagnostics)
+    def dataset(
+        self,
+        item: dict[str, Any],
+        model_id: str,
+        reference: str,
+    ) -> tuple[SemanticDataset, tuple[SemanticMetric, ...]]:
+        name = _S.string(item, "name", reference)
+        dataset_id = f"{model_id}/{target_id('dataset', name)}"
+        fields = _S.object_list(item.get("fields", []), f"{reference}/fields")
+        _S.unique_names(fields, "name", f"{reference}/fields")
+        metrics = _S.object_list(item.get("metrics", []), f"{reference}/metrics")
+        _S.unique_names(metrics, "name", f"{reference}/metrics")
         if item.get("unique_keys"):
-            _preserved_diagnostic(
+            preserved(
                 f"{reference}/unique_keys",
-                "Unique keys are preserved but not normalized in this first slice.",
-                diagnostics,
+                "Unique keys remain source evidence; TAREL normalizes primary keys only.",
+                self.diagnostics,
             )
-        _diagnose_unknown_keys(
+        self.extensions(item, reference)
+        self.unknown(
             item,
             {
                 "ai_context",
                 "custom_extensions",
                 "description",
                 "fields",
+                "metrics",
                 "name",
+                "nonportable_extensions",
                 "primary_key",
                 "source",
                 "unique_keys",
             },
             reference,
-            diagnostics,
         )
-        if item.get("custom_extensions"):
-            _preserved_diagnostic(
-                f"{reference}/custom_extensions",
-                "Dataset custom extensions remain in the exact source snapshot.",
-                diagnostics,
-            )
-        parsed.append(
-            SemanticDataset(
-                id=dataset_id,
-                name=name,
-                source_reference=reference,
-                source=_required_string(item, "source", f"{reference}/source"),
-                fields=fields,
-                description=_optional_string(item.get("description"), f"{reference}/description"),
-                synonyms=_synonyms(
-                    item.get("ai_context"),
-                    f"{reference}/ai_context",
-                    diagnostics,
-                ),
-                primary_key=_string_list(item.get("primary_key", []), f"{reference}/primary_key"),
-            )
+        dataset = SemanticDataset(
+            id=dataset_id,
+            name=name,
+            source_reference=reference,
+            source=self.source(item.get("source"), f"{reference}/source"),
+            fields=tuple(
+                self.field(entry, dataset_id, f"{reference}/fields/{index}")
+                for index, entry in enumerate(fields)
+            ),
+            description=_S.optional_string(item.get("description"), f"{reference}/description"),
+            synonyms=self.synonyms(item.get("ai_context"), f"{reference}/ai_context"),
+            primary_key=_S.string_list(item.get("primary_key", []), f"{reference}/primary_key"),
         )
-    return tuple(parsed)
+        scoped = tuple(
+            self.metric(entry, model_id, f"{reference}/metrics/{index}", dataset=name)
+            for index, entry in enumerate(metrics)
+        )
+        return dataset, scoped
 
+    def source(self, value: object, reference: str) -> str:
+        if isinstance(value, dict):
+            kind = value.get("kind")
+            identifier = _S.string_list(value.get("identifier"), f"{reference}/identifier")
+            if kind != "table" or not identifier:
+                _S.fail(f"source objects must be tables with an identifier: {reference}")
+            return ".".join(identifier)
+        return _S.text(value, reference)
 
-def _parse_fields(
-    value: object,
-    dataset_id: str,
-    dataset_reference: str,
-    diagnostics: list[SemanticDiagnostic],
-) -> tuple[SemanticField, ...]:
-    fields = _object_list(value, f"{dataset_reference}/fields")
-    _require_unique_names(fields, f"{dataset_reference}/fields")
-    parsed: list[SemanticField] = []
-    for index, item in enumerate(fields):
-        reference = f"{dataset_reference}/fields/{index}"
-        name = _required_string(item, "name", f"{reference}/name")
-        expressions = _parse_expressions(item.get("expression"), reference, diagnostics)
-        dimension = item.get("dimension")
-        is_time = None
-        if dimension is not None:
-            dimension_object = _mapping(dimension, f"{reference}/dimension")
-            is_time = _optional_bool(
-                dimension_object.get("is_time"),
-                f"{reference}/dimension/is_time",
-            )
-            _diagnose_unknown_keys(
-                dimension_object,
-                {"is_time"},
-                f"{reference}/dimension",
-                diagnostics,
-            )
-        if item.get("custom_extensions"):
-            _preserved_diagnostic(
-                f"{reference}/custom_extensions",
-                "Field custom extensions remain in the exact source snapshot.",
-                diagnostics,
-            )
-        _diagnose_unknown_keys(
+    def field(self, item: dict[str, Any], dataset_id: str, reference: str) -> SemanticField:
+        name = _S.string(item, "name", reference)
+        expressions = self.expressions(item.get("expression"), reference)
+        dimension = _S.mapping(item.get("dimension"), f"{reference}/dimension")
+        self.unknown(dimension, {"is_time"}, f"{reference}/dimension")
+        metadata = _S.mapping(item.get("extended_metadata"), f"{reference}/extended_metadata")
+        self.unknown(
+            metadata,
+            {"default_aggregation", "default_time_granularity", "group_labels", "hidden"},
+            f"{reference}/extended_metadata",
+        )
+        self.extensions(item, reference)
+        self.unknown(
             item,
             {
                 "ai_context",
@@ -259,295 +251,258 @@ def _parse_fields(
                 "datatype",
                 "description",
                 "dimension",
+                "display_name",
                 "expression",
+                "extended_metadata",
+                "label",
                 "name",
+                "nonportable_extensions",
             },
             reference,
-            diagnostics,
         )
-        parsed.append(
-            SemanticField(
-                id=f"{dataset_id}/{_id('field', name)}",
-                name=name,
-                source_reference=reference,
-                description=_optional_string(item.get("description"), f"{reference}/description"),
-                synonyms=_synonyms(
-                    item.get("ai_context"),
-                    f"{reference}/ai_context",
-                    diagnostics,
-                ),
-                data_type=_optional_string(item.get("datatype"), f"{reference}/datatype"),
-                is_time=is_time,
-                expressions=expressions,
-            )
+        return SemanticField(
+            id=f"{dataset_id}/{target_id('field', name)}",
+            name=name,
+            source_reference=reference,
+            description=_S.optional_string(item.get("description"), f"{reference}/description"),
+            synonyms=self.synonyms(item.get("ai_context"), f"{reference}/ai_context"),
+            data_type=_S.optional_string(item.get("datatype"), f"{reference}/datatype"),
+            is_time=_S.optional_bool(dimension.get("is_time"), f"{reference}/dimension/is_time"),
+            expressions=expressions,
+            label=_S.optional_string(
+                item.get("label") or item.get("display_name"),
+                f"{reference}/label",
+            ),
+            default_aggregation=_S.optional_string(
+                metadata.get("default_aggregation"),
+                f"{reference}/extended_metadata/default_aggregation",
+            ),
+            dependencies=_field_dependencies(expressions),
         )
-    return tuple(parsed)
 
-
-def _parse_metrics(
-    value: object,
-    model_id: str,
-    model_reference: str,
-    diagnostics: list[SemanticDiagnostic],
-) -> tuple[SemanticMetric, ...]:
-    metrics = _object_list(value, f"{model_reference}/metrics")
-    _require_unique_names(metrics, f"{model_reference}/metrics")
-    parsed: list[SemanticMetric] = []
-    for index, item in enumerate(metrics):
-        reference = f"{model_reference}/metrics/{index}"
-        name = _required_string(item, "name", f"{reference}/name")
-        if item.get("custom_extensions"):
-            _preserved_diagnostic(
-                f"{reference}/custom_extensions",
-                "Metric custom extensions remain in the exact source snapshot.",
-                diagnostics,
-            )
-        _diagnose_unknown_keys(
+    def metric(
+        self,
+        item: dict[str, Any],
+        model_id: str,
+        reference: str,
+        *,
+        dataset: str | None,
+    ) -> SemanticMetric:
+        local = _S.string(item, "name", reference)
+        name = f"{dataset}.{local}" if dataset else local
+        expressions = self.expressions(item.get("expression"), reference)
+        metadata = _S.mapping(item.get("extended_metadata"), f"{reference}/extended_metadata")
+        self.unknown(
+            metadata,
+            {"desired_direction", "group_labels", "hidden"},
+            f"{reference}/extended_metadata",
+        )
+        self.extensions(item, reference)
+        self.unknown(
             item,
             {
                 "ai_context",
                 "custom_extensions",
                 "datatype",
                 "description",
+                "display_name",
                 "expression",
+                "extended_metadata",
                 "name",
+                "nonportable_extensions",
             },
             reference,
-            diagnostics,
         )
-        parsed.append(
-            SemanticMetric(
-                id=f"{model_id}/{_id('metric', name)}",
-                name=name,
-                source_reference=reference,
-                description=_optional_string(item.get("description"), f"{reference}/description"),
-                synonyms=_synonyms(
-                    item.get("ai_context"),
-                    f"{reference}/ai_context",
-                    diagnostics,
-                ),
-                data_type=_optional_string(item.get("datatype"), f"{reference}/datatype"),
-                expressions=_parse_expressions(item.get("expression"), reference, diagnostics),
-            )
+        return SemanticMetric(
+            id=f"{model_id}/{target_id('metric', name)}",
+            name=name,
+            source_reference=reference,
+            description=_S.optional_string(item.get("description"), f"{reference}/description"),
+            synonyms=self.synonyms(item.get("ai_context"), f"{reference}/ai_context"),
+            data_type=_S.optional_string(item.get("datatype"), f"{reference}/datatype"),
+            expressions=expressions,
+            label=_S.optional_string(item.get("display_name"), f"{reference}/display_name"),
+            dataset=dataset,
+            dependencies=_expression_dependencies(expressions),
         )
-    return tuple(parsed)
 
-
-def _parse_relationships(
-    value: object,
-    model_id: str,
-    model_reference: str,
-    diagnostics: list[SemanticDiagnostic],
-) -> tuple[SemanticRelationship, ...]:
-    relationships = _object_list(value, f"{model_reference}/relationships")
-    _require_unique_names(relationships, f"{model_reference}/relationships")
-    parsed: list[SemanticRelationship] = []
-    for index, item in enumerate(relationships):
-        reference = f"{model_reference}/relationships/{index}"
-        name = _required_string(item, "name", f"{reference}/name")
-        if item.get("custom_extensions"):
-            _preserved_diagnostic(
-                f"{reference}/custom_extensions",
-                "Relationship custom extensions remain in the exact source snapshot.",
-                diagnostics,
-            )
-        _diagnose_unknown_keys(
+    def relationship(
+        self,
+        item: dict[str, Any],
+        model_id: str,
+        reference: str,
+    ) -> SemanticRelationship:
+        name = _S.string(item, "name", reference)
+        cardinality = item.get("cardinality")
+        if cardinality is not None and cardinality not in _CARDINALITY:
+            _S.fail(f"cardinality is not supported: {reference}/cardinality")
+        self.extensions(item, reference)
+        self.unknown(
             item,
             {
                 "ai_context",
+                "cardinality",
                 "custom_extensions",
                 "description",
                 "from",
                 "from_columns",
                 "name",
+                "nonportable_extensions",
                 "to",
                 "to_columns",
             },
             reference,
-            diagnostics,
         )
-        parsed.append(
-            SemanticRelationship(
-                id=f"{model_id}/{_id('relationship', name)}",
-                name=name,
-                source_reference=reference,
-                from_dataset=_required_string(item, "from", f"{reference}/from"),
-                to_dataset=_required_string(item, "to", f"{reference}/to"),
-                from_fields=_string_list(item.get("from_columns"), f"{reference}/from_columns"),
-                to_fields=_string_list(item.get("to_columns"), f"{reference}/to_columns"),
-                description=_optional_string(item.get("description"), f"{reference}/description"),
-                synonyms=_synonyms(
-                    item.get("ai_context"),
-                    f"{reference}/ai_context",
-                    diagnostics,
-                ),
-            )
-        )
-    return tuple(parsed)
-
-
-def _parse_expressions(
-    value: object,
-    parent_reference: str,
-    diagnostics: list[SemanticDiagnostic],
-) -> tuple[SemanticExpression, ...]:
-    if value is None:
-        diagnostics.append(
-            SemanticDiagnostic(
-                level="error",
-                code="missing_expression",
-                message="Semantic field or metric has no expression.",
-                source_reference=f"{parent_reference}/expression",
-            )
-        )
-        return ()
-    expression = _mapping(value, f"{parent_reference}/expression")
-    dialects = _object_list(
-        expression.get("dialects"),
-        f"{parent_reference}/expression/dialects",
-    )
-    _diagnose_unknown_keys(
-        expression,
-        {"dialects"},
-        f"{parent_reference}/expression",
-        diagnostics,
-    )
-    parsed = []
-    for index, item in enumerate(dialects):
-        reference = f"{parent_reference}/expression/dialects/{index}"
-        _diagnose_unknown_keys(
-            item,
-            {"dialect", "expression"},
-            reference,
-            diagnostics,
-        )
-        parsed.append(
-            SemanticExpression(
-                dialect=_required_string(item, "dialect", f"{reference}/dialect"),
-                expression=_required_string(item, "expression", f"{reference}/expression"),
-            )
-        )
-    return tuple(parsed)
-
-
-def _synonyms(
-    value: object,
-    reference: str,
-    diagnostics: list[SemanticDiagnostic],
-) -> tuple[str, ...]:
-    if value is None:
-        return ()
-    if isinstance(value, str):
-        _preserved_diagnostic(
-            reference,
-            "Textual AI context remains in the exact source snapshot.",
-            diagnostics,
-        )
-        return ()
-    context = _mapping(value, reference)
-    _diagnose_unknown_keys(context, {"synonyms"}, reference, diagnostics)
-    return _string_list(context.get("synonyms", []), f"{reference}/synonyms")
-
-
-def _diagnose_unknown_keys(
-    value: dict[str, Any],
-    supported: set[str],
-    reference: str,
-    diagnostics: list[SemanticDiagnostic],
-) -> None:
-    for key in sorted(set(value) - supported):
-        diagnostics.append(
-            SemanticDiagnostic(
-                level="warning",
-                code="preserved_unknown_construct",
-                message=f"Unsupported Ossie key is preserved in the source snapshot: {key}",
-                source_reference=f"{reference.rstrip('/')}/{key}",
-            )
-        )
-
-
-def _preserved_diagnostic(
-    reference: str,
-    message: str,
-    diagnostics: list[SemanticDiagnostic],
-) -> None:
-    diagnostics.append(
-        SemanticDiagnostic(
-            level="info",
-            code="preserved_construct",
-            message=message,
+        from_fields = _S.string_list(item.get("from_columns"), f"{reference}/from_columns")
+        to_fields = _S.string_list(item.get("to_columns"), f"{reference}/to_columns")
+        if not from_fields or len(from_fields) != len(to_fields):
+            _S.fail(f"relationship columns must align: {reference}")
+        return SemanticRelationship(
+            id=f"{model_id}/{target_id('relationship', name)}",
+            name=name,
             source_reference=reference,
+            from_dataset=_S.string(item, "from", reference),
+            to_dataset=_S.string(item, "to", reference),
+            from_fields=from_fields,
+            to_fields=to_fields,
+            description=_S.optional_string(item.get("description"), f"{reference}/description"),
+            synonyms=self.synonyms(item.get("ai_context"), f"{reference}/ai_context"),
+            cardinality=_CARDINALITY.get(str(cardinality)) if cardinality else None,
         )
-    )
 
-
-def _require_unique_names(items: tuple[dict[str, Any], ...], reference: str) -> None:
-    names = [
-        _required_string(item, "name", f"{reference}/{index}/name")
-        for index, item in enumerate(items)
-    ]
-    if len(names) != len(set(names)):
-        raise SemanticFailure("invalid_ossie", f"Ossie names must be unique: {reference}")
-
-
-def _required_string(data: dict[str, Any], key: str, reference: str) -> str:
-    value = data.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise SemanticFailure("invalid_ossie", f"Ossie value must be a string: {reference}")
-    return value.strip()
-
-
-def _optional_string(value: object, reference: str) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise SemanticFailure(
-            "invalid_ossie",
-            f"Ossie value must be null or a string: {reference}",
+    def expressions(self, value: object, reference: str) -> tuple[SemanticExpression, ...]:
+        if value is None:
+            diagnostic(
+                self.diagnostics,
+                "error",
+                "missing_expression",
+                "Semantic field or metric has no expression.",
+                f"{reference}/expression",
+            )
+            return ()
+        expression = _S.mapping(value, f"{reference}/expression")
+        parsed: list[SemanticExpression] = []
+        if "sql" in expression:
+            if self.layout == "legacy":
+                self.mixed(f"{reference}/expression", "0.3 sql expression in a legacy document")
+            parsed.append(
+                SemanticExpression(
+                    dialect=PORTABLE_DIALECT,
+                    expression=_S.string(expression, "sql", f"{reference}/expression"),
+                )
+            )
+        legacy = expression.get("dialects")
+        if legacy is not None and self.layout == "flat":
+            self.mixed(f"{reference}/expression", "legacy dialects list in a 0.3 document")
+        for key in ("nonportable_dialects", "dialects"):
+            entries = _S.object_list(expression.get(key), f"{reference}/expression/{key}")
+            for index, entry in enumerate(entries):
+                entry_reference = f"{reference}/expression/{key}/{index}"
+                self.unknown(entry, {"dialect", "expression"}, entry_reference)
+                parsed.append(
+                    SemanticExpression(
+                        dialect=_S.string(entry, "dialect", entry_reference),
+                        expression=_S.string(entry, "expression", entry_reference),
+                    )
+                )
+        self.unknown(
+            expression,
+            {"dialects", "nonportable_dialects", "sql"},
+            f"{reference}/expression",
         )
-    return value.strip() or None
+        if not parsed:
+            diagnostic(
+                self.diagnostics,
+                "error",
+                "missing_expression",
+                "Semantic expression has neither sql nor dialects.",
+                f"{reference}/expression",
+            )
+        return tuple(parsed)
 
+    def synonyms(self, value: object, reference: str) -> tuple[str, ...]:
+        if value is None:
+            return ()
+        if isinstance(value, str):
+            preserved(
+                reference,
+                "Textual AI context remains in the exact source snapshot; TAREL never executes it.",
+                self.diagnostics,
+            )
+            return ()
+        context = _S.mapping(value, reference)
+        for key in ("instructions", "examples"):
+            if context.get(key):
+                preserved(
+                    f"{reference}/{key}",
+                    f"AI-context {key} remain source text; TAREL never executes them.",
+                    self.diagnostics,
+                )
+        self.unknown(context, {"examples", "instructions", "synonyms"}, reference)
+        return _S.string_list(context.get("synonyms", []), f"{reference}/synonyms")
 
-def _string_list(value: object, reference: str) -> tuple[str, ...]:
-    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
-        raise SemanticFailure(
-            "invalid_ossie",
-            f"Ossie value must be an array of strings: {reference}",
+    def extensions(self, item: dict[str, Any], reference: str) -> None:
+        for key in _EXTENSIONS:
+            if item.get(key):
+                preserved(
+                    f"{reference}/{key}",
+                    "Ossie vendor extensions remain in the exact source snapshot.",
+                    self.diagnostics,
+                )
+
+    def mixed(self, reference: str, message: str) -> None:
+        diagnostic(
+            self.diagnostics,
+            "warning",
+            "ossie_mixed_expression_form",
+            f"Read a {message}; the forms are not part of one Ossie version.",
+            reference,
         )
-    result = tuple(item.strip() for item in value)
-    if any(not item for item in result) or len(result) != len(set(result)):
-        raise SemanticFailure(
-            "invalid_ossie",
-            f"Ossie string values must be unique and non-empty: {reference}",
+
+    def unknown(self, value: dict[str, Any], supported: set[str], reference: str) -> None:
+        for key in sorted(set(value) - supported):
+            diagnostic(
+                self.diagnostics,
+                "warning",
+                "preserved_unknown_construct",
+                f"Unsupported Ossie key is preserved in the source snapshot: {key}",
+                f"{reference.rstrip('/')}/{key}",
+            )
+
+
+def _version(root: dict[str, Any], legacy: bool, diagnostics: list[SemanticDiagnostic]) -> str:
+    if legacy and root.get("version") is None:
+        diagnostic(
+            diagnostics,
+            "warning",
+            "ossie_version_missing",
+            "Legacy Ossie document declares no version; it is read as the legacy layout.",
+            "/version",
         )
-    return result
+        return "legacy-unversioned"
+    return _S.string(root, "version", "")
 
 
-def _object_list(value: object, reference: str) -> tuple[dict[str, Any], ...]:
-    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
-        raise SemanticFailure(
-            "invalid_ossie",
-            f"Ossie value must be an array of objects: {reference}",
-        )
-    return tuple(value)
+def _portable(expressions: tuple[SemanticExpression, ...]) -> SemanticExpression | None:
+    for item in expressions:
+        if item.dialect == PORTABLE_DIALECT:
+            return item
+    return expressions[0] if expressions else None
 
 
-def _mapping(value: object, reference: str) -> dict[str, Any]:
-    if not isinstance(value, dict) or any(not isinstance(key, str) for key in value):
-        raise SemanticFailure("invalid_ossie", f"Ossie value must be an object: {reference}")
-    return value
+def _field_dependencies(
+    expressions: tuple[SemanticExpression, ...],
+) -> tuple[SemanticDependency, ...]:
+    expression = _portable(expressions)
+    if expression is None or sole_column(expression.expression) is not None:
+        return ()
+    return dependencies(sql_references(expression.expression), evidence="parsed")
 
 
-def _optional_bool(value: object, reference: str) -> bool | None:
-    if value is None:
-        return None
-    if not isinstance(value, bool):
-        raise SemanticFailure(
-            "invalid_ossie",
-            f"Ossie value must be null or boolean: {reference}",
-        )
-    return value
-
-
-def _id(kind: str, name: str) -> str:
-    return f"{kind}:{quote(name, safe='')}"
+def _expression_dependencies(
+    expressions: tuple[SemanticExpression, ...],
+) -> tuple[SemanticDependency, ...]:
+    expression = _portable(expressions)
+    if expression is None:
+        return ()
+    return dependencies(sql_references(expression.expression), evidence="parsed")

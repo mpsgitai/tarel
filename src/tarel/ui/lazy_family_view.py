@@ -118,8 +118,14 @@ def try_lazy_family_graph_view_use_case(
         graph_name, tuple(sorted(all_objects - hidden)), expected_revision=header.revision
     )
     stats.append(visible.header.read_stats)
+    # Semantic imports project from their own small documents; bindings of collapsed family
+    # members simply stay unrendered until the member loads, so no full read is needed.
     payload = browser_graph(
-        visible.graph, workspaces=workspaces, lineage_documents=lineage_documents, editable=editable
+        visible.graph,
+        workspaces=workspaces,
+        lineage_documents=lineage_documents,
+        editable=editable,
+        semantic_imports=list_semantic_imports_use_case(graph_name=graph_name, runtime=runtime),
     )
     payload["objects"] = rendered + payload["objects"]
     # The UI identifies its authoritative source. The actual subset GraphDocument
@@ -212,8 +218,6 @@ def _rich_sidecar_reason(graph_name: str, runtime: TarelRuntime | None) -> str |
         return "entity_resolution_requires_full_projection"
     if list_reference_mapping_candidates_use_case(graph_name=graph_name, runtime=runtime):
         return "reference_mapping_requires_full_projection"
-    if list_semantic_imports_use_case(graph_name=graph_name, runtime=runtime):
-        return "semantic_import_requires_full_projection"
     if list_query_linked_coverages_use_case(graph_name=graph_name, runtime=runtime):
         return "query_coverage_requires_full_projection"
     if list_knowledge_documents_use_case(runtime=runtime):
