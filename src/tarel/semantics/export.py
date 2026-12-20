@@ -479,28 +479,42 @@ class _Exporter:
         """``AGG(expression)`` for a declared aggregation, or the expression if it aggregates."""
         sql = self.plain_sql(metric.id, metric.expressions)
         aggregation = (metric.source_aggregation or "").upper().replace(" ", "_")
-        if metric.kind == "measure" and aggregation in _AGGREGATIONS:
-            inner = sql or "*"
-            if aggregation == "COUNT_DISTINCT":
-                return f"COUNT(DISTINCT {inner})"
-            return f"{aggregation}({inner})"
-        return sql
+        if metric.kind != "measure" or aggregation not in _AGGREGATIONS:
+            return sql
+        if sql is None:
+            # Only a measure without any SQL input is a row count; a failed conversion stays None.
+            has_sql = any(item.dialect.casefold() in _SQL_DIALECTS for item in metric.expressions)
+            return "COUNT(*)" if aggregation == "COUNT" and not has_sql else None
+        if _aggregate_parts(sql) is not None:
+            return sql
+        if aggregation == "COUNT_DISTINCT":
+            return f"COUNT(DISTINCT {sql})"
+        return f"{aggregation}({sql})"
 
     def split_measure(self, metric: SemanticMetric) -> tuple[str, str | None] | None:
         sql = self.plain_sql(metric.id, metric.expressions)
         aggregation = (metric.source_aggregation or "").casefold()
+        parts = _aggregate_parts(sql) if sql is not None else None
         if metric.kind == "measure" and aggregation.upper() in _AGGREGATIONS:
+            # A reader may already store the aggregate (Cube count: ``COUNT(*)``); unwrap it.
+            if parts is not None and parts[0] == aggregation:
+                return parts
             return aggregation, sql
         if sql is None:
             return None
-        match = _AGGREGATE.fullmatch(sql)
-        if match is not None and _balanced(match.group(3)):
-            name = match.group(1).casefold()
-            if match.group(2):
-                name = "count_distinct" if name == "count" else name
-            inner = match.group(3).strip()
-            return name, None if inner == "*" else inner
-        return "number", sql
+        return parts or ("number", sql)
+
+
+def _aggregate_parts(sql: str) -> tuple[str, str | None] | None:
+    """``(aggregation, input)`` when the whole expression is one aggregate call."""
+    match = _AGGREGATE.fullmatch(sql)
+    if match is None or not _balanced(match.group(3)):
+        return None
+    name = match.group(1).casefold()
+    if match.group(2):
+        name = "count_distinct" if name == "count" else name
+    inner = match.group(3).strip()
+    return name, None if inner == "*" else inner
 
 
 def _balanced(text: str) -> bool:

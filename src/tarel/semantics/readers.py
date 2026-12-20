@@ -26,7 +26,7 @@ from tarel.semantics.dependencies import resolve_model_dependencies
 from tarel.semantics.lookml import read_lookml
 from tarel.semantics.malloy import read_malloy
 from tarel.semantics.metricflow import read_metricflow
-from tarel.semantics.model import SemanticDiagnostic
+from tarel.semantics.model import SemanticDiagnostic, model_targets
 from tarel.semantics.ossie import read_ossie
 from tarel.semantics.reader_support import ParsedSemantics
 from tarel.semantics.sml import read_sml
@@ -145,6 +145,13 @@ def read_semantic_import(
     diagnostics: list[SemanticDiagnostic] = []
     parsed = selected.read(name, source, diagnostics)
     models = tuple(resolve_model_dependencies(model) for model in parsed.models)
+    # An override whose target vanished from the source is dropped here; the refresh reports it.
+    bindable = {
+        target.id
+        for kind, target in model_targets(models)
+        if kind in {"dataset", "field", "relationship"}
+    }
+    overrides = tuple(item for item in overrides if item.target_id in bindable)
     models = bind_semantic_models(models, graph, diagnostics, overrides)
     document = SemanticImportDocument(
         name=name,

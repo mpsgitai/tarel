@@ -7024,7 +7024,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `empty_context_selection` | [context/compiler.py](../src/tarel/context/compiler.py#L257) |
 | `empty_query` | [tarel/search.py](../src/tarel/search.py#L273) |
 | `empty_refresh_observation` | [graph/application.py](../src/tarel/graph/application.py#L280) |
-| `empty_semantic_proposal` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L127) |
+| `empty_semantic_proposal` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L128) |
 | `empty_zone` | [ui/backend.py](../src/tarel/ui/backend.py#L1167) |
 | `enrichment_not_allowed` | [sources/application.py](../src/tarel/sources/application.py#L395) |
 | `entity_alias_group_exists` | [discovery/identity.py](../src/tarel/discovery/identity.py#L467) |
@@ -7533,8 +7533,8 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `scope_namespace_missing` | [sync/export.py](../src/tarel/sync/export.py#L226) |
 | `secret_not_resolved` | [connectors/application.py](../src/tarel/connectors/application.py#L269), [connectors/credentials.py](../src/tarel/connectors/credentials.py#L71), [connectors/credentials.py](../src/tarel/connectors/credentials.py#L84), [connectors/credentials.py](../src/tarel/connectors/credentials.py#L88), [connectors/credentials.py](../src/tarel/connectors/credentials.py#L92) |
 | `selected_objects_exceed_budget` | [context/compiler.py](../src/tarel/context/compiler.py#L259), [context/compiler.py](../src/tarel/context/compiler.py#L264), [context/compiler.py](../src/tarel/context/compiler.py#L308) |
-| `semantic_approval_required` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L102) |
-| `semantic_bridge_busy` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L407) |
+| `semantic_approval_required` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L103) |
+| `semantic_bridge_busy` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L409) |
 | `semantic_concept_already_reviewed` | [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L153) |
 | `semantic_concept_not_found` | [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L151) |
 | `semantic_concept_policy_excluded` | [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L112), [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L161) |
@@ -7546,15 +7546,15 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `semantic_edit_no_change` | [semantics/application.py](../src/tarel/semantics/application.py#L317) |
 | `semantic_edit_not_found` | [semantics/application.py](../src/tarel/semantics/application.py#L297) |
 | `semantic_edit_reason_required` | [semantics/application.py](../src/tarel/semantics/application.py#L292) |
-| `semantic_impact_empty` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L273) |
-| `semantic_impact_target_not_found` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L236), [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L254) |
+| `semantic_impact_empty` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L275) |
+| `semantic_impact_target_not_found` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L238), [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L256) |
 | `semantic_import_exists` | [semantics/application.py](../src/tarel/semantics/application.py#L107) |
 | `semantic_import_graph_mismatch` | [semantics/application.py](../src/tarel/semantics/application.py#L99) |
 | `semantic_import_not_found` | [semantics/store.py](../src/tarel/semantics/store.py#L61) |
 | `semantic_import_outside_scope` | [ui/backend.py](../src/tarel/ui/backend.py#L773) |
 | `semantic_import_save_failed` | [semantics/store.py](../src/tarel/semantics/store.py#L51) |
 | `semantic_import_unbound` | [semantics/application.py](../src/tarel/semantics/application.py#L208) |
-| `semantic_origin_unknown` | [semantics/application.py](../src/tarel/semantics/application.py#L462), [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L117), [semantics/writeback.py](../src/tarel/semantics/writeback.py#L156), [semantics/writeback.py](../src/tarel/semantics/writeback.py#L169), [semantics/writeback.py](../src/tarel/semantics/writeback.py#L178) |
+| `semantic_origin_unknown` | [semantics/application.py](../src/tarel/semantics/application.py#L462), [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L118), [semantics/writeback.py](../src/tarel/semantics/writeback.py#L156), [semantics/writeback.py](../src/tarel/semantics/writeback.py#L169), [semantics/writeback.py](../src/tarel/semantics/writeback.py#L178) |
 | `semantic_override_not_found` | [semantics/application.py](../src/tarel/semantics/application.py#L492) |
 | `semantic_patch_not_found` | [semantics/application.py](../src/tarel/semantics/application.py#L401) |
 | `semantic_record_save_failed` | [semantics/store.py](../src/tarel/semantics/store.py#L104) |
@@ -7565,8 +7565,8 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `semantic_target_not_found` | [semantics/application.py](../src/tarel/semantics/application.py#L374), [semantics/application.py](../src/tarel/semantics/application.py#L509), [semantics/contracts.py](../src/tarel/semantics/contracts.py#L539), [semantics/contracts.py](../src/tarel/semantics/contracts.py#L552), [semantics/contracts.py](../src/tarel/semantics/contracts.py#L566) |
 | `semantic_writeback_overlap` | [semantics/spans.py](../src/tarel/semantics/spans.py#L151) |
 | `semantic_writeback_unparsable` | [semantics/spans.py](../src/tarel/semantics/spans.py#L76), [semantics/spans.py](../src/tarel/semantics/spans.py#L81), [semantics/spans.py](../src/tarel/semantics/spans.py#L323) |
-| `semantic_writeback_unverified` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L183), [semantics/writeback.py](../src/tarel/semantics/writeback.py#L263), [semantics/writeback.py](../src/tarel/semantics/writeback.py#L289) |
-| `semantic_yaml_unavailable` | [semantics/export.py](../src/tarel/semantics/export.py#L542), [semantics/spans.py](../src/tarel/semantics/spans.py#L68), [semantics/structured.py](../src/tarel/semantics/structured.py#L54) |
+| `semantic_writeback_unverified` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L185), [semantics/writeback.py](../src/tarel/semantics/writeback.py#L265), [semantics/writeback.py](../src/tarel/semantics/writeback.py#L291) |
+| `semantic_yaml_unavailable` | [semantics/export.py](../src/tarel/semantics/export.py#L556), [semantics/spans.py](../src/tarel/semantics/spans.py#L68), [semantics/structured.py](../src/tarel/semantics/structured.py#L54) |
 | `signature_tool_missing` | [sync/signing.py](../src/tarel/sync/signing.py#L110) |
 | `signing_key_missing` | [sync/signing.py](../src/tarel/sync/signing.py#L57) |
 | `signing_key_required` | [sync/publish_application.py](../src/tarel/sync/publish_application.py#L135) |
@@ -7607,8 +7607,8 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `stale_reference_mapping_candidate` | [reference_mapping/application.py](../src/tarel/reference_mapping/application.py#L275) |
 | `stale_semantic_concepts` | [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L77), [semantic_concepts/application.py](../src/tarel/semantic_concepts/application.py#L145) |
 | `stale_semantic_import` | [semantics/application.py](../src/tarel/semantics/application.py#L546) |
-| `stale_semantic_proposal` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L112), [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L122) |
-| `stale_semantic_source` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L134) |
+| `stale_semantic_proposal` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L113), [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L123) |
+| `stale_semantic_source` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L135) |
 | `stale_workspace` | [ui/backend.py](../src/tarel/ui/backend.py#L1174) |
 | `stream_exists` | [sync/publish_application.py](../src/tarel/sync/publish_application.py#L72) |
 | `stream_not_found` | [sync/admin_application.py](../src/tarel/sync/admin_application.py#L99), [sync/admin_application.py](../src/tarel/sync/admin_application.py#L201), [sync/store.py](../src/tarel/sync/store.py#L90) |
@@ -7664,7 +7664,7 @@ The entries below are generated from explicit domain Failure constructors in thi
 | `unsupported_semantic_export` | [semantics/export.py](../src/tarel/semantics/export.py#L115) |
 | `unsupported_semantic_format` | [semantics/readers.py](../src/tarel/semantics/readers.py#L117) |
 | `unsupported_semantic_import` | [semantics/contracts.py](../src/tarel/semantics/contracts.py#L321), [semantics/contracts.py](../src/tarel/semantics/contracts.py#L390) |
-| `unsupported_semantic_run_mode` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L298) |
+| `unsupported_semantic_run_mode` | [semantics/bridge_application.py](../src/tarel/semantics/bridge_application.py#L300) |
 | `unsupported_source` | [sources/contracts.py](../src/tarel/sources/contracts.py#L90) |
 | `unsupported_sync_state` | [sync/contracts.py](../src/tarel/sync/contracts.py#L469) |
 | `unsupported_url` | [files/connector.py](../src/tarel/connectors/files/connector.py#L440), [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L258), [sqlite/connector.py](../src/tarel/connectors/sqlite/connector.py#L267), [sqlserver/connector.py](../src/tarel/connectors/sqlserver/connector.py#L678) |

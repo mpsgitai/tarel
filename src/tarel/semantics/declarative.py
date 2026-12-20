@@ -140,7 +140,10 @@ def read_rows(source: SemanticSourceBundle, spec: MappingInput) -> list[dict[str
         if not reader.fieldnames:
             _S.fail(f"CSV input has no header: {spec.path}")
         return [{key: (value or "").strip() for key, value in row.items() if key} for row in reader]
-    payload = json.loads(content)
+    try:
+        payload = json.loads(content)
+    except json.JSONDecodeError as exc:
+        _S.fail(f"JSON input is not valid JSON ({exc.msg}, line {exc.lineno}): {spec.path}")
     rows = payload.get("rows") if isinstance(payload, dict) else payload
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         _S.fail(f"JSON input must be a list of objects or {{rows: [...]}}: {spec.path}")

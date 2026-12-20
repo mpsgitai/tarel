@@ -263,7 +263,12 @@ class _Binder:
                 resolved.append(item)
                 continue
             parts = identifier_parts(item.reference)
-            dataset = datasets.get(parts[0]) if len(parts) >= 2 else None
+            # ``analytics.orders.order_total`` may name the dataset ``analytics.orders``.
+            dataset = (
+                datasets.get(".".join(parts[:-1])) or datasets.get(parts[-2])
+                if len(parts) >= 2
+                else None
+            )
             if dataset is None or dataset.graph_node_id is None:
                 resolved.append(item)
                 continue

@@ -188,6 +188,7 @@ def _seed(walk: _Walk) -> None:
     for document in walk.documents:
         for model in document.models:
             touched_datasets: set[str] = set()
+            object_datasets: dict[str, ImpactStart] = {}
             for dataset in model.datasets:
                 object_start = walk.objects.get(dataset.graph_node_id or "")
                 for item in dataset.fields:
@@ -202,9 +203,16 @@ def _seed(walk: _Walk) -> None:
                         _mark(walk, document.name, item.id, bucket, via)
                 if object_start is not None:
                     touched_datasets.add(dataset.name)
+                    object_datasets[dataset.name] = object_start
             for metric in model.metrics:
                 if metric.dataset in touched_datasets or _uses_dataset(metric, touched_datasets):
                     walk.touched.add((document.name, metric.id))
+                object_start = object_datasets.get(metric.dataset or "")
+                if object_start is not None and not metric.dependencies:
+                    # No parsed input (e.g. COUNT(*)): a change of the whole object may still
+                    # invalidate it, and the absence of dependencies proves nothing.
+                    via = (object_start.label, f"dataset {metric.dataset}", metric.name)
+                    _mark(walk, document.name, metric.id, "unknown", via)
 
 
 def _propagate(walk: _Walk) -> bool:

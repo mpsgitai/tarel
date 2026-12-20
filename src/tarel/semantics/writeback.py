@@ -215,6 +215,8 @@ def build_proposal(document: SemanticImportDocument) -> WritebackProposal:
                     after=edit.value(field),
                 )
             )
+    if document.format_name == "declarative":
+        edits = {path: _last_per_row(items) for path, items in edits.items()}
     patched = {path: apply_edits(files[path], items) for path, items in sorted(edits.items())}
     written = tuple(
         WritebackFile(
@@ -350,6 +352,8 @@ class _Writer:
         self.files = files
         self.format_name = document.format_name
         self.spans: dict[str, Span] = {}
+        # Cells already rewritten per CSV row, so a second field of the same row adds to them.
+        self.rows: dict[tuple[str, int], list[str]] = {}
         self.mapping: Mapping | None = None
         if self.format_name == "declarative":
             self.mapping = load_mapping(
@@ -450,7 +454,9 @@ class _Writer:
             return None
         start, end, cells = rows[index]
         position = header.index(column)
-        cells = [*cells, *[""] * (len(header) - len(cells))]
+        cells = self.rows.setdefault(
+            (path, index), [*cells, *[""] * (len(header) - len(cells))]
+        )
         cells[position] = (
             value if isinstance(value, str) else mapping.synonym_separator.join(_strings(value))
         )
@@ -458,6 +464,15 @@ class _Writer:
         ending = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
         rendered = render_csv_row(cells, delimiter=mapping.input.delimiter, line_ending=ending)
         return path, TextEdit(start + offset, end + offset, rendered)
+
+
+def _last_per_row(items: list[TextEdit]) -> list[TextEdit]:
+    """A CSV row edited for two fields yields two replacements of the same row; the later one
+    already carries both cells. Distinct overlapping spans still fail in ``apply_edits``."""
+    latest: dict[tuple[int, int], TextEdit] = {}
+    for item in items:
+        latest[(item.start, item.end)] = item
+    return list(latest.values())
 
 
 def _pair(keys: tuple[str, ...], value: object, point: Insertion, *, json_source: bool) -> str:

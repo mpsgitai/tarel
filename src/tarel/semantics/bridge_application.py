@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from tarel.atomic import write_atomic
+from tarel.errors import TarelError
 from tarel.file_lock import file_lock
 from tarel.graph.contracts import GraphDocument, GraphNode
 from tarel.runtime import TarelRuntime, resolve_runtime
@@ -137,8 +138,9 @@ def apply_semantic_writeback_use_case(
                     hint=f"Re-import with `tarel semantic import {name} --replace` first.",
                 )
         contents = dict(proposal.patched)
-        write_source_files(document, contents)
         try:
+            # Inside the guard: a failure after the first replaced file must restore it too.
+            write_source_files(document, contents)
             result = import_semantic_use_case(
                 name,
                 graph_name=document.graph_name,
@@ -375,7 +377,7 @@ def _run_item(doc: SemanticImportDocument, rt: TarelRuntime) -> dict[str, object
             replace_existing=True,
             runtime=rt,
         )
-    except SemanticFailure as exc:
+    except TarelError as exc:
         return {
             **base,
             "error": exc.code,
@@ -540,13 +542,18 @@ def _widen_with_lineage(
                 direction="down",
                 runtime=rt,
             )
-        except Exception:
+        except TarelError as exc:
+            # A start without lineage is the normal case; any other failure stays visible.
+            if exc.code != "lineage_reference_not_found":
+                warnings.append(f"Lineage widening skipped for {start.label}: {exc.code}")
             continue
+        prefix = f"graph:{graph.name}:"
         for hop in trace.downstream:
-            target = hop.target
-            if target.id not in node_by_id:
+            # The lineage network namespaces graph nodes as ``graph:<graph>:<node id>``.
+            target_id = hop.target.id.removeprefix(prefix)
+            if target_id not in node_by_id:
                 continue
-            node = node_by_id[target.id]
+            node = node_by_id[target_id]
             kind = "field" if node.type == "field" else "object"
             if (kind, node.id) in seen:
                 continue

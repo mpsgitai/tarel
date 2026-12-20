@@ -33,8 +33,11 @@ from tarel.semantics.source import SemanticSourceBundle
 
 DIALECT = "malloy"
 _S = Strict("invalid_malloy", "Malloy")
+# The base expression ends at ``extend {``, at the next top-level statement, or at the end; a
+# plain source must never run on into the following declaration.
 _SOURCE = re.compile(
-    r"\bsource\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s+is\s+(.+?)(?:\s+extend\s*\{|\s*$)",
+    r"\bsource\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s+is\s+(.+?)"
+    r"(?:\s+extend\s*\{|(?=\n\s*(?:(?:source|query|run)\s*:|import\b))|\s*\Z)",
     re.DOTALL,
 )
 _TABLE = re.compile(r"""\.table\(\s*['"]([^'"]+)['"]\s*\)""")

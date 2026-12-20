@@ -28,10 +28,11 @@ _MDX_MEASURE = re.compile(r"\[Measures\]\s*\.\s*\[([^\]]+)\]", re.IGNORECASE)
 _METRICFLOW_CALL = re.compile(
     r"\b(Dimension|TimeDimension|Entity|Metric)\s*\(\s*['\"]([^'\"]+)['\"]",
 )
-_STRING = re.compile(r"'(?:[^']|'')*'")
-_STRING_DAX = re.compile(r'"(?:[^"]|"")*"')
-_LINE_COMMENT = re.compile(r"--[^\n]*|//[^\n]*")
-_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+# Literals and comments in one left-to-right scan, so ``'a--b'`` or a URL with ``//`` inside a
+# literal never starts a comment that swallows the rest of the line.
+_COMMENTS = r"/\*.*?\*/|--[^\n]*|//[^\n]*"
+_SQL_NOISE = re.compile(r"'(?:[^']|'')*'|" + _COMMENTS, re.DOTALL)
+_DAX_NOISE = re.compile(r'"(?:[^"]|"")*"|' + _COMMENTS, re.DOTALL)
 _KEYWORDS = frozenset(
     {
         "all",
@@ -205,7 +206,7 @@ def sql_references(expression: str) -> tuple[tuple[str, str], ...]:
 
 def dax_references(expression: str) -> tuple[tuple[str, str], ...]:
     """``'Table'[Column]`` and ``Table[Column]`` as columns, bare ``[Name]`` as measure refs."""
-    text = _STRING_DAX.sub(" ", _BLOCK_COMMENT.sub(" ", _LINE_COMMENT.sub(" ", expression)))
+    text = _DAX_NOISE.sub(" ", expression)
     found: list[tuple[str, str]] = []
 
     def column(match: re.Match[str]) -> str:
@@ -332,6 +333,9 @@ class _Resolver:
                     allow_global=item.kind == "field",
                 )
             )
+            if field is not None and field.id == owner_id and dataset is not None:
+                # ``order_total: COALESCE(order_total, 0)`` reads the physical column.
+                return replace(item, kind="column", reference=f"{dataset}.{name}")
             if field is not None:
                 field_dataset = dataset or self._dataset_of(field)
                 return replace(
@@ -341,10 +345,17 @@ class _Resolver:
                     target_id=field.id,
                 )
         if item.kind in {"metric", "unknown"}:
-            metric = self._metric(item.reference, qualifier, name, external=external)
+            scope = qualifier or owner_dataset
+            explicit = qualifier is not None
+            metric = self._metric(item.reference, scope, name, external=external, explicit=explicit)
             if metric is not None and metric.id == owner_id:
                 metric = self._metric(
-                    item.reference, qualifier, name, external=external, excluded=owner_id
+                    item.reference,
+                    scope,
+                    name,
+                    external=external,
+                    explicit=explicit,
+                    excluded=owner_id,
                 )
             if metric is not None:
                 return replace(item, kind="metric", reference=metric.name, target_id=metric.id)
@@ -383,10 +394,11 @@ class _Resolver:
     def _metric(
         self,
         reference: str,
-        qualifier: str | None,
+        scope: str | None,
         name: str,
         *,
         external: bool,
+        explicit: bool,
         excluded: str | None = None,
     ) -> SemanticMetric | None:
         exact = self.metrics.get(reference.casefold())
@@ -394,9 +406,13 @@ class _Resolver:
             exact = None
         if exact is not None or external:
             return exact
-        if qualifier is not None:
-            scoped = self.scoped_metrics.get((qualifier.casefold(), name.casefold()))
-            return None if scoped is not None and scoped.id == excluded else scoped
+        if scope is not None:
+            # The owner's own dataset first: ``${revenue}`` in cube A means A's revenue.
+            scoped = self.scoped_metrics.get((scope.casefold(), name.casefold()))
+            if scoped is not None and scoped.id != excluded:
+                return scoped
+            if explicit:
+                return None
         candidates = [
             item for item in self.local_metrics.get(name.casefold(), []) if item.id != excluded
         ]
@@ -404,9 +420,7 @@ class _Resolver:
 
 
 def _strip_noise(expression: str) -> str:
-    text = _BLOCK_COMMENT.sub(" ", expression)
-    text = _LINE_COMMENT.sub(" ", text)
-    return _STRING.sub(" ", text)
+    return _SQL_NOISE.sub(" ", expression)
 
 
 def _split_dots(value: str) -> list[str]:
